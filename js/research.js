@@ -273,6 +273,9 @@ function markdownLink(title, href, currentPath) {
   const target = new URL(href, new URL(currentPath, root));
   if (target.origin !== root.origin || !target.pathname.startsWith(root.pathname)) return null;
   const path = target.pathname.slice(root.pathname.length);
+  if (path === 'index.html' && !target.search && /^#\/m\/[a-z0-9-]+\/struct$/.test(target.hash)) {
+    return link(title, './index.html' + target.hash);
+  }
   return validDocument(path) ? link(title, readerAddress(path, target.hash)) : null;
 }
 

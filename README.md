@@ -108,7 +108,7 @@ AI は回答によって設計が変わる質問を一問ずつ出し、要件�
 
 ### 設計書の取り込みと指摘への対応
 
-AI 用ビューアの「設計」→「AI で設計書を取り込む」で、Markdown・テキストのファイルを選ぶか本文を貼り付けます。原文の引用を確認し、取り込み案を下書きに反映できます。根拠が特定できない項目は取り込まず、確認が必要な点は未決事項に残します。
+AI 用ビューアの「設計」→「AI で設計書を取り込む」で、Markdown・テキストのファイルを選ぶか本文を貼り付けます。プレビューには各節の抽出候補と確認事項が並びます。引用の行へ移動して原文を確認し、選んだ候補を下書きに反映できます。引用の位置を一意に特定できない候補は、引用の確認欄に表示します。採用した候補には資料名・節・行範囲を根拠として保存します。
 
 点検で出た指摘を選択して「AI に対応を相談」すると、対応案とモデル差分を確認できます。反映前に同じ指摘が再点検で残るかを表示します。既存モデルから始めた場合は対応案の下書きを作り、元のモデルは書き換えません。この点検はモデル上の判定です。実環境への変更と確認は別途行ってください。
 
@@ -147,7 +147,9 @@ node tools/fetch-provider-icons.mjs
 npm run icons
 ```
 
-OSS 製品（Kafka・Redis・Prometheus など）のロゴは、Simple Icons（CC0。商標は各プロジェクトに帰属）から OSS 製品のロゴ 22 件を icons/oss/ に配置しました。 で取得します（バージョン固定）。
+OSS 製品のロゴは `node tools/fetch-oss-icons.mjs` で `icons/oss/` に配置し、`npm run icons` で対応表を更新します。Simple Icons（CC0、バージョン固定）から 22 件を取得します。Valkey と Apache Iceberg のロゴは公式配布元から版を固定して取得します。各ロゴは製品を識別するためだけに使い、それぞれ [Valkey の商標ポリシー](https://lfprojects.org/policies/trademark-policy/) と [Apache の製品名・ロゴの使用ガイド](https://www.apache.org/foundation/marks/guide) に従います。
+
+Memcached と dbt Core は略称で表示します。公式ロゴを掲載するには権利者の許可が必要です。[Memcached 公式サイト](https://memcached.org/)、[dbt Labs の商標ポリシー](https://www.getdbt.com/dbt-assets/dbt-trademark-guidelines)
 
 Oracle Cloud のアイコンは同じコマンドで公式の SVG 配布物から取得します。一部のサービス固有アイコンは配布物で確認できず、略称表示になります。Cloudflare の製品アイコンも公式リポジトリから取得します。 Fivetran・GitHub・PostgreSQL は公式ブランド素材の配布元を確認していますが、このサイトでの取得・利用条件は未確認のため、略称で表示します。
 
@@ -261,6 +263,7 @@ Kubernetes、主要なディストリビューション・マネージドサー�
 ClickHouse と DuckDB の物理読み取り比較、PostgreSQL の WAL、Paimon、スキーマ互換性、基盤運用の追加項目は [追加調査と対応リファレンス](docs/reference-modern-data-stack-candidates.md#追加調査と対応リファレンス) に整理しています。
 
 AI エージェントの構成例として、[指標と文書を使う分析エージェント](docs/reference-analytics-agent.md)を追加しています。
+[AI エージェント基盤のストレージ戦略](docs/reference-agent-storage-strategy.md)では、実行状態・記憶・検索インデックス・トレースの保存先と復旧手順を比較します。
 
 詳細は `docs/model-schema.md`。
 

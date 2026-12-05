@@ -32,6 +32,7 @@ for (const entry of registry) {
 }
 if (fs.existsSync(path.join(root, 'models/oss-stats.json'))) copy('models/oss-stats.json');
 for (const doc of ['docs/reference-modern-data-stack-candidates.md']) if (fs.existsSync(path.join(root, doc))) copy(doc);
+copy('docs/reference-agent-storage-strategy.md');
 for (const slug of new Set(Object.values(CATEGORY_DOCS))) {
   if (!/^[a-z0-9-]+$/.test(slug)) throw new Error('Invalid category document ID');
   copy(`docs/category-${slug}.md`);
