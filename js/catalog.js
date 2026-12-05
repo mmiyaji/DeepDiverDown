@@ -27,11 +27,16 @@
     postgresql: { label: 'PostgreSQL', color: '#336791' },
     airbyte: { label: 'Airbyte', color: '#6d6a63' },
     oss: { label: 'OSS 製品', color: '#6d6a63' },
+    motherduck: { label: 'MotherDuck', color: '#6d6a63' },
   };
   const S = (abbr, name, cat, more = {}) => ({ abbr, name, cat, ...more });
   const I = true; // infra
   const SERVICES = {
     fivetran: { platform: S('Fivetran', 'Fivetran SaaS', 'int') },
+    motherduck: {
+      duckling: S('Duckling', 'MotherDuck Duckling', 'compute'),
+      storage: S('MD', 'MotherDuck ストレージ', 'storage', { shape: 'cyl' }),
+    },
     github: { platform: S('GitHub', 'GitHub.com', 'devtools') },
     // OSS 製品のロゴは tools/fetch-oss-icons.mjs で icons/oss/ に取得する。
     oss: {

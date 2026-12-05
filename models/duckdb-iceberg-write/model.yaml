@@ -1,0 +1,164 @@
+name: "DuckDB：Iceberg テーブルへの書き込み"
+description: "REST カタログを ATTACH した DuckDB が、注文テーブルへ INSERT と UPDATE を書く。データファイル、削除ファイル、メタデータのコミットと、merge-on-read のみという制約を追う。"
+reference:
+  objectives:
+    - ATTACH したカタログ経由でだけ書ける理由と、iceberg_scan で読んだ表に書けない理由を説明する。
+    - INSERT、UPDATE、DELETE、MERGE INTO で書かれるファイルの種類（データ、削除）を区別する。
+    - テーブルメタデータのコミット先がカタログであることと、merge-on-read のみという制約を説明する。
+  sources:
+    - title: DuckDB Writing to Iceberg
+      url: https://duckdb.org/docs/2.0/core_extensions/iceberg/writing_to_iceberg.html
+    - title: DuckDB Iceberg Extension
+      url: https://duckdb.org/docs/2.0/core_extensions/iceberg/overview.html
+    - title: DuckDB Iceberg Catalogs
+      url: https://duckdb.org/docs/2.0/core_extensions/iceberg/catalogs.html
+    - title: DuckDB Iceberg Options
+      url: https://duckdb.org/docs/2.0/core_extensions/iceberg/iceberg_options.html
+sources: ["docs/reference-duckdb-iceberg-write.md"]
+evidence:
+  - {"type":"doc","ref":"docs/reference-duckdb-iceberg-write.md#§1"}
+  - {"type":"doc","ref":"docs/reference-duckdb-iceberg-write.md#§2"}
+  - {"type":"doc","ref":"docs/reference-duckdb-iceberg-write.md#§3"}
+  - {"type":"doc","ref":"docs/reference-duckdb-iceberg-write.md#§4"}
+  - {"type":"doc","ref":"docs/reference-duckdb-iceberg-write.md#§5"}
+  - {"type":"doc","ref":"docs/reference-duckdb-iceberg-write.md#§6"}
+tiers:
+  - {"id":"engine","label":"DuckDB","z":1,"origin":[0,0],"size":[10,3]}
+  - {"id":"catalog","label":"Iceberg REST カタログ","z":0,"origin":[10,0],"size":[5,3]}
+  - {"id":"storage","label":"オブジェクトストレージ","z":0,"origin":[15,0],"size":[6,3]}
+nodes:
+  sql: {label: 書き込み SQL, kind: actor, tier: engine, x: 1, 'y': 1.5, description: "INSERT、UPDATE、DELETE、MERGE INTO を ATTACH したカタログの表に対して実行する。", evidence: [{type: doc, ref: "docs/reference-duckdb-iceberg-write.md#§3"}]}
+  attach: {label: カタログの ATTACH, kind: service, tier: engine, x: 4, 'y': 0.6, description: "TYPE iceberg でカタログに接続し、認証してから表を名前解決する。", evidence: [{type: doc, ref: "docs/reference-duckdb-iceberg-write.md#§2"}]}
+  mor: {label: merge-on-read の検査, kind: service, tier: engine, x: 4, 'y': 2.4, description: "更新・削除は merge-on-read だけ。write.update.mode と write.delete.mode が別の値だと失敗する。", evidence: [{type: doc, ref: "docs/reference-duckdb-iceberg-write.md#§3"}]}
+  writer: {label: Iceberg 書き込み, kind: worker, tier: engine, x: 8, 'y': 1.5, description: "行を Parquet のデータファイルへ、削除位置を削除ファイルへ書き、最後にコミットを要求する。", evidence: [{type: doc, ref: "docs/reference-duckdb-iceberg-write.md#§4"}]}
+  scanonly: {label: iceberg_scan（読み取り専用）, kind: external, tier: engine, x: 8, 'y': 2.6, description: "表を直接読む関数。コミット先のカタログが無いため、読んだ表には書けない。", evidence: [{type: doc, ref: "docs/reference-duckdb-iceberg-write.md#§2"}]}
+  catalog: {label: Iceberg REST カタログ, kind: catalog, tier: catalog, x: 12.5, 'y': 0.8, description: "表の場所とスキーマを返し、新しいテーブルメタデータのコミットを受け付ける。", evidence: [{type: doc, ref: "docs/reference-duckdb-iceberg-write.md#§4"}]}
+  reader: {label: 他の Iceberg エンジン, kind: external, tier: catalog, x: 12.5, 'y': 2.4, description: "LoadTableInformation を呼んだ時点で、コミット済みの変更を見る。", evidence: [{type: doc, ref: "docs/reference-duckdb-iceberg-write.md#§4"}]}
+  datafiles: {label: データファイル（Parquet）, kind: file, tier: storage, x: 18, 'y': 0.6, description: "追加した行を持つ。行グループの境界でファイルを切り替える。", evidence: [{type: doc, ref: "docs/reference-duckdb-iceberg-write.md#§4"}]}
+  deletefiles: {label: 削除ファイル, kind: file, tier: storage, x: 18, 'y': 1.5, description: "v2 は Parquet の positional delete。v3 は Puffin の deletion vector。", evidence: [{type: doc, ref: "docs/reference-duckdb-iceberg-write.md#§4"}]}
+  metadata: {label: テーブルメタデータ, kind: file, tier: storage, x: 18, 'y': 2.4, description: "コミットで更新される現在のスキーマとスナップショットの情報。保存場所は未確認。", evidence: [{type: doc, ref: "docs/reference-duckdb-iceberg-write.md#§4"}]}
+links:
+  - {"id":"attach-catalog","from":"sql","to":"attach","label":"ATTACH を実行","evidence":[{"type":"doc","ref":"docs/reference-duckdb-iceberg-write.md#§2"}]}
+  - {"id":"resolve","from":"attach","to":"catalog","label":"認証して表を解決","evidence":[{"type":"doc","ref":"docs/reference-duckdb-iceberg-write.md#§2"}]}
+  - {"id":"submit","from":"sql","to":"mor","label":"書き込み文を渡す","evidence":[{"type":"doc","ref":"docs/reference-duckdb-iceberg-write.md#§3"}]}
+  - {"id":"mode","from":"mor","to":"writer","label":"merge-on-read で計画","evidence":[{"type":"doc","ref":"docs/reference-duckdb-iceberg-write.md#§3"}]}
+  - {"id":"location","from":"catalog","to":"writer","label":"表の場所とスキーマを返す","evidence":[{"type":"doc","ref":"docs/reference-duckdb-iceberg-write.md#§4"}]}
+  - {"id":"data","from":"writer","to":"datafiles","label":"行を Parquet で書く","evidence":[{"type":"doc","ref":"docs/reference-duckdb-iceberg-write.md#§4"}]}
+  - {"id":"delete","from":"writer","to":"deletefiles","label":"削除位置を書く","evidence":[{"type":"doc","ref":"docs/reference-duckdb-iceberg-write.md#§4"}]}
+  - {"id":"commit","from":"writer","to":"catalog","label":"新しいメタデータをコミット","evidence":[{"type":"doc","ref":"docs/reference-duckdb-iceberg-write.md#§4"}]}
+  - {"id":"publish","from":"catalog","to":"metadata","label":"現在のメタデータを更新","evidence":[{"type":"doc","ref":"docs/reference-duckdb-iceberg-write.md#§4"}]}
+  - {"id":"observe","from":"reader","to":"catalog","label":"変更を取得","evidence":[{"type":"doc","ref":"docs/reference-duckdb-iceberg-write.md#§4"}]}
+  - {"id":"direct","from":"sql","to":"scanonly","label":"直接読む（書けない）","evidence":[{"type":"doc","ref":"docs/reference-duckdb-iceberg-write.md#§2"}]}
+  - {"id":"read-only","from":"scanonly","to":"datafiles","label":"読み取りのみ","evidence":[{"type":"doc","ref":"docs/reference-duckdb-iceberg-write.md#§2"}]}
+scenarios:
+  - id: insert-orders
+    label: 注文を INSERT して他のエンジンから見る
+    evidence:
+      - type: doc
+        ref: docs/reference-duckdb-iceberg-write.md#§4
+    steps:
+      - links:
+          - attach-catalog
+          - resolve
+        note: ATTACH でカタログに接続し、sales.orders の場所とスキーマを解決する。
+      - links:
+          - submit
+          - mode
+          - location
+        note: INSERT を計画する。表の場所とスキーマはカタログから受け取る。
+      - links:
+          - data
+          - commit
+          - publish
+        note: 追加した行を Parquet のデータファイルに書き、新しいテーブルメタデータをカタログにコミットする。
+      - links:
+          - observe
+        note: 他のエンジンは LoadTableInformation を呼んだ時点でコミット済みの変更を見る。
+  - id: update-orders
+    label: 注文を UPDATE する（merge-on-read）
+    evidence:
+      - type: doc
+        ref: docs/reference-duckdb-iceberg-write.md#§3
+    steps:
+      - links:
+          - submit
+          - mode
+        note: UPDATE と DELETE は merge-on-read で計画する。write.update.mode が別の値なら失敗する。
+      - links:
+          - delete
+        note: 元の行は書き換えず、削除位置を削除ファイルに書く。v2 は Parquet、v3 は Puffin。
+      - links:
+          - commit
+          - publish
+        note: 削除ファイルを含む新しいテーブルメタデータをカタログにコミットする。
+  - id: scan-no-write
+    label: iceberg_scan で読んだ表に書けない
+    evidence:
+      - type: doc
+        ref: docs/reference-duckdb-iceberg-write.md#§2
+    steps:
+      - links:
+          - direct
+          - read-only
+        note: iceberg_scan はファイルを読むだけで、カタログに接続しない。コミット先が無いので書き込みは使えない。
+requirements:
+  - {"id":"BR-01","kind":"usecase","title":"カタログ経由で表に書く","text":"ATTACH したカタログの表に INSERT し、新しいテーブルメタデータをカタログへコミットする。","links":["attach-catalog","data","commit"],"evidence":[{"type":"doc","ref":"docs/reference-duckdb-iceberg-write.md#§4"}]}
+  - {"id":"BR-02","kind":"rule","title":"更新・削除は merge-on-read のみ","text":"UPDATE、DELETE、MERGE INTO は削除ファイルを書く。copy-on-write は使えない。","links":["mode","delete"],"evidence":[{"type":"doc","ref":"docs/reference-duckdb-iceberg-write.md#§3"}]}
+  - {"id":"BR-03","kind":"rule","title":"iceberg_scan の表には書けない","text":"書き込みにはコミット先のカタログが必要。","links":["direct","read-only"],"evidence":[{"type":"doc","ref":"docs/reference-duckdb-iceberg-write.md#§2"}]}
+unknowns:
+  - {"id":"UNK-01","text":"マニフェストとマニフェストリストの書き込み手順、コミット競合時の再試行の詳細は DuckDB の資料に記述がなく未確認。","refs":["writer","commit"]}
+  - {"id":"UNK-02","text":"UPDATE で更新後の行をどのファイルに書くかは資料に明記がなく未確認。","refs":["writer","datafiles"]}
+  - {"id":"UNK-03","text":"テーブルメタデータの保存場所（カタログ内かストレージ上のファイルか）は資料に記述がなく未確認。","refs":["metadata"]}
+  - {"id":"UNK-04","text":"Amazon S3 Tables への書き込み対応は資料の記述が揃わず未確認（§5）。Polaris と Lakekeeper の書き込み対応も資料に明記がない。","refs":["catalog"]}
+gates: {maxDrift: 0, maxHigh: 0}
+
+implementations:
+  - id: seaweedfs-self
+    label: "自前の SeaweedFS（REST カタログと S3 互換ストレージ）"
+    description: "DuckDB の Iceberg カタログ資料にある SeaweedFS の例を使う。資料は読み書きが既定の ATTACH で動くと記す。複数の資料を組み合わせた代表的な構成で、実際の導入事例や動作検証済みの構成ではない。"
+    sources:
+      - {title: DuckDB Iceberg Catalogs, url: "https://duckdb.org/docs/2.0/core_extensions/iceberg/catalogs.html"}
+      - {title: DuckDB Writing to Iceberg, url: "https://duckdb.org/docs/2.0/core_extensions/iceberg/writing_to_iceberg.html"}
+      - {title: DuckDB Iceberg Options, url: "https://duckdb.org/docs/2.0/core_extensions/iceberg/iceberg_options.html"}
+    tiers:
+      - {id: compute, label: DuckDB の実行, z: 1, size: [12, 4]}
+      - {id: service, label: カタログとストレージ, z: 0, size: [12, 4]}
+    groups:
+      - {kind: datacenter, label: 自前のサーバー環境, provider: onprem, tier: [compute, service], nodes: [seaweedfs-client, seaweedfs-engine, seaweedfs-secrets, seaweedfs-catalog, seaweedfs-s3]}
+    nodes:
+      seaweedfs-client: {label: DuckDB に SQL を送る接続, kind: client, tier: compute, x: 1, y: 1.5, realizes: [sql], description: "CLI や Python から書き込み SQL を実行する。", management: {type: customer, scope: 利用者が SQL と接続を管理する。}, evidence: [{type: doc, ref: "docs/reference-duckdb-iceberg-write.md#§7"}]}
+      seaweedfs-engine: {label: DuckDB（iceberg・httpfs 拡張）, svc: "oss:duckdb", kind: worker, tier: compute, x: 5, y: 1.5, realizes: [attach, mor, writer, scanonly], description: "ATTACH でカタログに接続し、Parquet と削除ファイルをストレージへ書いてコミットを要求する。", management: {type: customer, scope: 利用者が DuckDB の版と拡張を管理する。}, evidence: [{type: doc, ref: "docs/reference-duckdb-iceberg-write.md#§7"}]}
+      seaweedfs-reader: {label: 他の Iceberg エンジンの接続, kind: client, tier: compute, x: 9, y: 3.3, realizes: [reader], description: "同じカタログを ATTACH または接続し、LoadTableInformation でコミット済みの変更を見る。エンジンの種類は未確認。", management: {type: customer, scope: 利用者が読み取り側を管理する。}, evidence: [{type: doc, ref: "docs/reference-duckdb-iceberg-write.md#§7"}]}
+      seaweedfs-secrets: {label: Iceberg と S3 の SECRET, kind: file, tier: compute, x: 5, y: 3.3, description: "TYPE iceberg の SECRET にクライアント ID と OAuth2 サーバー URI を、TYPE s3 の SECRET に S3 エンドポイントを持つ。path 形式で SSL なしの例。", management: {type: customer, scope: 利用者が認証情報を管理する。}, evidence: [{type: doc, ref: "docs/reference-duckdb-iceberg-write.md#§7"}]}
+      seaweedfs-catalog: {label: SeaweedFS の REST カタログ（8181）, kind: catalog, tier: service, x: 1, y: 1, realizes: [catalog, metadata], description: "OAuth2 トークンの発行とテーブルのコミットを受ける。内部の構成は未確認。", management: {type: customer, scope: 利用者が SeaweedFS を運用する。}, evidence: [{type: doc, ref: "docs/reference-duckdb-iceberg-write.md#§7"}]}
+      seaweedfs-s3: {label: SeaweedFS の S3 エンドポイント（8333）, kind: db, tier: service, x: 1, y: 2.8, realizes: [datafiles, deletefiles], description: "データファイルと削除ファイルを置く S3 互換ストレージ。", management: {type: customer, scope: 利用者が SeaweedFS とデータを運用する。}, evidence: [{type: doc, ref: "docs/reference-duckdb-iceberg-write.md#§7"}]}
+    links:
+      - {id: seaweedfs-sql, from: seaweedfs-client, to: seaweedfs-engine, label: 書き込み SQL を実行}
+      - {id: seaweedfs-secret, from: seaweedfs-secrets, to: seaweedfs-engine, label: 認証情報を渡す}
+      - {id: seaweedfs-auth-commit, from: seaweedfs-engine, to: seaweedfs-catalog, label: トークン取得とコミット}
+      - {id: seaweedfs-observe, from: seaweedfs-reader, to: seaweedfs-catalog, label: 変更を取得}
+      - {id: seaweedfs-store, from: seaweedfs-engine, to: seaweedfs-s3, label: データ・削除ファイルを書く}
+    layout2d:
+      tiers:
+        - {id: diagram, label: 実装構成, z: 0, size: [16, 12]}
+      nodes:
+        seaweedfs-client: {tier: diagram, x: 2, y: 5}
+        seaweedfs-secrets: {tier: diagram, x: 7, y: 1.5}
+        seaweedfs-reader: {tier: diagram, x: 12, y: 5}
+        seaweedfs-engine: {tier: diagram, x: 7, y: 5}
+        seaweedfs-catalog: {tier: diagram, x: 12, y: 2.5}
+        seaweedfs-s3: {tier: diagram, x: 12, y: 7.5}
+      groups:
+        - {kind: datacenter, label: 自前のサーバー環境, provider: onprem, tier: [diagram], x0: -0.8, y0: -0.8, x1: 14.8, y1: 10.2, nodes: [seaweedfs-client, seaweedfs-engine, seaweedfs-secrets, seaweedfs-catalog, seaweedfs-s3]}
+    layout3d:
+      tiers:
+        - {id: zone0, label: 自前のサーバー環境, z: 0, origin: [0, 0], size: [14, 10]}
+      nodes:
+        seaweedfs-client: {tier: zone0, x: 2, y: 5}
+        seaweedfs-secrets: {tier: zone0, x: 7, y: 1.5}
+        seaweedfs-reader: {tier: zone0, x: 12, y: 5}
+        seaweedfs-engine: {tier: zone0, x: 7, y: 5}
+        seaweedfs-catalog: {tier: zone0, x: 12, y: 2.5}
+        seaweedfs-s3: {tier: zone0, x: 12, y: 7.5}
+      groups:
+        - {kind: datacenter, label: 自前のサーバー環境, provider: onprem, tier: [zone0], nodes: [seaweedfs-client, seaweedfs-engine, seaweedfs-secrets, seaweedfs-catalog, seaweedfs-s3]}

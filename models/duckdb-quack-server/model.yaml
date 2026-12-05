@@ -1,0 +1,136 @@
+name: "DuckDB：Quack によるサーバーモードと複数の書き込み"
+description: "1 台の DuckDB を Quack のサーバーにし、2 つの DuckDB が同じ表へ書き込む流れと、認証・TLS・同時実行の範囲を追う。Quack はベータ。"
+reference:
+  objectives:
+    - サーバー側の quack_serve とクライアント側の ATTACH・CONNECT の役割を説明する。
+    - 認証・認可のコールバックと、TLS をリバースプロキシで終端する理由を説明する。
+    - 複数のクライアントの書き込みが同時実行制御でどう扱われるかと、資料で確認できない範囲を区別する。
+  sources:
+    - title: Quack 発表記事
+      url: https://duckdb.org/2026/05/12/quack-remote-protocol.html
+    - title: Quack FAQ
+      url: https://duckdb.org/quack/faq.html
+    - title: Quack Remote Protocol
+      url: https://duckdb.org/docs/2.0/quack/overview.html
+    - title: Quack Security
+      url: https://duckdb.org/docs/2.0/quack/security.html
+    - title: Quack Reference
+      url: https://duckdb.org/docs/2.0/quack/reference.html
+    - title: DuckDB Concurrency
+      url: https://duckdb.org/docs/2.0/connect/concurrency.html
+sources: ["docs/reference-duckdb-quack-server.md"]
+evidence:
+  - {type: doc, ref: "docs/reference-duckdb-quack-server.md#§1"}
+  - {type: doc, ref: "docs/reference-duckdb-quack-server.md#§2"}
+  - {type: doc, ref: "docs/reference-duckdb-quack-server.md#§3"}
+  - {type: doc, ref: "docs/reference-duckdb-quack-server.md#§4"}
+  - {type: doc, ref: "docs/reference-duckdb-quack-server.md#§5"}
+  - {type: doc, ref: "docs/reference-duckdb-quack-server.md#§6"}
+tiers:
+  - {id: client, label: 接続する側, z: 0, origin: [0, 0], size: [3, 3]}
+  - {id: edge, label: 経路, z: 0, origin: [4, 0], size: [3, 3]}
+  - {id: server, label: サーバーになる DuckDB, z: 0, origin: [8, 0], size: [12, 3]}
+nodes:
+  clients: {label: 接続する DuckDB, kind: client, tier: client, x: 1.5, 'y': 1.5, description: ATTACH でサーバーの表を扱い、CONNECT でセッションをサーバーへ向ける。複数が同時に接続できる。, evidence: [{type: doc, ref: "docs/reference-duckdb-quack-server.md#§2"}]}
+  proxy: {label: リバースプロキシ, kind: service, tier: edge, x: 5.5, 'y': 1.5, description: 本番では TLS を終端して HTTP をサーバーへ渡す。公式資料はサーバーのインターネットへの直接公開を勧めない。, evidence: [{type: doc, ref: "docs/reference-duckdb-quack-server.md#§3"}]}
+  server: {label: サーバーになる DuckDB, kind: service, tier: server, x: 9.5, 'y': 1.5, description: quack_serve で待ち受け、要求ごとに SQL を実行して結果を返す。, evidence: [{type: doc, ref: "docs/reference-duckdb-quack-server.md#§2"}]}
+  auth: {label: 認証・認可のコールバック, kind: service, tier: server, x: 13, 'y': 0.6, description: 接続時に認証、問い合わせごとに認可の関数を呼ぶ。SQL マクロや拡張の関数に差し替えられる。, evidence: [{type: doc, ref: "docs/reference-duckdb-quack-server.md#§3"}]}
+  token: {label: 認証トークン, kind: file, tier: server, x: 13, 'y': 2.4, description: quack_serve の token、quack シークレット、生成値の順で決まる。既定の認証が照合に使う。, evidence: [{type: doc, ref: "docs/reference-duckdb-quack-server.md#§3"}]}
+  txn: {label: トランザクション, kind: worker, tier: server, x: 16.2, 'y': 1.5, description: DuckDB の MVCC と楽観的同時実行制御。追記は衝突せず、同じ行の更新だけが衝突する。, evidence: [{type: doc, ref: "docs/reference-duckdb-quack-server.md#§4"}]}
+  db: {label: DuckDB データベース, kind: db, tier: server, x: 19, 'y': 1.5, description: ネイティブ形式のファイル。数 TB までが目安（FAQ）。, evidence: [{type: doc, ref: "docs/reference-duckdb-quack-server.md#§4"}]}
+links:
+  - {id: token-client, from: token, to: clients, label: 同じ値を TOKEN に指定, evidence: [{type: doc, ref: "docs/reference-duckdb-quack-server.md#§2"}]}
+  - {id: request, from: clients, to: proxy, label: SQL を HTTP の POST で送る, evidence: [{type: doc, ref: "docs/reference-duckdb-quack-server.md#§3"}]}
+  - {id: forward, from: proxy, to: server, label: TLS を終端して転送, evidence: [{type: doc, ref: "docs/reference-duckdb-quack-server.md#§3"}]}
+  - {id: authn, from: server, to: auth, label: 接続時にトークンを照合, evidence: [{type: doc, ref: "docs/reference-duckdb-quack-server.md#§3"}]}
+  - {id: token-check, from: token, to: auth, label: サーバーのトークンを渡す, evidence: [{type: doc, ref: "docs/reference-duckdb-quack-server.md#§3"}]}
+  - {id: authz, from: auth, to: server, label: 問い合わせごとに許可を返す, evidence: [{type: doc, ref: "docs/reference-duckdb-quack-server.md#§3"}]}
+  - {id: run, from: server, to: txn, label: BEGIN と各文を実行, evidence: [{type: doc, ref: "docs/reference-duckdb-quack-server.md#§4"}]}
+  - {id: apply, from: txn, to: db, label: 変更を反映, evidence: [{type: doc, ref: "docs/reference-duckdb-quack-server.md#§4"}]}
+  - {id: fetch, from: server, to: clients, label: 結果を返す（大きな結果は FETCH）, evidence: [{type: doc, ref: "docs/reference-duckdb-quack-server.md#§2"}]}
+scenarios:
+  - id: two-writers
+    label: 2 つのクライアントが同じ表へ書き込む
+    evidence:
+      - {type: doc, ref: "docs/reference-duckdb-quack-server.md#§4"}
+    steps:
+      - links: [token-client, request, forward]
+        note: 2 つのクライアントが同じトークンを TOKEN に指定して ATTACH し、プロキシ経由で SQL を送る。
+      - links: [authn, token-check, authz]
+        note: サーバーは接続時にトークンを照合し、問い合わせごとに認可の関数を呼ぶ。既定は全問い合わせを許可する。
+      - links: [run, apply]
+        note: 追記は同じ表でも衝突しない。同じ行を更新した後のトランザクションは衝突エラーになり、再実行する。
+      - links: [fetch]
+        note: 結果は同じ接続で返る。大きな結果は FETCH で取り、複数スレッドで並行できる。
+  - id: remote-session
+    label: CONNECT でセッションをサーバーへ向ける
+    evidence:
+      - {type: doc, ref: "docs/reference-duckdb-quack-server.md#§2"}
+    steps:
+      - links: [token-client, request, forward]
+        note: ATTACH の後で CONNECT すると、以降の SQL はサーバーで実行される。DISCONNECT でローカルに戻る。
+      - links: [authn, authz, run]
+        note: 認証の後、認可を通った文だけがトランザクションに入る。
+requirements:
+  - {id: BR-01, kind: usecase, title: 複数の書き込みを 1 つのデータベースへ集める, text: 複数の DuckDB クライアントが、サーバーの DuckDB のデータベースへ同時に書く。, links: [request, run, apply], evidence: [{type: doc, ref: "docs/reference-duckdb-quack-server.md#§4"}]}
+  - {id: BR-02, kind: rule, title: 認証してから実行する, text: 接続時の認証と問い合わせごとの認可を通った文だけを実行する。, links: [authn, authz], evidence: [{type: doc, ref: "docs/reference-duckdb-quack-server.md#§3"}]}
+unknowns:
+  - {id: UNK-01, text: "Quack の状態は資料で食い違う。FAQ は現在もベータで破壊的変更があり得ると書く。5 月の発表記事は最初の本番リリースを 2.0 とともに出す予定と書き、2.0.0 の発表記事は安定版と明記しない。この図はベータとして描く。2.0 系での安定度は未確認。", refs: [server]}
+  - {id: UNK-02, text: "Quack の資料は MVCC・分離レベルを説明しない。MVCC と楽観的同時実行制御は DuckDB の同時実行の資料の記述で、Quack の書き込みにも適用されるという読み取りは解釈である。接続ごとにサーバー側のトランザクションが別になるかも未確認。", refs: [txn]}
+  - {id: UNK-03, text: "書き込み性能の数値（8 スレッドで約 5,434 tx/s など）は発表記事の自己申告で、環境が AWS m8g.2xlarge の同一ゾーン。同じ表への同時挿入には DuckDB 側の上限があると記事が書く。この環境での実測は未確認。", refs: [db]}
+  - {id: UNK-04, text: "ユーザー別の権限、監査ログ、サーバーの冗長化・複製はこの図に描いていない。複製プロトコルは発表記事が今後の予定と書き、他は資料で確認していない。", refs: [auth]}
+gates: {maxDrift: 0, maxHigh: 0}
+implementations:
+  - id: self-hosted-quack
+    label: "自前の Quack サーバーと複数の DuckDB クライアント"
+    description: "Linux サーバー 1 台で DuckDB が quack_serve を実行し、リバースプロキシが TLS を終端する。別の 2 台の DuckDB が ATTACH して同じ表へ書く。公式資料を組み合わせた代表例で、実在の導入事例ではない。"
+    sources:
+      - {title: Quack Remote Protocol, url: "https://duckdb.org/docs/2.0/quack/overview.html"}
+      - {title: Quack Security, url: "https://duckdb.org/docs/2.0/quack/security.html"}
+      - {title: Quack Reference, url: "https://duckdb.org/docs/2.0/quack/reference.html"}
+      - {title: DuckDB Concurrency, url: "https://duckdb.org/docs/2.0/connect/concurrency.html"}
+    tiers:
+      - {id: clients, label: クライアント, z: 0, size: [4, 6]}
+      - {id: processing, label: サーバーの処理と保存, z: 0, size: [14, 5]}
+    groups:
+      - {kind: datacenter, label: 利用者のサーバー, provider: onprem, tier: [processing], nodes: [qk-host, qk-proxy, qk-server, qk-token, qk-auth, qk-db]}
+    nodes:
+      qk-client-a: {label: 分析担当の DuckDB, kind: client, tier: clients, x: 1, 'y': 1.5, realizes: [clients], description: CREATE SECRET で TOKEN を保存し、ATTACH と CONNECT でサーバーへ向ける。, evidence: [{type: doc, ref: "docs/reference-duckdb-quack-server.md#§7"}]}
+      qk-client-b: {label: 取り込みジョブの DuckDB, kind: client, tier: clients, x: 1, 'y': 4, realizes: [clients], description: ATTACH した表へ INSERT を送る。別の PC やサーバーで動く。, evidence: [{type: doc, ref: "docs/reference-duckdb-quack-server.md#§7"}]}
+      qk-host: {label: 自前 Linux サーバー, kind: host, tier: processing, x: 3, 'y': 0, description: 利用者がプロセス、ファイル、ネットワークを管理する。, evidence: [{type: doc, ref: "docs/reference-duckdb-quack-server.md#§7"}]}
+      qk-proxy: {label: リバースプロキシ（nginx など）, kind: service, tier: processing, x: 1, 'y': 1.5, realizes: [proxy], description: TLS を終端してサーバーへ転送する。公式資料に nginx と Caddy の手順がある。, evidence: [{type: doc, ref: "docs/reference-duckdb-quack-server.md#§7"}]}
+      qk-server: {label: DuckDB サーバープロセス, kind: worker, tier: processing, x: 5, 'y': 1.5, svc: "oss:duckdb", realizes: [server, txn], description: quack 拡張を読み込み、quack_serve で localhost の 9494 番を待ち受ける。, evidence: [{type: doc, ref: "docs/reference-duckdb-quack-server.md#§7"}]}
+      qk-token: {label: サーバーのトークン, kind: file, tier: processing, x: 9, 'y': 3.5, realizes: [token], description: quack_serve の token 引数または quack シークレットで設定する。各クライアントも同じ値を自分のシークレットに持つ。, evidence: [{type: doc, ref: "docs/reference-duckdb-quack-server.md#§7"}]}
+      qk-auth: {label: quack_tokens を引く SQL マクロ, kind: service, tier: processing, x: 9, 'y': 1, realizes: [auth], description: quack_authentication_function にマクロを設定し、トークンの表と照合する。公式資料の例。, evidence: [{type: doc, ref: "docs/reference-duckdb-quack-server.md#§7"}]}
+      qk-db: {label: サーバー上の analytics.duckdb, kind: db, tier: processing, x: 12, 'y': 1.5, realizes: [db], description: ネイティブ形式のファイル。クライアントは直接開かず、サーバー経由で書く。, evidence: [{type: doc, ref: "docs/reference-duckdb-quack-server.md#§7"}]}
+    links:
+      - {id: qk-host-server, from: qk-host, to: qk-server, label: プロセスを実行}
+    layout2d:
+      tiers:
+        - {id: diagram, label: 実装構成, z: 0, size: [32, 16]}
+      nodes:
+        qk-client-a: {tier: diagram, x: 2, y: 4}
+        qk-client-b: {tier: diagram, x: 2, y: 9}
+        qk-proxy: {tier: diagram, x: 10, y: 6.5}
+        qk-host: {tier: diagram, x: 17, y: 2}
+        qk-server: {tier: diagram, x: 17, y: 6.5}
+        qk-auth: {tier: diagram, x: 24, y: 3.5}
+        qk-token: {tier: diagram, x: 24, y: 6.5}
+        qk-db: {tier: diagram, x: 24, y: 10.5}
+      groups:
+        - {kind: datacenter, label: 利用者のサーバー, provider: onprem, tier: [diagram], x0: 7.5, y0: 0, x1: 27, y1: 13, nodes: [qk-host, qk-proxy, qk-server, qk-token, qk-auth, qk-db]}
+    layout3d:
+      tiers:
+        - {id: zone-client, label: クライアント, z: 0, origin: [0, 0], size: [4, 8]}
+        - {id: zone0, label: 自前サーバー, z: 0, origin: [5, 0], size: [16, 8]}
+      nodes:
+        qk-client-a: {tier: zone-client, x: 2, y: 2}
+        qk-client-b: {tier: zone-client, x: 2, y: 5}
+        qk-proxy: {tier: zone0, x: 2, y: 4}
+        qk-host: {tier: zone0, x: 6, y: 1}
+        qk-server: {tier: zone0, x: 6, y: 4}
+        qk-auth: {tier: zone0, x: 11, y: 1.5}
+        qk-token: {tier: zone0, x: 11, y: 4}
+        qk-db: {tier: zone0, x: 11, y: 6.5}
+      groups:
+        - {kind: datacenter, label: 利用者のサーバー, provider: onprem, tier: [zone0], nodes: [qk-host, qk-proxy, qk-server, qk-token, qk-auth, qk-db]}

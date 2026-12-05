@@ -1,0 +1,153 @@
+name: "DuckDB：MotherDuck の Dual Execution"
+description: "手元の CSV と MotherDuck 上の表を結合するクエリを例に、md: への接続、Duckling、クエリ段階ごとのローカル (L)・クラウド (R) の振り分け、中間結果の転送を追う。"
+reference:
+  objectives:
+    - ATTACH 'md:' で接続したときに、ローカルの DuckDB と Duckling が担う処理を区別する。
+    - Dual Execution がクエリの段階をローカル (L) とクラウド (R) に分ける単位と、中間結果の受け渡しを説明する。
+    - MotherDuck で使えない機能（Python UDF など）と、資料から確認できない点を把握する。
+  sources:
+    - title: MotherDuck Architecture and capabilities
+      url: https://motherduck.com/docs/concepts/architecture-and-capabilities/
+    - title: MotherDuck Running hybrid queries
+      url: https://motherduck.com/docs/key-tasks/running-hybrid-queries/
+    - title: MotherDuck Authenticating and connecting to MotherDuck
+      url: https://motherduck.com/docs/key-tasks/authenticating-and-connecting-to-motherduck/
+    - title: MotherDuck Connecting to MotherDuck
+      url: https://motherduck.com/docs/key-tasks/authenticating-and-connecting-to-motherduck/connecting-to-motherduck/
+sources: ["docs/reference-duckdb-motherduck.md"]
+evidence:
+  - {"type":"doc","ref":"docs/reference-duckdb-motherduck.md#§1"}
+  - {"type":"doc","ref":"docs/reference-duckdb-motherduck.md#§2"}
+  - {"type":"doc","ref":"docs/reference-duckdb-motherduck.md#§3"}
+  - {"type":"doc","ref":"docs/reference-duckdb-motherduck.md#§4"}
+  - {"type":"doc","ref":"docs/reference-duckdb-motherduck.md#§5"}
+  - {"type":"doc","ref":"docs/reference-duckdb-motherduck.md#§6"}
+tiers:
+  - {"id":"local","label":"利用者のローカル DuckDB","z":0,"origin":[0,0],"size":[9,3.4]}
+  - {"id":"cloud","label":"MotherDuck と外部ストレージ","z":0,"origin":[10,0],"size":[9,3.4]}
+nodes:
+  query: {label: "検索 SQL と md: への接続", kind: client, tier: local, x: 1, 'y': 1.5, description: ATTACH 'md:' で接続し、手元の CSV と MotherDuck の表を結合する SQL を実行する。, evidence: [{type: doc, ref: docs/reference-duckdb-motherduck.md#§2}]}
+  extension: {label: MotherDuck 拡張, kind: service, tier: local, x: 3.5, 'y': 1.5, description: 初回の接続で読み込まれ、署名を検証してカタログのメタデータを取得する。, evidence: [{type: doc, ref: docs/reference-duckdb-motherduck.md#§2}]}
+  planner: {label: Dual Execution の計画, kind: service, tier: local, x: 6, 'y': 0.9, description: 演算子ごとに実行場所をローカル (L) かクラウド (R) に決める。判断の規則は資料に書かれていない。, evidence: [{type: doc, ref: docs/reference-duckdb-motherduck.md#§3}]}
+  localexec: {label: ローカル実行 (L), kind: worker, tier: local, x: 6, 'y': 2.4, description: 手元のデータを読む段階と、転送された中間結果を受ける段階を実行する。, evidence: [{type: doc, ref: docs/reference-duckdb-motherduck.md#§3}]}
+  localdata: {label: ローカルのデータ, kind: file, tier: local, x: 8.2, 'y': 2.4, description: 利用者の PC 上の CSV や Parquet などのファイル。, evidence: [{type: doc, ref: docs/reference-duckdb-motherduck.md#§3}]}
+  service: {label: MotherDuck サービス（認証・カタログ）, kind: service, tier: cloud, x: 11, 'y': 0.9, description: トークンで利用者を識別し、データベース・スキーマ・表・ビューのカタログを返す。, evidence: [{type: doc, ref: docs/reference-duckdb-motherduck.md#§2}]}
+  duckling: {label: Duckling (R), kind: worker, tier: cloud, x: 14, 'y': 1.5, description: 利用者ごとに分かれた DuckDB インスタンス。クラウド側の段階を実行する。, evidence: [{type: doc, ref: docs/reference-duckdb-motherduck.md#§2}]}
+  storage: {label: MotherDuck ストレージ, kind: db, tier: cloud, x: 17, 'y': 0.9, description: MotherDuck に読み込んだ表を保持する。, evidence: [{type: doc, ref: docs/reference-duckdb-motherduck.md#§2}]}
+  cloudsrc: {label: クラウド上の外部データ, kind: external, tier: cloud, x: 17, 'y': 2.4, description: S3・GCS・Azure・R2 などのファイル。クラウド側が直接読む。, evidence: [{type: doc, ref: docs/reference-duckdb-motherduck.md#§3}]}
+links:
+  - {"id":"connect","from":"query","to":"extension","label":"ATTACH 'md:' で接続","evidence":[{"type":"doc","ref":"docs/reference-duckdb-motherduck.md#§2"}]}
+  - {"id":"auth","from":"extension","to":"service","label":"トークンで認証しカタログを取得","evidence":[{"type":"doc","ref":"docs/reference-duckdb-motherduck.md#§2"}]}
+  - {"id":"assign","from":"service","to":"duckling","label":"利用者専用の Duckling を使う","evidence":[{"type":"doc","ref":"docs/reference-duckdb-motherduck.md#§2"}]}
+  - {"id":"submit","from":"extension","to":"planner","label":"SQL を計画する","evidence":[{"type":"doc","ref":"docs/reference-duckdb-motherduck.md#§3"}]}
+  - {"id":"run-local","from":"planner","to":"localexec","label":"(L) の段階を渡す","evidence":[{"type":"doc","ref":"docs/reference-duckdb-motherduck.md#§3"}]}
+  - {"id":"read-local","from":"localdata","to":"localexec","label":"ローカルのデータを読む","evidence":[{"type":"doc","ref":"docs/reference-duckdb-motherduck.md#§3"}]}
+  - {"id":"run-remote","from":"planner","to":"duckling","label":"(R) の段階を送る","evidence":[{"type":"doc","ref":"docs/reference-duckdb-motherduck.md#§3"}]}
+  - {"id":"read-store","from":"storage","to":"duckling","label":"MotherDuck の表を読む","evidence":[{"type":"doc","ref":"docs/reference-duckdb-motherduck.md#§2"}]}
+  - {"id":"read-ext","from":"cloudsrc","to":"duckling","label":"外部ストレージを直接読む","evidence":[{"type":"doc","ref":"docs/reference-duckdb-motherduck.md#§3"}]}
+  - {"id":"bridge","from":"localexec","to":"duckling","label":"bridge_id で対の sink と source をつなぐ","evidence":[{"type":"doc","ref":"docs/reference-duckdb-motherduck.md#§4"}]}
+  - {"id":"result","from":"localexec","to":"query","label":"結果を返す","evidence":[{"type":"doc","ref":"docs/reference-duckdb-motherduck.md#§3"}]}
+scenarios:
+  - id: hybrid-join
+    label: 手元の CSV と MotherDuck の表を結合する
+    evidence:
+      - type: doc
+        ref: docs/reference-duckdb-motherduck.md#§3
+    steps:
+      - links:
+          - connect
+          - auth
+          - assign
+        note: ATTACH 'md:' で接続する。MotherDuck 拡張が認証し、利用者専用の Duckling が使えるようになる。
+      - links:
+          - submit
+          - run-local
+          - run-remote
+        note: 結合クエリを計画し、CSV を読む段階を (L)、MotherDuck の表を読む段階を (R) に割り当てる。
+      - links:
+          - read-local
+          - read-store
+          - bridge
+          - result
+        note: 両側が読み、中間結果を転送して結合し、結果を呼び出し元に返す。どちら側で結合するかは資料に規則がなく未確認。
+  - id: remote-only
+    label: MotherDuck の表だけを検索する
+    evidence:
+      - type: doc
+        ref: docs/reference-duckdb-motherduck.md#§3
+    steps:
+      - links:
+          - submit
+          - run-remote
+        note: ローカルのデータを含まないクエリは、表を持つクラウド側で実行される。
+      - links:
+          - read-store
+          - read-ext
+        note: 外部ストレージのファイルも、クラウド側が提供元に直接接続して読む。
+requirements:
+  - {"id":"BR-01","kind":"usecase","title":"ローカルと MotherDuck のデータを 1 つのクエリで結合","text":"手元のファイルと MotherDuck の表を同じ SQL で扱う。","links":["submit","run-local","run-remote","bridge"],"evidence":[{"type":"doc","ref":"docs/reference-duckdb-motherduck.md#§3"}]}
+  - {"id":"BR-02","kind":"rule","title":"利用者ごとに分かれた計算","text":"クラウド側の実行は利用者・サービスアカウントごとの Duckling が担う。","links":["assign"],"evidence":[{"type":"doc","ref":"docs/reference-duckdb-motherduck.md#§2"}]}
+  - {"id":"BR-03","kind":"rule","title":"対応しない機能を前提にする","text":"カスタムの Python UDF やコミュニティ拡張はクラウド側で使えない。","links":["run-remote"],"evidence":[{"type":"doc","ref":"docs/reference-duckdb-motherduck.md#§5"}]}
+unknowns:
+  - {"id":"UNK-01","text":"プランナーが (L)・(R) を決める規則（コスト基準、結合をどちらで行うか）は資料に記載がなく未確認。","refs":["planner"]}
+  - {"id":"UNK-02","text":"MotherDuck が DuckDB を fork せず拡張で実装しているかは、アーキテクチャの資料に記載がない。接続の資料は「MotherDuck extension」の読み込みに触れている。","refs":["extension"]}
+  - {"id":"UNK-03","text":"MotherDuck が対応する DuckDB の版（2.0 系を含む）は未確認。資料は Cloud regions の頁を参照している。","refs":["extension","duckling"]}
+  - {"id":"UNK-04","text":"EXPLAIN の L・R 表示の正確な書式（(L)・(R) の括弧付きか、タグか）と、転送の演算子名は未確認。","refs":["bridge"]}
+gates: {maxDrift: 0, maxHigh: 0}
+
+implementations:
+  - id: laptop-motherduck
+    label: "利用者の PC の DuckDB と MotherDuck"
+    description: "利用者の PC で動く DuckDB が md: に接続し、MotherDuck の Duckling とストレージ、利用者の S3 バケットを使う例。MotherDuck は SaaS で、Duckling の下の基盤は資料に書かれておらず未確認。"
+    sources:
+      - {title: MotherDuck Architecture and capabilities, url: https://motherduck.com/docs/concepts/architecture-and-capabilities/}
+      - {title: MotherDuck Running hybrid queries, url: https://motherduck.com/docs/key-tasks/running-hybrid-queries/}
+      - {title: MotherDuck Connecting to MotherDuck, url: https://motherduck.com/docs/key-tasks/authenticating-and-connecting-to-motherduck/connecting-to-motherduck/}
+    tiers:
+      - {id: impl, label: 実装構成, z: 0, size: [20, 10]}
+    groups:
+      - {kind: datacenter, label: 利用者の PC, provider: onprem, tier: [impl], nodes: [md-token, md-duckdb, md-localfiles]}
+      - {kind: cloud, label: MotherDuck, provider: motherduck, tier: [impl], nodes: [md-service, md-duckling, md-storage]}
+      - {kind: cloud, label: 利用者の AWS アカウント, provider: aws, tier: [impl], nodes: [md-s3]}
+    nodes:
+      md-token: {label: motherduck_token（環境変数）, kind: file, tier: impl, x: 2, y: 2, description: 環境変数 motherduck_token があれば接続時に自動で使われる。, evidence: [{type: doc, ref: docs/reference-duckdb-motherduck.md#§7}]}
+      md-duckdb: {label: PC 上の DuckDB（MotherDuck 拡張付き）, kind: client, tier: impl, x: 2, y: 5, realizes: [query, extension, planner, localexec], description: duckdb.connect("md:my_db") などで接続し、(L) の段階を自分で実行する。, evidence: [{type: doc, ref: docs/reference-duckdb-motherduck.md#§7}]}
+      md-localfiles: {label: PC 上の CSV・Parquet, kind: file, tier: impl, x: 2, y: 8, realizes: [localdata], description: ローカルの段階で読むファイル。, evidence: [{type: doc, ref: docs/reference-duckdb-motherduck.md#§7}]}
+      md-service: {label: MotherDuck クラウドサービス, kind: service, tier: impl, x: 9, y: 2, realizes: [service], description: 認証とカタログを提供する。内部の構成は資料に記載がなく未確認。, evidence: [{type: doc, ref: docs/reference-duckdb-motherduck.md#§7}]}
+      md-duckling: {label: Duckling, svc: "motherduck:duckling", kind: worker, tier: impl, x: 9, y: 5, realizes: [duckling], description: 利用者専用の DuckDB インスタンス。待機状態から約 100 ms で起動すると MotherDuck は説明している。, evidence: [{type: doc, ref: docs/reference-duckdb-motherduck.md#§7}]}
+      md-storage: {label: MotherDuck ストレージ, svc: "motherduck:storage", kind: db, tier: impl, x: 12, y: 3.5, realizes: [storage], description: MotherDuck に読み込んだ表の置き場。, evidence: [{type: doc, ref: docs/reference-duckdb-motherduck.md#§7}]}
+      md-s3: {label: 利用者の S3 バケット, svc: s3, kind: db, tier: impl, x: 17, y: 5, realizes: [cloudsrc], description: Duckling が S3 に直接接続して読む外部データ。認証情報の渡し方は未確認。, evidence: [{type: doc, ref: docs/reference-duckdb-motherduck.md#§7}]}
+    links:
+      - {id: md-token-duckdb, from: md-token, to: md-duckdb, label: 認証情報を渡す}
+    layout2d:
+      tiers:
+        - {id: diagram, label: 実装構成, z: 0, size: [21, 11]}
+      nodes:
+        md-token: {tier: diagram, x: 2, y: 2}
+        md-duckdb: {tier: diagram, x: 2, y: 5}
+        md-localfiles: {tier: diagram, x: 2, y: 8}
+        md-service: {tier: diagram, x: 9, y: 2}
+        md-duckling: {tier: diagram, x: 9, y: 5}
+        md-storage: {tier: diagram, x: 12, y: 3.5}
+        md-s3: {tier: diagram, x: 17, y: 5}
+      groups:
+        - {kind: datacenter, label: 利用者の PC, provider: onprem, tier: [diagram], x0: 0.2, y0: 0.2, x1: 3.8, y1: 9.8, nodes: [md-token, md-duckdb, md-localfiles]}
+        - {kind: cloud, label: MotherDuck, provider: motherduck, tier: [diagram], x0: 7.2, y0: 0.2, x1: 13.8, y1: 6.8, nodes: [md-service, md-duckling, md-storage]}
+        - {kind: cloud, label: 利用者の AWS アカウント, provider: aws, tier: [diagram], x0: 15.2, y0: 3.2, x1: 18.8, y1: 6.8, nodes: [md-s3]}
+    layout3d:
+      tiers:
+        - {id: zone0, label: 利用者の PC, z: 0, origin: [0, 0], size: [5, 10]}
+        - {id: zone1, label: MotherDuck, z: 0, origin: [6, 0], size: [8, 8]}
+        - {id: zone2, label: 利用者の AWS アカウント, z: 0, origin: [15, 0], size: [5, 8]}
+      nodes:
+        md-token: {tier: zone0, x: 2, y: 2}
+        md-duckdb: {tier: zone0, x: 2, y: 5}
+        md-localfiles: {tier: zone0, x: 2, y: 8}
+        md-service: {tier: zone1, x: 8, y: 2}
+        md-duckling: {tier: zone1, x: 8, y: 5}
+        md-storage: {tier: zone1, x: 11, y: 5}
+        md-s3: {tier: zone2, x: 17, y: 5}
+      groups:
+        - {kind: datacenter, label: 利用者の PC, provider: onprem, tier: [zone0], nodes: [md-token, md-duckdb, md-localfiles]}
+        - {kind: cloud, label: MotherDuck, provider: motherduck, tier: [zone1], nodes: [md-service, md-duckling, md-storage]}
+        - {kind: cloud, label: 利用者の AWS アカウント, provider: aws, tier: [zone2], nodes: [md-s3]}
