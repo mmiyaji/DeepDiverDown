@@ -2,19 +2,40 @@
 
 ## 1. 位置づけと前提
 
-DuckDB は、アプリケーションのプロセスの中で動く分析向けの SQL データベース。別のサーバーを立てず、ライブラリとしてプロセスに組み込んで使う。列指向でベクトル化した実行エンジンを持ち、トランザクションは MVCC で扱う。データは単一のデータベースファイルに置けるほか、Parquet などの外部ファイルを直接読める。この図は DuckDB 2.0 系の公式資料を基準にする。設定の既定値は資料の記載に従い、バージョンで変わることがある。
+DuckDB は、アプリケーションのプロセスの中で動く分析向けの SQL データベース。別のサーバーを立てず、ライブラリとしてプロセスに組み込んで使う。列指向でベクトル化した実行エンジンを持ち、トランザクションは MVCC で扱う。データは単一のデータベースファイルに置けるほか、Parquet などの外部ファイルを直接読める。この図は DuckDB 2.0 系の公式資料を基準にする。2.0.0 は 2026 年 10 月 21 日に公開された LTS で、サポートは少なくとも 2027 年 10 月まで（公式発表）。設定の既定値は資料の記載に従い、バージョンで変わることがある。
 
-流れは、クライアント API → SQL の解析と最適化 → 実行 → ストレージ・外部ファイル。各部品の内部は、次の 3 つの図で学ぶ。
+2.0 での主な変更は次のとおり（公式の移行ガイドと 2.0.0 発表記事。取得日 2026 年 12 月 6 日）。
+
+- サーバーモード：`quack` 拡張と `CONNECT` 文で、DuckDB が別の DuckDB のサーバーになれる（§2）。
+- 非同期 I/O：Parquet、CSV、DuckDB のネイティブ形式の読み取りに入った。`s3://` などのオブジェクトストレージで効果が大きいと発表記事は述べる。
+- `VARIANT` 型：半構造化データを共通構造ごとに分けて格納し、Parquet の読み書きまで扱う。
+- SQL パーサー：PostgreSQL 由来から PEG ベースの新パーサーへ置き換わった。拡張が文法を足せる。`legacy_parser` 拡張で旧パーサーに戻せる。
+- SQL の追加：`CREATE TRIGGER`、データを変更する CTE、`NEAREST` 結合（上位 k 件の類似検索を JOIN 句で書く）。トリガーは BEFORE・行単位など一部の組み合わせが未対応。
+- CLI：エージェントから実行されたことを検出すると、出力をコンパクトにするエージェントモードに切り替わる（`-agent`、`-no-agent`）。
+
+2.0 へ移るときの注意点は次のとおり。
+
+- ファイル形式：2.0.0 で作ったデータベースファイルは、1.5.6 など旧版では開けない。2.0.0 が旧形式のファイルを読み書きするのは可能。旧版でも読めるファイルは `-storage-version v1.5.6` で作る。
+- ラムダ構文：`x -> x + 1` は既定で無効。`lambda x : x + 1` と書く。`SET lambda_syntax = 'enable_single_arrow'` で戻せるが、2.1 で削除予定。
+- パーサー変更の影響：`~`・`!~` は部分一致になり、`X'…'`・`B'…'` は BLOB・BITSTRING になる。
+- 実行の挙動：明示的なトランザクション内でエラーが起きると、トランザクション全体が中断され ROLLBACK が必要。整数の `//`・`%` のゼロ除算はエラー（従来は NULL）。
+- Python クライアントは 3.11 以上が必要。
+- 2.0.1 では、`MERGE` と `UPDATE ... FROM` で複数の元の行が一致したときの変更が、性能低下を理由に取り消された（発表記事）。
+
+流れは、クライアント API → SQL の解析と最適化 → 実行 → ストレージ・外部ファイル。各部品の内部は、次の 6 つの図で学ぶ。
 
 1. DuckDB：ベクトル化実行と並列処理
 2. DuckDB：ストレージ形式とメモリ管理
 3. DuckDB：Parquet スキャンと行グループの除外
+4. DuckDB：Quack によるサーバーモードと複数の書き込み
+5. DuckDB：Iceberg テーブルへの書き込み
+6. DuckDB：MotherDuck の Dual Execution
 
 ## 2. クライアント API とプロセスの境界
 
 C、C++、Python、R、Java、Node.js、Go、Rust などの言語向けクライアントがある。アプリケーションは同じプロセスの中で接続を開き、SQL を発行する。Python では `duckdb.connect()` を引数なしで呼ぶとインメモリのデータベース、ファイル名を渡すと永続データベースを開く。1 つの接続は同時に 1 つの呼び出ししか処理せず、スレッドごとに `cursor()` で接続を分けて並列に使う。
 
-同時実行は、1 つのプロセスが読み書きするか、複数のプロセスが読み取り専用で開く形が基本。1 つのプロセス内の複数スレッドは書き込める。複数のプロセスから書き込む場合は、Quack リモートプロトコルや DuckLake を使う。DuckDB はファイルロックを使うため、共有ディレクトリやネットワークストレージ上のデータベースファイルには注意する。
+同時実行は、1 つのプロセスが読み書きするか、複数のプロセスが読み取り専用で開く形が基本。1 つのプロセス内の複数スレッドは書き込める。複数のプロセスから書き込む場合は、Quack リモートプロトコル（`INSTALL quack;`）や DuckLake を使う。Quack は HTTP 上の RPC で、1 つの DuckDB がサーバーになり、他の DuckDB が `CONNECT` 文で接続して、複数の書き込みクライアントを扱う。v1.5.3 で導入され、2.0 で改良された。ただし公式 FAQ は 2026 年 12 月 6 日の取得時点でもベータと書き、本番利用を勧めていない（2.0.0 発表記事は「洗練された版」とだけ述べ、安定版とは書かない）。詳細は「DuckDB：Quack によるサーバーモードと複数の書き込み」で扱う。DuckDB はファイルロックを使うため、共有ディレクトリやネットワークストレージ上のデータベースファイルには注意する。
 
 ## 3. SQL から物理計画まで
 
@@ -36,6 +57,10 @@ Parquet、JSON、HTTP(S)・S3 のアクセスなどは拡張として提供さ�
 
 S3 の認証は `CREATE SECRET (TYPE s3, PROVIDER credential_chain)` で AWS SDK の資格情報チェーンを使える（`aws` 拡張が提供）。S3 互換サーバーで部分読み取りするには、HTTP Range リクエストへの対応が必要。外部ファイルを読む仕組みは「DuckDB：Parquet スキャンと行グループの除外」で扱う。
 
+Iceberg テーブルには、REST カタログを `ATTACH` したときに書ける。`iceberg_scan` で直接読んだ表には書けない。REST カタログでは INSERT、UPDATE、DELETE、MERGE INTO、ALTER TABLE に対応する。UPDATE・DELETE・MERGE INTO は merge-on-read のみで、copy-on-write は未対応である（v2 は Parquet の削除ファイル、v3 は Puffin の deletion vector）。MERGE INTO の対応は版の資料で食い違うため、ここでは 2.0 の公式資料の記載に従う。詳細は「DuckDB：Iceberg テーブルへの書き込み」で扱う。
+
+MotherDuck は DuckDB のマネージドサービスで、`ATTACH 'md:';` で接続する。利用者ごとの専用インスタンス（Duckling）がクラウド側を実行し、Dual Execution がクエリの段階ごとにローカルとクラウドのどちらで実行するかを決める。Python のカスタム関数、サーバー側での PostgreSQL・SQLite の ATTACH、カスタム・コミュニティ拡張は使えない。詳細は「DuckDB：MotherDuck の Dual Execution」で扱う。
+
 ## 7. 公式資料
 
 - [Why DuckDB](https://duckdb.org/why_duckdb)
@@ -47,6 +72,11 @@ S3 の認証は `CREATE SECRET (TYPE s3, PROVIDER credential_chain)` で AWS SDK
 - [DuckDB HTTP(S) Support](https://duckdb.org/docs/2.0/core_extensions/httpfs/https.html)
 - [DuckDB S3 API Support](https://duckdb.org/docs/2.0/core_extensions/httpfs/s3api.html)
 - [DuckDB Memory Management](https://duckdb.org/2024/07/09/memory-management.html)
+- [Announcing DuckDB 2.0.0](https://duckdb.org/2026/10/21/announcing-duckdb-200.html)
+- [Migration Guide to DuckDB 2.0](https://duckdb.org/docs/2.0/operations_manual/migration)
+- [Quack FAQ](https://duckdb.org/quack/faq.html)
+- [Writing to Iceberg](https://duckdb.org/docs/2.0/core_extensions/iceberg/writing_to_iceberg.html)
+- [MotherDuck Architecture and Capabilities](https://motherduck.com/docs/concepts/architecture-and-capabilities/)
 
 ## 8. 実装例：Python に組み込む DuckDB
 
