@@ -33,7 +33,7 @@
   const SERVICES = {
     fivetran: { platform: S('Fivetran', 'Fivetran SaaS', 'int') },
     github: { platform: S('GitHub', 'GitHub.com', 'devtools') },
-    // OSS 製品のロゴは Simple Icons（icons/oss/、tools/fetch-provider-icons.mjs で取得）。製品名の商標は各プロジェクトに帰属する
+    // OSS 製品のロゴは tools/fetch-oss-icons.mjs で icons/oss/ に取得する。
     oss: {
       spark: S('Spark', 'Apache Spark', 'compute', { icon: ['apachespark'] }),
       kafka: S('Kafka', 'Apache Kafka', 'int', { shape: 'queue', icon: ['apachekafka'] }),
@@ -49,6 +49,10 @@
       timescaledb: S('TSDB', 'TimescaleDB', 'db', { shape: 'cyl', icon: ['timescale'] }),
       victoriametrics: S('VM', 'VictoriaMetrics', 'db', { shape: 'cyl', icon: ['victoriametrics'] }),
       redis: S('Redis', 'Redis', 'db', { shape: 'cyl', icon: ['redis'] }),
+      valkey: S('Valkey', 'Valkey', 'db', { icon: ['valkey'] }),
+      memcached: S('MC', 'Memcached', 'db'),
+      dbt: S('dbt', 'dbt Core', 'compute'),
+      iceberg: S('Iceberg', 'Apache Iceberg', 'storage', { icon: ['apacheiceberg'] }),
       neo4j: S('Neo4j', 'Neo4j', 'db', { shape: 'cyl', icon: ['neo4j'] }),
       tidb: S('TiDB', 'TiDB', 'db', { shape: 'cyl', icon: ['tidb'] }),
       cockroachdb: S('CRDB', 'CockroachDB', 'db', { shape: 'cyl', icon: ['cockroachlabs'] }),
