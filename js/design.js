@@ -1,7 +1,7 @@
 /* 要件と設計案を段階的に整理し、ビューアと同じモデル形式で保存する。 */
 import { loadDesignDrafts, saveDesignDraft } from './loader.js?v=nc1';
 import { AI_PROVIDERS } from './settings.js';
-import { applyInterview, isUndecided } from './design-interview.js?v=objects1';
+import { applyInterview, indexDesignDocument, isUndecided } from './design-interview.js?v=import-preview1';
 import { NODE_KINDS } from './node-kinds.js';
 
 const pendingInterviews = new Set();
@@ -189,6 +189,12 @@ export function openDesign(root, { key, download, finding, base, aiProvider }) {
     return data;
   }
 
+  const linkName = (m, id) => {
+    const link = m.links.find(item => item.id === id);
+    return link ? link.label || `${m.nodes[link.from]?.label ?? link.from} → ${m.nodes[link.to]?.label ?? link.to}` : id;
+  };
+  const lineRange = (start, end) => start === end ? `${start} 行` : `${start}–${end} 行`;
+
   function previewRows(before, after) {
     const rows = [];
     for (const section of ['requirements', 'nodes', 'links', 'unknowns']) {
@@ -199,17 +205,52 @@ export function openDesign(root, { key, download, finding, base, aiProvider }) {
         if (JSON.stringify(old) === JSON.stringify(next)) continue;
         const name = next.title || next.label || (section === 'links' ? `${after.nodes[next.from].label} → ${after.nodes[next.to].label}` : next.text);
         const fields = { title: '要件名', text: '内容', label: '名前', kind: '種別', tier: '配置',
-          description: '説明', sync: '同期', replicas: '台数', az: 'AZ', subnet: 'サブネット',
+          description: '説明', sync: '呼び出し', replicas: '台数', az: 'AZ', subnet: 'サブネット',
           timeoutMs: 'タイムアウト ms', retry: '再試行', from: '送信元', to: '宛先', nodes: '関連部品', links: '関連接続' };
+        // 内部の ID や英字の値ではなく、画面で使う名前で見せる
+        const kindLabels = Object.fromEntries(section === 'requirements' ? REQUIREMENTS : KINDS);
+        const show = (field, value, m) => {
+          if (field === 'kind') return kindLabels[value] || value;
+          if (field === 'tier') return m.tiers.find(tier => tier.id === value)?.label || value;
+          if (field === 'sync') return value ? '同期' : '非同期';
+          if (field === 'from' || field === 'to') return m.nodes[value]?.label || value;
+          if (field === 'nodes') return value.map(node => m.nodes[node]?.label || node).join('、');
+          if (field === 'links') return value.map(link => linkName(m, link)).join('、');
+          return Array.isArray(value) ? value.join('、') : String(value);
+        };
         const changes = Object.entries(fields).filter(([field]) => next[field] !== undefined &&
           JSON.stringify(next[field]) !== JSON.stringify(old?.[field])).map(([field, label]) =>
-          `${label}: ${old?.[field] === undefined ? '' : `${String(old[field])} → `}${String(next[field])}`);
-        rows.push(`<li><strong>${old ? '更新' : '追加'}｜${esc(name)}</strong>
-          ${changes.length ? `<div>${changes.map(esc).join(' / ')}</div>` : ''}
-          ${next.evidence?.[0]?.quote ? `<blockquote>${esc(next.evidence[0].quote)}</blockquote>` : ''}</li>`);
+          `${label}: ${old?.[field] === undefined ? '' : `${show(field, old[field], before)} → `}${show(field, next[field], after)}`);
+        rows.push({ key: section + ':' + id, section, id, item: next, name, action: old ? '更新' : '追加', html: `${changes.length ? `<div>${changes.map(esc).join(' / ')}</div>` : ''}
+          ${next.evidence?.[0]?.quote ? `<blockquote>${esc(next.evidence[0].quote)}</blockquote>` : ''}` });
       }
     }
     return rows;
+  }
+
+  function importPreview(preview) {
+    const { source, rows, unresolved } = preview;
+    const bySection = source.sections.map(() => []);
+    const unlocated = [];
+    for (const row of rows) {
+      const location = source.locate(row.item.evidence?.[0]?.quote);
+      const target = location ? bySection[location.section] : unlocated;
+      target.push(`<li><label><input type="checkbox" data-import-candidate value="${esc(row.key)}" checked>
+        ${{ requirements: '要件', nodes: '構成部品', links: '接続', unknowns: '確認事項' }[row.section]}｜<strong>${esc(row.name)}</strong></label>
+        ${row.html}
+        ${location ? `<button type="button" class="b small" data-import-line="${location.start}" data-import-end="${location.end}">原文を表示（${lineRange(location.start, location.end)}）</button>` : ''}</li>`);
+    }
+    return '<p class="sub">' + esc(source.filename) + '</p>' + source.sections.map(({ title, start, end }, index) => `<section>
+      <h5>${esc(title)}（${lineRange(start, end)}）</h5>
+      ${bySection[index].length ? `<ul>${bySection[index].join('')}</ul>` : '<p class="sub">抽出候補なし</p>'}
+      <details class="design-details"><summary>原文</summary><pre class="design-import-source">${source.lines.slice(start - 1, end).map(
+        (line, offset) => `<span data-source-line="${start + offset}"><span aria-hidden="true" class="sub">${start + offset} </span>${esc(line)}</span>`
+      ).join('')}</pre></details>
+    </section>`).join('') +
+      (unlocated.length ? `<h5>該当箇所を特定できない確認事項</h5><ul>${unlocated.join('')}</ul>` : '') +
+      (unresolved.length ? `<h5>引用の確認が必要な候補</h5>
+        <p>引用が原文にないか、複数の箇所にあります。該当箇所が分かるように資料を絞って、案を作り直せます。</p>
+        <ul>${unresolved.map(item => `<li>${esc(item.title || item.label || item.id)}${item.quote ? `<blockquote>${esc(item.quote)}</blockquote>` : ''}</li>`).join('')}</ul>` : '');
   }
 
   function assistEditor() {
@@ -227,9 +268,9 @@ export function openDesign(root, { key, download, finding, base, aiProvider }) {
       ${assistBusy ? '<p role="status">AI が案を作成しています…</p>' : ''}
       ${assistError ? `<p role="status">${esc(assistError)}</p>` : ''}
       ${preview ? `<h4>反映前の確認</h4><p>${esc(preview.summary)}</p>
-        ${preview.rows.length ? `<ul>${preview.rows.join('')}</ul>` : '<p>反映できる変更はありません。</p>'}
+        ${preview.source ? importPreview(preview) : preview.rows.length ? `<ul>${preview.rows.map(row => `<li><strong>${row.action}｜${esc(row.name)}</strong>${row.html}</li>`).join('')}</ul>` : '<p>反映できる変更はありません。</p>'}
         ${issue && preview.rows.length ? `<p>${preview.remaining ? '再点検では同じ指摘が残ります。' : 'この案を反映すると、この指摘はモデルの再点検で検出されません。'}</p>` : ''}
-        ${preview.rows.length ? '<button type="button" class="b on" data-assist-action="apply">この案を下書きに反映</button>' : ''}
+        ${preview.rows.length ? `<p role="status" data-import-status></p><button type="button" class="b on" data-assist-action="apply">${issue ? 'この案を下書きに反映' : '選択した候補を下書きに反映'}</button>` : ''}
       ` : ''}`;
   }
 
@@ -238,10 +279,11 @@ export function openDesign(root, { key, download, finding, base, aiProvider }) {
     const issue = draft.assistFinding, id = draft.id;
     const question = assistPreview?.question;
     const original = structuredClone(model()), baseline = JSON.stringify(original);
-    const document = String(data.get('document') || '').trim();
+    const document = String(data.get('document') || '').replace(/\r\n?/g, '\n');
     const decision = String(data.get('decision') || '').trim();
-    if (!issue && !document) return;
+    if (!issue && !document.trim()) return;
     if (document.length > 60_000) { assistError = '資料を6万文字以内に分けてください。'; render(); return; }
+    const source = issue ? undefined : indexDesignDocument(document, draft.assistFilename);
     if (issue) draft.assistDecision = decision;
     else draft.assistDocument = document;
     if (!persist()) return;
@@ -255,14 +297,17 @@ export function openDesign(root, { key, download, finding, base, aiProvider }) {
         finding: issue, document: issue ? undefined : document, question, userDecision: decision });
       if (draft.id !== id || draft.assistFinding !== issue) return;
       const trial = { model: structuredClone(original), interview: { history: [] } };
-      applyInterview(trial, answer, issue ? { approved: true } : { document });
+      applyInterview(trial, answer, issue ? { approved: true } : { document, source });
       if (!issue) {
         const other = new Set(trial.model.unknowns.map(u => u.text));
         for (const item of Array.isArray(answer.unknowns) ? answer.unknowns.slice(0, 30) : []) {
-          if (typeof item !== 'string' || !item.trim() || other.has(item.trim())) continue;
-          const text = item.trim().slice(0, 2000);
+          if (typeof item?.text !== 'string') continue;
+          const text = item.text.trim().slice(0, 2000);
+          if (!text || other.has(text)) continue;
+          const location = source.locate(typeof item.quote === 'string' ? item.quote.trim() : '');
           other.add(text);
-          trial.model.unknowns.push({ id: idFor('unknowns'), text, refs: [] });
+          trial.model.unknowns.push({ id: idFor('unknowns'), text, refs: [],
+            ...(location ? { evidence: [location.evidence] } : {}) });
         }
         if (!trial.model.name) trial.model.name = '取り込んだ設計案';
       }
@@ -270,7 +315,10 @@ export function openDesign(root, { key, download, finding, base, aiProvider }) {
       const sameTargets = (a = [], b = []) => a.length === b.length && a.every(target => b.includes(target));
       const remaining = issue && Analyze.lint(trial.model).some(i =>
         i.rule === issue.rule && sameTargets(i.nodes, issue.nodes) && sameTargets(i.links, issue.links));
-      assistPreview = { id, baseline, model: trial.model, rows, remaining, question: trial.interview.question,
+      const unresolved = source ? ['requirements', 'nodes', 'links'].flatMap(section =>
+        (Array.isArray(answer[section]) ? answer[section].slice(0, 30) : []).filter(item =>
+          typeof item?.id === 'string' && !source.locate(typeof item.quote === 'string' ? item.quote.trim() : ''))) : [];
+      assistPreview = { id, baseline, model: trial.model, rows, remaining, source, unresolved, question: trial.interview.question,
         summary: typeof answer.summary === 'string' ? answer.summary.slice(0, 4000) : '' };
     } catch (error) {
       assistError = error instanceof SyntaxError ? 'AI 用サーバーに接続できませんでした。' : error.message;
@@ -409,6 +457,7 @@ export function openDesign(root, { key, download, finding, base, aiProvider }) {
   }
 
   root.addEventListener('input', event => {
+    if (draft.step === 'assist' && event.target.name === 'document') delete draft.assistFilename;
     if (draft.step === 'interview' && event.target.name === 'answer') {
       draft.interview.answer = event.target.value;
       persist();
@@ -437,7 +486,11 @@ export function openDesign(root, { key, download, finding, base, aiProvider }) {
       const id = draft.id;
       try {
         const content = await file.text();
-        if (draft.id === id && draft.step === 'assist') root.querySelector('[name="document"]').value = content;
+        const field = root.querySelector('[name="document"]');
+        if (draft.id === id && event.target.isConnected && field) {
+          draft.assistFilename = file.name;
+          field.value = content;
+        }
       } catch {
         assistError = '資料を読み込めませんでした。';
         render();
@@ -453,6 +506,20 @@ export function openDesign(root, { key, download, finding, base, aiProvider }) {
     const button = event.target.closest('button');
     if (!button) return;
     const data = button.dataset;
+    if (data.importLine) {
+      const line = root.querySelector(`[data-source-line="${data.importLine}"]`);
+      if (!line) return;
+      for (const old of root.querySelectorAll('.design-import-highlight')) old.classList.remove('design-import-highlight');
+      for (let number = Number(data.importLine); number <= Number(data.importEnd); number++) {
+        const target = root.querySelector(`[data-source-line="${number}"]`);
+        target?.closest('details').setAttribute('open', '');
+        target?.classList.add('design-import-highlight');
+      }
+      line.tabIndex = -1;
+      line.focus();
+      line.scrollIntoView({ block: 'nearest' });
+      return;
+    }
     if (data.assistFinding != null) {
       draft.assistFinding = Analyze.lint(model())[Number(data.assistFinding)];
       draft.assistDecision = '';
@@ -472,7 +539,36 @@ export function openDesign(root, { key, download, finding, base, aiProvider }) {
         assistError = '下書きが変更されました。最新の内容から案を作り直してください。';
         return render();
       }
-      draft.model = assistPreview.model;
+      if (assistPreview.source) {
+        const selected = new Set(Array.from(root.querySelectorAll('[data-import-candidate]:checked'), box => box.value));
+        const status = root.querySelector('[data-import-status]');
+        if (!selected.size) { status.textContent = '下書きに反映する候補を選んでください。'; return; }
+        const next = structuredClone(assistPreview.model);
+        for (const { key, section, id } of assistPreview.rows) {
+          if (selected.has(key)) continue;
+          if (section === 'nodes') delete next.nodes[id];
+          else next[section] = next[section].filter(item => item.id !== id);
+        }
+        // 選んだ接続・要件が、選ばなかった構成部品・接続を参照していないか。足りないものを名前で示す
+        const links = new Set(next.links.map(link => link.id)), all = assistPreview.model, missing = [];
+        const node = id => `構成部品「${all.nodes[id]?.label ?? id}」`;
+        for (const link of next.links) {
+          if (!selected.has('links:' + link.id)) continue;
+          for (const end of [link.from, link.to]) if (!Object.hasOwn(next.nodes, end)) missing.push(`接続「${linkName(all, link.id)}」には${node(end)}`);
+        }
+        for (const item of next.requirements) {
+          if (!selected.has('requirements:' + item.id)) continue;
+          for (const id of item.nodes || []) if (!Object.hasOwn(next.nodes, id)) missing.push(`要件「${item.title}」には${node(id)}`);
+          for (const id of item.links || []) if (!links.has(id)) missing.push(`要件「${item.title}」には接続「${linkName(all, id)}」`);
+        }
+        if (missing.length) {
+          status.textContent = `${missing.join('、')}も必要です。あわせて選ぶか、この候補の選択を外してください。`;
+          return;
+        }
+        draft.model = next;
+      } else {
+        draft.model = assistPreview.model;
+      }
       assistPreview = null;
       return changeStep('review');
     }
@@ -546,7 +642,7 @@ export function openDesign(root, { key, download, finding, base, aiProvider }) {
         kind: value('kind'), text: value('text'), nodes: data.getAll('nodes'), links: data.getAll('links'),
       }) };
     } else {
-      item = { id, text: value('text'), refs: data.getAll('refs') };
+      item = { ...m.unknowns.find(entry => entry.id === id), id, text: value('text'), refs: data.getAll('refs') };
     }
     if ((step === 'requirements' && !item.title) || (step === 'nodes' && !item.label) || (step === 'unknowns' && !item.text)) {
       root.querySelector('[role="status"]').textContent = '空欄の項目を入力してください。';

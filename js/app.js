@@ -9,7 +9,7 @@ import { NODE_KINDS, nodeShape } from './node-kinds.js';
 import { loadServiceIcons } from './service-icons.js';
 import { loadSettings, saveSettings, applyAppearance, once, DEFAULTS, AI_PROVIDERS } from './settings.js?v=render-mode1';
 import * as L from './loader.js?v=nc1';
-import { openDesign } from './design.js?v=objects1';
+import { openDesign } from './design.js?v=import-preview1';
 import { FileMap } from './filemap.js?v=review1';
 import { initResize } from './resize.js?v=rz3';
 import { productOf, productName, isConcept, shortName, PRODUCT_ALSO } from './products.js?v=4';

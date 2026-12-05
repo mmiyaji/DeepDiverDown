@@ -12,7 +12,44 @@ export function isUndecided(answer) {
   return /^未定[。！!\s]*$/.test(answer.trim());
 }
 
-export function applyInterview(draft, proposal, { approved = false, document } = {}) {
+export function indexDesignDocument(document, filename = '貼り付けた設計書') {
+  const lines = document.split('\n');
+  const sections = [];
+  let fence;
+  for (const [index, line] of lines.entries()) {
+    const marker = line.match(/^ {0,3}([`]{3,}|~{3,})(.*)$/);
+    if (fence) {
+      if (marker && marker[1][0] === fence[0] && marker[1].length >= fence.length && !marker[2].trim()) fence = undefined;
+      continue;
+    }
+    if (marker) { fence = marker[1]; continue; }
+    const heading = line.match(/^ {0,3}#{1,6}[ \t]+(.+?)\s*$/);
+    const setext = index > 0 && /^ {0,3}(=+|-+)\s*$/.test(line) && /^ {0,3}[^#\s]/.test(lines[index - 1])
+      && sections.at(-1)?.start !== index;
+    if (heading || setext) sections.push({
+      title: heading ? heading[1].replace(/[ \t]+#+$/, '') : lines[index - 1].trim(),
+      start: index + (heading ? 1 : 0),
+    });
+  }
+  if (sections[0]?.start !== 1) sections.unshift({ title: '見出しなし', start: 1 });
+  for (const [index, section] of sections.entries()) {
+    section.end = (sections[index + 1]?.start ?? lines.length + 1) - 1;
+  }
+
+  const lineAt = offset => document.slice(0, offset).split('\n').length;
+  function locate(quote) {
+    const offset = quote ? document.indexOf(quote) : -1;
+    if (offset < 0 || document.indexOf(quote, offset + 1) >= 0) return undefined;
+    const start = lineAt(offset), end = lineAt(offset + quote.length - 1);
+    const section = sections.findLastIndex(item => item.start <= start);
+    return { start, end, section, evidence: { type: 'doc',
+      ref: 'inline:' + encodeURIComponent(filename) + '#L' + start + '-L' + end,
+      at: [filename, sections[section].title, start + '–' + end + ' 行'].join('｜'), quote } };
+  }
+  return { filename, lines, sections, locate };
+}
+
+export function applyInterview(draft, proposal, { approved = false, document, source } = {}) {
   const { model, interview } = draft;
   const owned = interview.owned ||= {};
   let changes = 0;
@@ -28,9 +65,10 @@ export function applyInterview(draft, proposal, { approved = false, document } =
       // AI が生成したときの値と一致する項目だけを更新する。削除された項目も復元しない。
       if ((!approved && current ? owned[id] !== JSON.stringify(current) : !current && Object.hasOwn(owned, id))) continue;
       const quote = typeof entry.quote === 'string' ? entry.quote.trim() : '';
-      if (document !== undefined && (!quote || !document.includes(quote))) continue;
+      const location = source?.locate(quote);
+      if (document !== undefined && (source ? !location : !quote || !document.includes(quote))) continue;
       const next = make(entry, current);
-      if (next && document !== undefined) next.evidence = [{ type: 'doc', ref: 'inline:取り込み資料', quote }];
+      if (next && document !== undefined) next.evidence = [location?.evidence ?? { type: 'doc', ref: 'inline:取り込み資料', quote }];
       if (!next || duplicate(next, id)) continue;
       if (section === 'nodes') items[id] = next;
       else if (index >= 0) items[index] = next;

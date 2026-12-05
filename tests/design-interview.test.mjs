@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { applyInterview, isUndecided } from '../js/design-interview.js';
+import { readFileSync } from 'node:fs';
+import { applyInterview, indexDesignDocument, isUndecided } from '../js/design-interview.js';
 
 const node = { id: 'node-app', label: '予約サービス', kind: 'service', tier: 'app', description: '予約を受け付ける' };
 const proposal = {
@@ -62,4 +63,32 @@ test('指摘対応：承認した差分だけで既存の構成を修正し、�
   assert.equal(applyInterview(d, proposal, { approved: true }), 1);
   assert.equal(d.model.nodes.order.replicas, 2);
   assert.equal(d.model.nodes.order.svc, 'aws:ecs');
+});
+
+test('設計書取り込み：既存サンプルの引用を資料名・節・行範囲に結び付ける', () => {
+  const filename = 'sample-ec-design.md';
+  const document = readFileSync(new URL('../docs/' + filename, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  const source = indexDesignDocument(document, filename);
+  const line = source.lines.findIndex(text => text.includes('架空の設計書'));
+  const quote = source.lines[line];
+  const d = draft();
+  applyInterview(d, { nodes: [{ ...node, quote }] }, { document, source });
+  assert.ok(source.sections.length > 2);
+  assert.equal(d.model.nodes[node.id].evidence[0].ref, 'inline:' + filename + '#L' + (line + 1) + '-L' + (line + 1));
+  assert.equal(source.sections[source.locate(quote).section].title, source.lines[0].slice(2));
+});
+
+test('設計書取り込み：重複した引用を保留し、コード内の見出しを節として扱わない', () => {
+  const document = ['前書き', '## 接続', '同期方式は未定', '```', '# 内部例', '```',
+    '', '別の接続', '---', '同期方式は未定', '宛先は決済 API'].join('\n');
+  const source = indexDesignDocument(document);
+  assert.deepEqual(source.sections.map(({ title, start, end }) => [title, start, end]), [
+    ['見出しなし', 1, 1], ['接続', 2, 7], ['別の接続', 8, 11],
+  ]);
+  assert.equal(source.locate('同期方式は未定'), undefined);
+  const quote = '同期方式は未定\n宛先は決済 API';
+  const location = source.locate(quote);
+  assert.deepEqual([location.start, location.end], [10, 11]);
+  const d = draft();
+  assert.equal(applyInterview(d, { nodes: [{ ...node, quote: '同期方式は未定' }] }, { document, source }), 0);
 });

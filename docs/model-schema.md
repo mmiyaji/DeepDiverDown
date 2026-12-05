@@ -35,6 +35,7 @@ requirements:                      # 技術に依存しない層
   # kind: usecase（scenario: で紐付け）| rule | state（states: [...]）| nfr
 unknowns:                          # 確かめられなかったこと。推測で埋めずにここへ
   - { id: UNK-01, text: Web → 注文 のタイムアウト値が不明, refs: [w2o] }
+  # evidence: 確認事項に関係する原文の参照先を任意で記録できる
 gates: { maxDrift: 0, maxHigh: 0 } # 点検のしきい値
 ```
 
