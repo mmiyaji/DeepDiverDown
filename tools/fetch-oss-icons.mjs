@@ -10,20 +10,27 @@ const base = `https://raw.githubusercontent.com/simple-icons/simple-icons/${tag}
 const names = ['apachespark', 'apachekafka', 'apacheflink', 'apacheairflow', 'trino', 'clickhouse', 'duckdb', 'qdrant', 'milvus',
   'prometheus', 'influxdb', 'timescale', 'victoriametrics', 'redis', 'neo4j', 'tidb', 'cockroachlabs', 'temporal', 'airbyte',
   'apacheparquet', 'apachearrow', 'apacheavro'];
-// 公式リポジトリのコミットを固定して取得する（Iceberg は iceberg.apache.org の Iceberg-logo.svg と同じファイル）
+// 公式リポジトリのコミットを固定して取得する。Iceberg は文字入りの横長ロゴ（Iceberg-logo.svg）だと
+// アイコン枠で判読できないため、同じ場所にある図柄だけの公式画像を使う
 const projectLogos = {
   valkey: 'https://raw.githubusercontent.com/valkey-io/assets/e42e526f8b24312b43e19bc42c55a08d20e06ffb/slides/icons/valkey-mark-color.svg',
-  apacheiceberg: 'https://raw.githubusercontent.com/apache/iceberg/9bd5deccddf63537fb1e34788e7c16c3f1fda6da/site/docs/assets/images/Iceberg-logo.svg',
+  apacheiceberg: 'https://raw.githubusercontent.com/apache/iceberg/9bd5deccddf63537fb1e34788e7c16c3f1fda6da/site/docs/assets/images/iceberg-logo-icon.png',
 };
 const sources = { ...Object.fromEntries(names.map(name => [name, base + name + '.svg'])), ...projectLogos };
+const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const dir = path.join(ROOT, 'icons', 'oss');
 fs.mkdirSync(dir, { recursive: true });
 for (const [name, url] of Object.entries(sources)) {
   const response = await fetch(url);
   if (!response.ok) throw new Error(`${name}: HTTP ${response.status}`);
-  const svg = await response.text();
-  if (!svg.includes('<svg')) throw new Error('SVG を確認できません: ' + name);
-  fs.writeFileSync(path.join(dir, name + '.svg'), svg);
+  const ext = path.extname(new URL(url).pathname).toLowerCase();
+  const data = Buffer.from(await response.arrayBuffer());
+  if (ext === '.png' ? !data.subarray(0, 8).equals(PNG) : !data.toString('utf8').includes('<svg')) {
+    throw new Error(`${ext === '.png' ? 'PNG' : 'SVG'} を確認できません: ` + name);
+  }
+  // 対応表は SVG を優先するため、形式を替えたロゴの古いファイルを残さない
+  for (const other of ['.svg', '.png']) if (other !== ext) fs.rmSync(path.join(dir, name + other), { force: true });
+  fs.writeFileSync(path.join(dir, name + ext), data);
 }
 fs.writeFileSync(path.join(dir, 'SOURCE.txt'), [
   `Simple Icons ${tag}（CC0）: https://github.com/simple-icons/simple-icons`,

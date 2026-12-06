@@ -147,9 +147,9 @@ node tools/fetch-provider-icons.mjs
 npm run icons
 ```
 
-OSS 製品のロゴは `node tools/fetch-oss-icons.mjs` で `icons/oss/` に配置し、`npm run icons` で対応表を更新します。Simple Icons（CC0、バージョン固定）から 22 件を取得します。Valkey と Apache Iceberg のロゴは公式配布元から版を固定して取得します。各ロゴは製品を識別するためだけに使い、それぞれ [Valkey の商標ポリシー](https://lfprojects.org/policies/trademark-policy/) と [Apache の製品名・ロゴの使用ガイド](https://www.apache.org/foundation/marks/guide) に従います。
+OSS 製品のロゴは `node tools/fetch-oss-icons.mjs` で `icons/oss/` に配置し、`npm run icons` で対応表を更新します。Simple Icons（CC0、バージョン固定）から 22 件を取得します。Valkey と Apache Iceberg のロゴは公式配布元から版を固定して取得します。Apache Iceberg は、文字入りの横長ロゴではアイコン枠で判読できないため、公式サイトにある図柄だけの画像（PNG）を使います。各ロゴは製品を識別するためだけに使い、それぞれ [Valkey の商標ポリシー](https://lfprojects.org/policies/trademark-policy/) と [Apache の製品名・ロゴの使用ガイド](https://www.apache.org/foundation/marks/guide) に従います。
 
-Memcached と dbt Core は略称で表示します。公式ロゴを掲載するには権利者の許可が必要です。[Memcached 公式サイト](https://memcached.org/)、[dbt Labs の商標ポリシー](https://www.getdbt.com/dbt-assets/dbt-trademark-guidelines)
+Memcached と dbt Core は略称で表示します。公式ロゴの掲載には権利者の許可が必要です。条件は [Memcached 公式サイト](https://memcached.org/) と [dbt Labs の商標ポリシー](https://www.getdbt.com/dbt-assets/dbt-trademark-guidelines) で確認できます。
 
 Oracle Cloud のアイコンは同じコマンドで公式の SVG 配布物から取得します。一部のサービス固有アイコンは配布物で確認できず、略称表示になります。Cloudflare の製品アイコンも公式リポジトリから取得します。 Fivetran・GitHub・PostgreSQL は公式ブランド素材の配布元を確認していますが、このサイトでの取得・利用条件は未確認のため、略称で表示します。
 
