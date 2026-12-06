@@ -92,3 +92,24 @@ test('設計書取り込み：重複した引用を保留し、コード内の�
   const d = draft();
   assert.equal(applyInterview(d, { nodes: [{ ...node, quote: '同期方式は未定' }] }, { document, source }), 0);
 });
+
+test('設計書取り込み：段落の直後の下線だけを見出しにし、区切り線や前付けを節にしない', () => {
+  const sections = lines => indexDesignDocument(lines.join('\n')).sections.map(({ title, start, end }) => [title, start, end]);
+  // 前付け・コードの直後・箇条書きの直後・表の直後の --- は見出しではない
+  assert.deepEqual(sections(['---', 'title: 注文', '---', '# 概要', '本文']), [['見出しなし', 1, 3], ['概要', 4, 5]]);
+  assert.deepEqual(sections(['# A', '```', 'x', '```', '---', '本文']), [['A', 1, 6]]);
+  assert.deepEqual(sections(['# A', '- 項目', '---', '本文']), [['A', 1, 4]]);
+  assert.deepEqual(sections(['# A', '| a | b |', '|---|---|', '| 1 | 2 |', '---']), [['A', 1, 5]]);
+  // 複数行の段落は見出しの名前にまとめ、先頭が空行だけなら「見出しなし」を作らない
+  assert.deepEqual(sections(['', '注文の', '流れ', '===', '本文']), [['注文の 流れ', 2, 5]]);
+});
+
+test('設計書取り込み：同じ引用は同じ位置を返し、根拠は呼び出しごとに別のオブジェクトにする', () => {
+  const document = Array.from({ length: 2000 }, (_, i) => `行${i} の内容`).join('\n');
+  const source = indexDesignDocument(document, 'large.md');
+  const first = source.locate('行1500 の内容'), second = source.locate('行1500 の内容');
+  assert.deepEqual([first.start, first.end], [1501, 1501]);
+  assert.equal(first.evidence.ref, 'inline:large.md#L1501-L1501');
+  assert.notEqual(first.evidence, second.evidence);
+  assert.equal(source.locate(''), undefined);
+});

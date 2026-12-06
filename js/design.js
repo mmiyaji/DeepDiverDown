@@ -1,7 +1,7 @@
 /* 要件と設計案を段階的に整理し、ビューアと同じモデル形式で保存する。 */
 import { loadDesignDrafts, saveDesignDraft } from './loader.js?v=nc1';
 import { AI_PROVIDERS } from './settings.js';
-import { applyInterview, indexDesignDocument, isUndecided } from './design-interview.js?v=import-preview1';
+import { applyInterview, indexDesignDocument, isUndecided } from './design-interview.js?v=import-preview2';
 import { NODE_KINDS } from './node-kinds.js';
 
 const pendingInterviews = new Set();
@@ -457,7 +457,12 @@ export function openDesign(root, { key, download, finding, base, aiProvider }) {
   }
 
   root.addEventListener('input', event => {
-    if (draft.step === 'assist' && event.target.name === 'document') delete draft.assistFilename;
+    // 本文を書き換えたら、読み込んだファイルの名前は根拠に使わない。本文は工程を移っても残す
+    if (draft.step === 'assist' && event.target.name === 'document') {
+      draft.assistDocument = event.target.value;
+      delete draft.assistFilename;
+      return;
+    }
     if (draft.step === 'interview' && event.target.name === 'answer') {
       draft.interview.answer = event.target.value;
       persist();
@@ -488,8 +493,11 @@ export function openDesign(root, { key, download, finding, base, aiProvider }) {
         const content = await file.text();
         const field = root.querySelector('[name="document"]');
         if (draft.id === id && event.target.isConnected && field) {
-          draft.assistFilename = file.name;
+          // ファイル名と本文を一緒に保存し、工程を移って戻っても別の本文にファイル名が付かないようにする
           field.value = content;
+          draft.assistDocument = content;
+          draft.assistFilename = file.name;
+          persist();
         }
       } catch {
         assistError = '資料を読み込めませんでした。';

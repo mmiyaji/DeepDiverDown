@@ -9,7 +9,7 @@ import { NODE_KINDS, nodeShape } from './node-kinds.js';
 import { loadServiceIcons } from './service-icons.js';
 import { loadSettings, saveSettings, applyAppearance, once, DEFAULTS, AI_PROVIDERS } from './settings.js?v=render-mode1';
 import * as L from './loader.js?v=nc1';
-import { openDesign } from './design.js?v=import-preview1';
+import { openDesign } from './design.js?v=import-preview2';
 import { FileMap } from './filemap.js?v=review1';
 import { initResize } from './resize.js?v=rz3';
 import { productOf, productName, isConcept, shortName, PRODUCT_ALSO } from './products.js?v=4';
@@ -1314,7 +1314,7 @@ function evidencePanel() {
     <h4>網羅率 ${COV.covered} / ${COV.total}</h4><div class="bar" style="width:${COV.total ? COV.covered / COV.total * 100 : 100}%"></div>
     ${COV.missing.map(x => `<div class="item"><span class="tag mid">未対応</span>${esc(x.label)} <span class="sub">${esc(x.kind)}</span></div>`).join('')}
     <h4>ずれ</h4>${CLS.drifts.map(d => `<div class="item">${tag('drift')}<p>${esc(d.msg)}</p></div>`).join('') || none}
-    <h4>不明（登録済み）</h4>${(M.unknowns || []).map(u => `<div class="item"><b class="mono">${esc(u.id)}</b> ${esc(u.text)} <span class="sub">${esc((u.refs || []).join(', '))}</span></div>`).join('') || none}
+    <h4>不明（登録済み）</h4>${(M.unknowns || []).map(u => `<div class="item"><b class="mono">${esc(u.id)}</b> ${esc(u.text)} <span class="sub">${esc((u.refs || []).join(', '))}</span>${u.evidence?.length ? evList(u.evidence) : ''}</div>`).join('') || none}
     <h4>主張（設計書の記述のみ）</h4>${list('claim')}
     <details class="gate"><summary>逆引き索引（参照先 → 要素）</summary>${Object.entries(IDX.byRef).map(([k, ids]) => `<p>${evidenceRef(k)}<br>→ ${esc(ids.join(', '))}</p>`).join('')}</details>`;
 }

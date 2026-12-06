@@ -12,36 +12,81 @@ export function isUndecided(answer) {
   return /^未定[。！!\s]*$/.test(answer.trim());
 }
 
+// 段落にならない行：箇条書き・引用・区切り線・表の区切り行
+const listItem = /^ {0,3}(?:[-+*]|\d{1,9}[.)])(?:[ \t]|$)/;
+const thematicBreak = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
+const tableDelimiter = /^ {0,3}\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$/;
+
 export function indexDesignDocument(document, filename = '貼り付けた設計書') {
   const lines = document.split('\n');
   const sections = [];
-  let fence;
+  // 1 行目から始まる YAML front matter は見出しを探さない
+  let skip = 0;
+  if (/^---[ \t]*$/.test(lines[0])) {
+    const close = lines.findIndex((line, index) => index > 0 && /^(?:---|\.\.\.)[ \t]*$/.test(line));
+    if (close > 0) skip = close + 1;
+  }
+  // setext 見出し（下線の --- や ===）は、直前が段落のときだけ見出しになる
+  let fence, paragraph, table = false;
   for (const [index, line] of lines.entries()) {
+    if (index < skip) continue;
     const marker = line.match(/^ {0,3}([`]{3,}|~{3,})(.*)$/);
     if (fence) {
       if (marker && marker[1][0] === fence[0] && marker[1].length >= fence.length && !marker[2].trim()) fence = undefined;
       continue;
     }
-    if (marker) { fence = marker[1]; continue; }
+    if (marker) { fence = marker[1]; paragraph = undefined; table = false; continue; }
+    if (!line.trim()) { paragraph = undefined; table = false; continue; }
     const heading = line.match(/^ {0,3}#{1,6}[ \t]+(.+?)\s*$/);
-    const setext = index > 0 && /^ {0,3}(=+|-+)\s*$/.test(line) && /^ {0,3}[^#\s]/.test(lines[index - 1])
-      && sections.at(-1)?.start !== index;
-    if (heading || setext) sections.push({
-      title: heading ? heading[1].replace(/[ \t]+#+$/, '') : lines[index - 1].trim(),
-      start: index + (heading ? 1 : 0),
-    });
+    if (heading) {
+      sections.push({ title: heading[1].replace(/[ \t]+#+$/, ''), start: index + 1 });
+      paragraph = undefined;
+      table = false;
+      continue;
+    }
+    if (table) continue;
+    if (line.includes('|') && tableDelimiter.test(line)) { paragraph = undefined; table = true; continue; }
+    if (paragraph && /^ {0,3}(?:=+|-+)[ \t]*$/.test(line)) {
+      sections.push({ title: paragraph.title, start: paragraph.start + 1 });
+      paragraph = undefined;
+      continue;
+    }
+    if (listItem.test(line) || thematicBreak.test(line) || /^ {0,3}>/.test(line)) { paragraph = undefined; continue; }
+    if (paragraph) paragraph.title += ' ' + line.trim();
+    else if (!/^(?: {4}|\t)/.test(line)) paragraph = { title: line.trim(), start: index };
   }
-  if (sections[0]?.start !== 1) sections.unshift({ title: '見出しなし', start: 1 });
+  // 最初の見出しより前に本文があるときだけ「見出しなし」の節を作る
+  const first = sections[0]?.start ?? lines.length + 1;
+  if (first > 1 && lines.slice(0, first - 1).some(line => line.trim())) sections.unshift({ title: '見出しなし', start: 1 });
+  if (!sections.length) sections.push({ title: '見出しなし', start: 1 });
   for (const [index, section] of sections.entries()) {
     section.end = (sections[index + 1]?.start ?? lines.length + 1) - 1;
   }
 
-  const lineAt = offset => document.slice(0, offset).split('\n').length;
+  // 行頭の位置から二分探索で行番号を求め、同じ引用の位置は使い回す
+  const starts = [0];
+  for (let offset = document.indexOf('\n'); offset >= 0; offset = document.indexOf('\n', offset + 1)) starts.push(offset + 1);
+  const lineAt = offset => {
+    let low = 0, high = starts.length - 1;
+    while (low < high) {
+      const middle = (low + high + 1) >> 1;
+      if (starts[middle] <= offset) low = middle;
+      else high = middle - 1;
+    }
+    return low + 1;
+  };
+  const found = new Map();
   function locate(quote) {
-    const offset = quote ? document.indexOf(quote) : -1;
-    if (offset < 0 || document.indexOf(quote, offset + 1) >= 0) return undefined;
-    const start = lineAt(offset), end = lineAt(offset + quote.length - 1);
-    const section = sections.findLastIndex(item => item.start <= start);
+    if (!quote) return undefined;
+    if (!found.has(quote)) {
+      const offset = document.indexOf(quote);
+      found.set(quote, offset < 0 || document.indexOf(quote, offset + 1) >= 0 ? undefined
+        : { start: lineAt(offset), end: lineAt(offset + quote.length - 1) });
+    }
+    const position = found.get(quote);
+    if (!position) return undefined;
+    const { start, end } = position;
+    const section = Math.max(0, sections.findLastIndex(item => item.start <= start));
     return { start, end, section, evidence: { type: 'doc',
       ref: 'inline:' + encodeURIComponent(filename) + '#L' + start + '-L' + end,
       at: [filename, sections[section].title, start + '–' + end + ' 行'].join('｜'), quote } };
