@@ -1,10 +1,13 @@
 /* 要件と設計案を段階的に整理し、ビューアと同じモデル形式で保存する。 */
 import { loadDesignDrafts, saveDesignDraft } from './loader.js?v=nc1';
 import { AI_PROVIDERS } from './settings.js';
-import { applyInterview, indexDesignDocument, isUndecided } from './design-interview.js?v=import-preview2';
+import { applyInterview, indexDesignDocument, isUndecided } from './design-interview.js?v=import-preview3';
 import { NODE_KINDS } from './node-kinds.js';
 
 const pendingInterviews = new Set();
+// 取り込める設計書の本文の上限（文字数）
+const DOCUMENT_LIMIT = 60_000;
+const DOCUMENT_LIMIT_MESSAGE = '資料を6万文字以内に分けてください。';
 let refreshInterview;
 const AI_LOCAL_URL = 'http://127.0.0.1:8125/';
 
@@ -282,7 +285,7 @@ export function openDesign(root, { key, download, finding, base, aiProvider }) {
     const document = String(data.get('document') || '').replace(/\r\n?/g, '\n');
     const decision = String(data.get('decision') || '').trim();
     if (!issue && !document.trim()) return;
-    if (document.length > 60_000) { assistError = '資料を6万文字以内に分けてください。'; render(); return; }
+    if (document.length > DOCUMENT_LIMIT) { assistError = DOCUMENT_LIMIT_MESSAGE; render(); return; }
     const source = issue ? undefined : indexDesignDocument(document, draft.assistFilename);
     if (issue) draft.assistDecision = decision;
     else draft.assistDocument = document;
@@ -457,9 +460,11 @@ export function openDesign(root, { key, download, finding, base, aiProvider }) {
   }
 
   root.addEventListener('input', event => {
-    // 本文を書き換えたら、読み込んだファイルの名前は根拠に使わない。本文は工程を移っても残す
+    // 本文を書き換えたら、読み込んだファイルの名前は根拠に使わない。本文は工程を移っても残すが、
+    // 上限を超える本文は送れないため下書きに入れず、ほかの保存まで失敗しないようにする
     if (draft.step === 'assist' && event.target.name === 'document') {
-      draft.assistDocument = event.target.value;
+      if (event.target.value.length <= DOCUMENT_LIMIT) draft.assistDocument = event.target.value;
+      else delete draft.assistDocument;
       delete draft.assistFilename;
       return;
     }
@@ -484,20 +489,30 @@ export function openDesign(root, { key, download, finding, base, aiProvider }) {
       const file = event.target.files[0];
       if (!file) return;
       if (file.size > 240_000) {
-        assistError = '資料を6万文字以内に分けてください。';
+        assistError = DOCUMENT_LIMIT_MESSAGE;
         render();
         return;
       }
       const id = draft.id;
       try {
-        const content = await file.text();
+        const content = (await file.text()).replace(/\r\n?/g, '\n');
         const field = root.querySelector('[name="document"]');
         if (draft.id === id && event.target.isConnected && field) {
+          if (content.length > DOCUMENT_LIMIT) {
+            assistError = DOCUMENT_LIMIT_MESSAGE;
+            render();
+            return;
+          }
           // ファイル名と本文を一緒に保存し、工程を移って戻っても別の本文にファイル名が付かないようにする
           field.value = content;
           draft.assistDocument = content;
           draft.assistFilename = file.name;
           persist();
+          // 前に出ていたエラーは、読み込めたら消す
+          if (assistError) {
+            assistError = '';
+            render();
+          }
         }
       } catch {
         assistError = '資料を読み込めませんでした。';

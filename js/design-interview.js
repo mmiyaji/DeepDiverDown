@@ -16,18 +16,28 @@ export function isUndecided(answer) {
 const listItem = /^ {0,3}(?:[-+*]|\d{1,9}[.)])(?:[ \t]|$)/;
 const thematicBreak = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
 const tableDelimiter = /^ {0,3}\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$/;
+// front matter の行：「キー: 値」、字下げした続き、- の項目、# のコメント
+const yamlKey = /^[^\s#-][^:]*:(?:[ \t]|$)/;
+const yamlOther = /^(?:[ \t]+\S|-(?:[ \t]|$)|#)/;
+// 節の名前は画面と根拠の表示に使うため、長い段落の見出しは 60 文字で切る
+const clip = title => {
+  const chars = Array.from(title);
+  return chars.length > 60 ? chars.slice(0, 59).join('') + '…' : title;
+};
 
 export function indexDesignDocument(document, filename = '貼り付けた設計書') {
   const lines = document.split('\n');
   const sections = [];
-  // 1 行目から始まる YAML front matter は見出しを探さない
+  // 1 行目の --- から次の --- までが YAML の形のときだけ front matter とみなし、見出しを探さない
   let skip = 0;
   if (/^---[ \t]*$/.test(lines[0])) {
     const close = lines.findIndex((line, index) => index > 0 && /^(?:---|\.\.\.)[ \t]*$/.test(line));
-    if (close > 0) skip = close + 1;
+    const body = close > 0 ? lines.slice(1, close).filter(line => line.trim()) : [];
+    if (body.some(line => yamlKey.test(line)) && body.every(line => yamlKey.test(line) || yamlOther.test(line))) skip = close + 1;
   }
-  // setext 見出し（下線の --- や ===）は、直前が段落のときだけ見出しになる
-  let fence, paragraph, table = false;
+  // setext 見出し（下線の --- や ===）は、直前が段落のときだけ見出しになる。
+  // 箇条書き・引用に続く行は、空行までその続きとして扱い、段落を始めない
+  let fence, comment = false, paragraph, table = false, container = false;
   for (const [index, line] of lines.entries()) {
     if (index < skip) continue;
     const marker = line.match(/^ {0,3}([`]{3,}|~{3,})(.*)$/);
@@ -35,23 +45,37 @@ export function indexDesignDocument(document, filename = '貼り付けた設計�
       if (marker && marker[1][0] === fence[0] && marker[1].length >= fence.length && !marker[2].trim()) fence = undefined;
       continue;
     }
-    if (marker) { fence = marker[1]; paragraph = undefined; table = false; continue; }
-    if (!line.trim()) { paragraph = undefined; table = false; continue; }
+    // HTML のコメントは --> の行まで本文として扱わない
+    if (comment) {
+      if (line.includes('-->')) comment = false;
+      continue;
+    }
+    if (marker) { fence = marker[1]; paragraph = undefined; table = container = false; continue; }
+    const open = line.match(/^ {0,3}<!--/);
+    if (open) {
+      comment = !line.includes('-->', open[0].length);
+      paragraph = undefined;
+      table = container = false;
+      continue;
+    }
+    if (!line.trim()) { paragraph = undefined; table = container = false; continue; }
     const heading = line.match(/^ {0,3}#{1,6}[ \t]+(.+?)\s*$/);
     if (heading) {
-      sections.push({ title: heading[1].replace(/[ \t]+#+$/, ''), start: index + 1 });
+      sections.push({ title: clip(heading[1].replace(/[ \t]+#+$/, '')), start: index + 1 });
       paragraph = undefined;
-      table = false;
+      table = container = false;
       continue;
     }
     if (table) continue;
     if (line.includes('|') && tableDelimiter.test(line)) { paragraph = undefined; table = true; continue; }
     if (paragraph && /^ {0,3}(?:=+|-+)[ \t]*$/.test(line)) {
-      sections.push({ title: paragraph.title, start: paragraph.start + 1 });
+      sections.push({ title: clip(paragraph.title), start: paragraph.start + 1 });
       paragraph = undefined;
       continue;
     }
-    if (listItem.test(line) || thematicBreak.test(line) || /^ {0,3}>/.test(line)) { paragraph = undefined; continue; }
+    if (thematicBreak.test(line)) { paragraph = undefined; container = false; continue; }
+    if (listItem.test(line) || /^ {0,3}>/.test(line)) { paragraph = undefined; container = true; continue; }
+    if (container) continue;
     if (paragraph) paragraph.title += ' ' + line.trim();
     else if (!/^(?: {4}|\t)/.test(line)) paragraph = { title: line.trim(), start: index };
   }

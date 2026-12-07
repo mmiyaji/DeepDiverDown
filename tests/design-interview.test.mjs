@@ -104,6 +104,25 @@ test('設計書取り込み：段落の直後の下線だけを見出しにし�
   assert.deepEqual(sections(['', '注文の', '流れ', '===', '本文']), [['注文の 流れ', 2, 5]]);
 });
 
+test('設計書取り込み：箇条書き・引用の続きやコメントの後の --- を節にせず、YAML でない冒頭の --- を前付けにしない', () => {
+  const sections = lines => indexDesignDocument(lines.join('\n')).sections.map(({ title, start, end }) => [title, start, end]);
+  // 箇条書き・引用の続きの行（字下げあり・なし）とコメントの後の --- は区切り線
+  assert.deepEqual(sections(['# A', '- 注文 API は同期で', '  在庫を確認する', '---', '本文']), [['A', 1, 5]]);
+  assert.deepEqual(sections(['# A', '1. 手順', '続き', '---', '本文']), [['A', 1, 5]]);
+  assert.deepEqual(sections(['# A', '> 引用', '続き', '---', '本文']), [['A', 1, 5]]);
+  assert.deepEqual(sections(['# A', '<!-- メモ -->', '---', '本文']), [['A', 1, 4]]);
+  assert.deepEqual(sections(['# A', '<!--', '# 内部', '', '-->', '---', '本文']), [['A', 1, 7]]);
+  // 空行の後の段落は、下線があれば見出しになる
+  assert.deepEqual(sections(['- 項目', '', '注文', '---', '本文']), [['見出しなし', 1, 2], ['注文', 3, 5]]);
+  // 冒頭の --- の後が YAML の形でなければ前付けにしない。日本語のキーや字下げした項目は YAML として扱う
+  assert.deepEqual(sections(['---', '# A', '本文', '', '---', '# B', '本文']), [['見出しなし', 1, 1], ['A', 2, 5], ['B', 6, 7]]);
+  assert.deepEqual(sections(['---', 'タイトル: 注文', 'tags:', '  - 設計', '---', '# 概要']), [['見出しなし', 1, 5], ['概要', 6, 6]]);
+  // 長い段落の見出しは 60 文字で切る
+  const [, long] = indexDesignDocument(['# A', ...Array.from({ length: 30 }, (_, i) => `説明の${i}行目です。`), '---'].join('\n')).sections;
+  assert.equal(Array.from(long.title).length, 60);
+  assert.ok(long.title.endsWith('…'));
+});
+
 test('設計書取り込み：同じ引用は同じ位置を返し、根拠は呼び出しごとに別のオブジェクトにする', () => {
   const document = Array.from({ length: 2000 }, (_, i) => `行${i} の内容`).join('\n');
   const source = indexDesignDocument(document, 'large.md');
