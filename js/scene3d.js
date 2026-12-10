@@ -6,6 +6,7 @@ import { SHAPE_OVERRIDES, nodeGlyph } from './node-kinds.js';
 import { minimapViewport } from './minimap-viewport.js';
 import { RectIndex } from './rect-index.js';
 import { solidNamePlacements } from './label-placement-3d.js';
+import { floorCallouts } from './floor-callouts.js';
 import { lab } from './lab.js';
 
 const LABEL_PRIORITY = new Map(['n-lbl', 'n-badge', 'g-lbl', 't-lbl', 'abbr', 'n-sub', 'flow-no'].map((name, index) => [name, index]));
@@ -319,7 +320,7 @@ export class Scene3D {
       this.solidLabelChrome ??= [...this.el.ownerDocument.querySelectorAll('#hint,#flow-controls,#bb-max,.edge-handle')];
       chromeRects = this.solidLabelChrome.map(el => el.getBoundingClientRect()).filter(r => r.width && r.height && overlaps(r, frame));
     }
-    const deferredNames = [];
+    const deferredNames = [], deferredFloors = [];
     const placeSolid = (el, rect, candidates) => {
       for (const [dx, dy] of candidates) {
         const r = { left: rect.left + dx, right: rect.right + dx, top: rect.top + dy, bottom: rect.bottom + dy };
@@ -344,6 +345,7 @@ export class Scene3D {
       if (hide?.has(el)) { el.style.visibility = 'hidden'; continue; }
       const groupLabel = el.classList.contains('g-cloud') || el.classList.contains('g-datacenter');
       const floorLabel = el.classList.contains('t-lbl');
+      const floorCorners = floorLabel && this.solidFloorCorners?.get(el);
       const solidName = el.classList.contains('n-3d');
       const movable = solidName || floorLabel || el.classList.contains('flow-no');
       const leader = leaderMode && el.dataset.node && (el.classList.contains('n-lbl') || el.classList.contains('n-3d'));
@@ -379,7 +381,8 @@ export class Scene3D {
       } else if (overlaps(rect, frame)) for (const [dx, dy] of horizontalOffsets.flatMap(dx => offsets.map(dy => [dx, dy]))) {
         const candidate = { left: rect.left + dx, right: rect.right + dx, top: rect.top + dy, bottom: rect.bottom + dy };
         if (((groupLabel || floorLabel) && (candidate.left < frame.left || candidate.right > frame.right)) || candidate.bottom < frame.top ||
-            candidate.top > frame.bottom || occupied.overlaps(candidate, LABEL_GAP)) continue;
+            candidate.top > frame.bottom || occupied.overlaps(candidate, LABEL_GAP) ||
+            (floorCorners && (candidate.top < frame.top || candidate.bottom > frame.bottom || chromeRects.some(r => overlaps(candidate, r, LABEL_GAP))))) continue;
         if (dx || dy) {
           el.style.translate = dx + 'px ' + dy + 'px';
           el.style.setProperty('--leader-length', Math.abs(dy) + 'px');
@@ -391,6 +394,7 @@ export class Scene3D {
       }
       // アイコン画像の読み込み前は、ラベルの幅が最終の大きさと違い、重なり判定がずれる。
       // 読み込みが終わるまで、新しいラベルは出さずに待つ（待ちすぎないよう上限あり）
+      if (!placed && floorCorners) deferredFloors.push({ el, rect, corners: floorCorners });
       show(el, placed);
     }
     // Batch the larger secondary search: one style-write pass, one geometry
@@ -398,6 +402,37 @@ export class Scene3D {
     for (const el of deferredNames) el.setAttribute('data-compact-name', '');
     const compact = deferredNames.map(el => [el, el.getBoundingClientRect()]);
     for (const [el, rect] of compact) show(el, placeSolid(el, rect, solidNamePlacements(rect, frame)));
+    // Existing names, including extra callouts, and headings keep their space. A hidden
+    // floor heading can also point to another corner of the same floor; this
+    // still works when the original corner has been panned out of view.
+    const solidCenters = deferredFloors.length ? new RectIndex() : null;
+    if (solidCenters) {
+      const p = new THREE.Vector3(), radius = Math.max(3, 0.5 * frame.height * camera.zoom / (camera.top - camera.bottom));
+      // Node names and service icons are in the CSS layer; an unlabelled solid is not.
+      for (const node of this.nodeInfo.values()) {
+        p.fromArray(node.pos); p.y += (node.height || 1) / 2; p.project(camera);
+        if (Math.abs(p.z) > 1) continue;
+        const x = frame.left + (p.x + 1) * frame.width / 2, y = frame.top + (1 - p.y) * frame.height / 2;
+        solidCenters.add({ left: x - radius, right: x + radius, top: y - radius, bottom: y + radius });
+      }
+    }
+    for (const { el, rect, corners } of deferredFloors) {
+      const projected = corners.map(v => {
+        const p = v.clone().project(camera);
+        return { x: frame.left + (p.x + 1) * frame.width / 2, y: frame.top + (1 - p.y) * frame.height / 2, z: p.z };
+      });
+      for (const callout of floorCallouts(projected, rect, frame)) {
+        const r = callout.rect;
+        if (occupied.overlaps(r, LABEL_GAP) || solidCenters.overlaps(r, LABEL_GAP) || chromeRects.some(c => overlaps(c, r, LABEL_GAP))) continue;
+        el.style.translate = (r.left - rect.left) / labelZoom + 'px ' + (r.top - rect.top) / labelZoom + 'px';
+        el.style.setProperty('--leader-x', callout.anchorX / labelZoom + 'px');
+        el.style.setProperty('--leader-length', Math.abs(callout.leader) / labelZoom + 'px');
+        el.dataset.labelOffset = String(callout.leader);
+        occupied.add(r);
+        show(el, true);
+        break;
+      }
+    }
     if (settling) this.labelsDirty = true;
     else {
       this.settleTries = 0;
@@ -1001,8 +1036,12 @@ export class Scene3D {
       })));
     } else this.loop([[x0, z0], [x1, z0], [x1, z1], [x0, z1]], y, '--mute', 'dash');
     const corner = [x0 + 0.14, y, z0 + 0.1];
-    this.label(label, corner, style ? 't-lbl t-3d' : 't-lbl', [0, 0],
+    const title = this.label(label, corner, style ? 't-lbl t-3d' : 't-lbl', [0, 0],
       { marginLeft: '4px', marginTop: insetLabel ? '3px' : '-19px' });
+    if (style) {
+      this.solidFloorCorners ??= new WeakMap();
+      this.solidFloorCorners.set(title, [[x0, z0], [x1, z0], [x1, z1], [x0, z1]].map(([x, z]) => new THREE.Vector3(x, y, z)));
+    }
   }
   loop(pts, y, color, style, fill) {
     const v = [...pts, pts[0]].map(([x, z]) => new THREE.Vector3(x, y + 0.01, z));
@@ -1086,7 +1125,7 @@ export class Scene3D {
 
   /* ---------- ノード ---------- */
   node(s) {
-    (this.nodeInfo ??= new Map()).set(s.id, { pos: s.pos, selected: !!s.selected, badge: s.badge });
+    (this.nodeInfo ??= new Map()).set(s.id, { pos: s.pos, height: s.h, selected: !!s.selected, badge: s.badge });
     if (s.flatStyle === 'card') return this.nodeCard(s);
     const [x, y, z] = s.pos, g = new THREE.Group(); g.position.set(x, y, z); this.root.add(g);
     const mat = c => new THREE.MeshLambertMaterial({ color: c, transparent: s.opacity < 1, opacity: s.opacity, depthWrite: s.opacity >= 0.5 });

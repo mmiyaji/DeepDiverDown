@@ -30,7 +30,15 @@ async function check(page) {
         if (nearby(r, other.getBoundingClientRect())) problems.push([label.dataset.node, other.className]);
       }
     }
-    return { ids: labels.map(e => e.dataset.node), compact: labels.filter(e => e.hasAttribute('data-compact-name')).length, problems };
+    const floors = visible('#view .t-3d');
+    const overlay = visible('#hint,#flow-controls,#bb-max,.edge-handle,.minimap');
+    for (const top of floors) {
+      const r = top.getBoundingClientRect();
+      if (r.left < frame.left-0.5 || r.right > frame.right+0.5 || r.top < frame.top-0.5 || r.bottom > frame.bottom+0.5 ||
+          overlay.some(el => nearby(r, el.getBoundingClientRect()))) problems.push([top.textContent, 'floor vs viewport/chrome']);
+    }
+    return { ids: labels.map(e => e.dataset.node), compact: labels.filter(e => e.hasAttribute('data-compact-name')).length,
+      relocatedFloors: floors.filter(e => e.style.getPropertyValue('--leader-x')).length, problems };
   });
   assert.deepEqual(stats.problems, []); return stats;
 }
@@ -61,6 +69,7 @@ try {
     if (model.startsWith('aurora')) {
       assert.ok(stats.ids.includes('am-aurora')); // keep the main service's original one-line name.
       assert.ok(stats.compact > 0); // at least one additional, anchored callout.
+      if (width === 390) assert.ok(stats.relocatedFloors > 0);
     }
     console.log(model, width, scheme, stats.ids.length + ' names, ' + stats.compact + ' supplemental');
     assert.equal(await page.locator('#view .n-trace-end').count(), 0);
