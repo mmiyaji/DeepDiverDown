@@ -3,13 +3,14 @@ import { createRequire } from 'node:module';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { respond3DFixture } from './3d-fixture.mjs';
 
 // Optional real-browser verification: the short CSS viewport is also what a
 // 1360×850 browser window exposes to the page at 250% desktop browser zoom.
 const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const root = path.resolve(process.env.DDD_TEST_SITE || fileURLToPath(new URL('../../', import.meta.url)));
 const origin = 'http://127.0.0.1:8127';
-const hash = '#/m/aurora-postgresql-s3-tables/struct?d=3&w=impl%3Aaws-aurora-athena';
+const hash = '#/m/aurora-3d-fixture/struct?d=3&w=impl%3Aaws-aurora-athena';
 const types = {'.html':'text/html','.js':'text/javascript','.json':'application/json','.yaml':'text/plain','.css':'text/css','.svg':'image/svg+xml','.woff2':'font/woff2','.png':'image/png','.md':'text/plain'};
 const browser = await chromium.launch({args:['--enable-unsafe-swiftshader','--use-angle=swiftshader']});
 try {
@@ -21,6 +22,7 @@ try {
   await ctx.route('**/*',async route=>{
     const u=new URL(route.request().url());
     if(u.origin!==origin)return route.abort();
+    if(await respond3DFixture(route,u,root))return;
     if(u.pathname==='/iframe-fixture') return route.fulfill({contentType:'text/html',body:
       '<iframe style="border:0;width:520px;height:300px" src="/index.html?preview=reference'+hash.replaceAll('&','&amp;')+'"></iframe>'});
     if(!/^\/(?:index\.html$|brand-mark\.svg$|(?:js|css|models|docs|vendor|assets|icons)\/)/.test(u.pathname))return route.fulfill({status:404});
@@ -57,7 +59,7 @@ try {
   assert.equal(await page.locator('.diagram-workspace').evaluate(e=>getComputedStyle(e).minHeight),'0px');
   // The next 3D route returns to the original layout at typical tall sizes.
   await page.setViewportSize({width:1360,height:850});
-  await page.goto(origin+'/index.html'+hash);
+  await page.keyboard.press('d');
   await page.waitForFunction(()=>document.querySelector('#view').getBoundingClientRect().height>330);
   await page.waitForFunction(()=>document.querySelector('#view[data-projection="3"] .n-3d[data-shown]'));await page.evaluate(()=>document.fonts.ready);await page.waitForTimeout(350);
   const restored=await metrics();assert.ok(Math.abs(restored.height-normal.height)<=1,`Tall frame did not return: ${JSON.stringify({normal,restored})}`);

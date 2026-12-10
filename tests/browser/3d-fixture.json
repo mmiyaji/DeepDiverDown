@@ -1,0 +1,879 @@
+{
+  "name": "3D 表示と操作のテスト",
+  "tiers": [
+    {
+      "id": "source",
+      "label": "変更元",
+      "z": 0,
+      "origin": [
+        0,
+        0
+      ],
+      "size": [
+        6,
+        9
+      ]
+    },
+    {
+      "id": "replicate",
+      "label": "複製の管理",
+      "z": 0,
+      "origin": [
+        6,
+        0
+      ],
+      "size": [
+        5,
+        9
+      ]
+    },
+    {
+      "id": "target",
+      "label": "Iceberg テーブル",
+      "z": 0,
+      "origin": [
+        11,
+        0
+      ],
+      "size": [
+        9,
+        9
+      ]
+    },
+    {
+      "id": "consume",
+      "label": "問い合わせ",
+      "z": 0,
+      "origin": [
+        20,
+        0
+      ],
+      "size": [
+        5,
+        9
+      ]
+    }
+  ],
+  "nodes": {
+    "app": {
+      "label": "業務アプリ",
+      "kind": "client",
+      "tier": "source",
+      "x": 1.2,
+      "y": 2
+    },
+    "db": {
+      "label": "変更元の PostgreSQL（主キーのある表）",
+      "kind": "db",
+      "tier": "source",
+      "x": 4,
+      "y": 2
+    },
+    "wal": {
+      "label": "変更ログ（WAL・全列の値）",
+      "kind": "file",
+      "tier": "source",
+      "x": 4,
+      "y": 5.5
+    },
+    "rules": {
+      "label": "データルール（含める・除く）",
+      "kind": "policy",
+      "tier": "replicate",
+      "x": 2.5,
+      "y": 0.8
+    },
+    "sync": {
+      "label": "初回の全件同期",
+      "kind": "worker",
+      "tier": "replicate",
+      "x": 2.5,
+      "y": 3
+    },
+    "cdc": {
+      "label": "変更の継続適用",
+      "kind": "worker",
+      "tier": "replicate",
+      "x": 2.5,
+      "y": 5.8
+    },
+    "monitor": {
+      "label": "監視（メトリクスとイベント）",
+      "kind": "monitor",
+      "tier": "replicate",
+      "x": 2.5,
+      "y": 8.2
+    },
+    "ns": {
+      "label": "名前空間（<接頭辞>_<DB 名>）",
+      "kind": "catalog",
+      "tier": "target",
+      "x": 1.5,
+      "y": 1
+    },
+    "table": {
+      "label": "Iceberg v2 テーブル",
+      "kind": "table",
+      "tier": "target",
+      "x": 3.5,
+      "y": 4
+    },
+    "data": {
+      "label": "データファイル",
+      "kind": "file",
+      "tier": "target",
+      "x": 7,
+      "y": 2.5
+    },
+    "eqdel": {
+      "label": "等価削除ファイル",
+      "kind": "file",
+      "tier": "target",
+      "x": 7,
+      "y": 5.5
+    },
+    "status": {
+      "label": "状態テーブル（integrations_metadata）",
+      "kind": "table",
+      "tier": "target",
+      "x": 3.5,
+      "y": 7.8
+    },
+    "catalog": {
+      "label": "カタログ（分析サービスとの統合）",
+      "kind": "catalog",
+      "tier": "consume",
+      "x": 2.5,
+      "y": 1.5
+    },
+    "engine": {
+      "label": "クエリエンジン（等価削除に対応）",
+      "kind": "worker",
+      "tier": "consume",
+      "x": 2.5,
+      "y": 4.5
+    }
+  },
+  "links": [
+    {
+      "id": "write",
+      "from": "app",
+      "to": "db",
+      "label": "注文を書く"
+    },
+    {
+      "id": "log",
+      "from": "db",
+      "to": "wal",
+      "label": "全列の値を WAL に書く"
+    },
+    {
+      "id": "scope",
+      "from": "rules",
+      "to": "sync",
+      "label": "対象の表と列を決める"
+    },
+    {
+      "id": "snapshot",
+      "from": "db",
+      "to": "sync",
+      "label": "選んだ表を全件読む"
+    },
+    {
+      "id": "namespace",
+      "from": "sync",
+      "to": "ns",
+      "label": "DB ごとに名前空間を作る"
+    },
+    {
+      "id": "seed",
+      "from": "sync",
+      "to": "table",
+      "label": "全件を書く"
+    },
+    {
+      "id": "capture",
+      "from": "wal",
+      "to": "cdc",
+      "label": "コミット後の変更を読む"
+    },
+    {
+      "id": "commit",
+      "from": "cdc",
+      "to": "table",
+      "label": "表ごとにコミット"
+    },
+    {
+      "id": "rows",
+      "from": "table",
+      "to": "data",
+      "label": "行を持つファイルを指す"
+    },
+    {
+      "id": "deletes",
+      "from": "table",
+      "to": "eqdel",
+      "label": "等価削除を指す"
+    },
+    {
+      "id": "state",
+      "from": "cdc",
+      "to": "status",
+      "label": "表ごとの状態を書く"
+    },
+    {
+      "id": "metrics",
+      "from": "cdc",
+      "to": "monitor",
+      "label": "遅れと件数を送る"
+    },
+    {
+      "id": "resolve",
+      "from": "engine",
+      "to": "catalog",
+      "label": "表を名前解決"
+    },
+    {
+      "id": "register",
+      "from": "catalog",
+      "to": "ns",
+      "label": "名前空間をデータベースとして見せる"
+    },
+    {
+      "id": "read-data",
+      "from": "engine",
+      "to": "data",
+      "label": "データファイルを読む"
+    },
+    {
+      "id": "read-deletes",
+      "from": "engine",
+      "to": "eqdel",
+      "label": "等価削除を当てる"
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "initial-sync",
+      "label": "Test animation",
+      "steps": [
+        {
+          "links": [
+            "scope",
+            "snapshot"
+          ]
+        },
+        {
+          "links": [
+            "namespace",
+            "seed",
+            "rows"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cdc-apply",
+      "label": "Test animation",
+      "steps": [
+        {
+          "links": [
+            "write",
+            "log"
+          ]
+        },
+        {
+          "links": [
+            "capture",
+            "commit"
+          ]
+        },
+        {
+          "links": [
+            "rows",
+            "deletes"
+          ]
+        },
+        {
+          "links": [
+            "state",
+            "metrics"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "query",
+      "label": "Test animation",
+      "steps": [
+        {
+          "links": [
+            "resolve",
+            "register"
+          ]
+        },
+        {
+          "links": [
+            "read-data",
+            "read-deletes"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "schema-change",
+      "label": "Test animation",
+      "steps": [
+        {
+          "links": [
+            "capture",
+            "commit"
+          ]
+        },
+        {
+          "links": [
+            "snapshot",
+            "seed"
+          ]
+        },
+        {
+          "links": [
+            "state",
+            "metrics"
+          ]
+        }
+      ]
+    }
+  ],
+  "implementations": [
+    {
+      "id": "aws-aurora-athena",
+      "label": "3D test projection",
+      "tiers": [
+        {
+          "id": "diagram",
+          "label": "実装構成",
+          "z": 0,
+          "size": [
+            30,
+            11
+          ]
+        }
+      ],
+      "nodes": {
+        "am-app": {
+          "label": "注文アプリ",
+          "kind": "client",
+          "tier": "diagram",
+          "x": 1.2,
+          "y": 2,
+          "realizes": [
+            "app"
+          ],
+          "management": {
+            "type": "customer"
+          }
+        },
+        "am-aurora": {
+          "label": "Aurora PostgreSQL 17 クラスター shop（ライター）",
+          "svc": "aurora",
+          "kind": "db",
+          "tier": "diagram",
+          "x": 5,
+          "y": 2,
+          "realizes": [
+            "db",
+            "wal"
+          ],
+          "management": {
+            "type": "shared"
+          }
+        },
+        "am-params": {
+          "label": "DB クラスターパラメータグループ",
+          "svc": "aurora",
+          "kind": "policy",
+          "tier": "diagram",
+          "x": 5,
+          "y": 5.5,
+          "management": {
+            "type": "customer"
+          }
+        },
+        "am-rules": {
+          "label": "データルール（--data-rules）",
+          "svc": "rds",
+          "kind": "policy",
+          "tier": "diagram",
+          "x": 10,
+          "y": 0.8,
+          "realizes": [
+            "rules"
+          ],
+          "management": {
+            "type": "customer"
+          }
+        },
+        "am-integration": {
+          "label": "RDS の統合（S3 Tables 宛て）",
+          "svc": "rds",
+          "kind": "worker",
+          "tier": "diagram",
+          "x": 10,
+          "y": 4,
+          "realizes": [
+            "sync",
+            "cdc"
+          ],
+          "management": {
+            "type": "shared"
+          }
+        },
+        "am-cw": {
+          "label": "CloudWatch（AWS/RDS/ZETL）と RDS イベント",
+          "svc": "cloudwatch",
+          "kind": "monitor",
+          "tier": "diagram",
+          "x": 10,
+          "y": 7.8,
+          "realizes": [
+            "monitor"
+          ],
+          "management": {
+            "type": "shared"
+          }
+        },
+        "am-bucket": {
+          "label": "analytics-bucket の名前空間 aurora_shop",
+          "svc": "s3tables",
+          "kind": "catalog",
+          "tier": "diagram",
+          "x": 14.5,
+          "y": 1,
+          "realizes": [
+            "ns"
+          ],
+          "management": {
+            "type": "shared"
+          }
+        },
+        "am-table": {
+          "label": "aurora_shop.public_orders（Iceberg v2）",
+          "svc": "s3tables",
+          "kind": "table",
+          "tier": "diagram",
+          "x": 14.5,
+          "y": 4,
+          "realizes": [
+            "table"
+          ],
+          "management": {
+            "type": "shared"
+          }
+        },
+        "am-files": {
+          "label": "データファイルと等価削除ファイル",
+          "svc": "s3tables",
+          "kind": "file",
+          "tier": "diagram",
+          "x": 18,
+          "y": 4,
+          "realizes": [
+            "data",
+            "eqdel"
+          ],
+          "management": {
+            "type": "aws"
+          }
+        },
+        "am-status": {
+          "label": "integration_table_status_<統合 ID>",
+          "svc": "s3tables",
+          "kind": "table",
+          "tier": "diagram",
+          "x": 14.5,
+          "y": 7.8,
+          "realizes": [
+            "status"
+          ],
+          "management": {
+            "type": "aws"
+          }
+        },
+        "am-policy": {
+          "label": "テーブルバケットのポリシー（export.rds.amazonaws.com）",
+          "svc": "s3tables",
+          "kind": "policy",
+          "tier": "diagram",
+          "x": 12.2,
+          "y": 9.8,
+          "management": {
+            "type": "customer"
+          }
+        },
+        "am-glue": {
+          "label": "Glue Data Catalog（s3tablescatalog）",
+          "svc": "glue",
+          "kind": "catalog",
+          "tier": "diagram",
+          "x": 22.5,
+          "y": 1.5,
+          "realizes": [
+            "catalog"
+          ],
+          "management": {
+            "type": "shared"
+          }
+        },
+        "am-athena": {
+          "label": "Athena ワークグループ（エンジン v3）",
+          "svc": "athena",
+          "kind": "worker",
+          "tier": "diagram",
+          "x": 22.5,
+          "y": 4.5,
+          "realizes": [
+            "engine"
+          ],
+          "management": {
+            "type": "shared"
+          }
+        },
+        "am-sql": {
+          "label": "SQL クライアント",
+          "kind": "client",
+          "tier": "diagram",
+          "x": 28.5,
+          "y": 4.5,
+          "management": {
+            "type": "customer"
+          }
+        }
+      },
+      "links": [
+        {
+          "id": "am-enable",
+          "from": "am-params",
+          "to": "am-aurora",
+          "label": "論理レプリケーションを有効化"
+        },
+        {
+          "id": "am-allow",
+          "from": "am-policy",
+          "to": "am-table",
+          "label": "統合の書き込みを許可"
+        },
+        {
+          "id": "am-query",
+          "from": "am-sql",
+          "to": "am-athena",
+          "label": "SQL を送る"
+        }
+      ],
+      "groups": [
+        {
+          "kind": "cloud",
+          "provider": "aws",
+          "label": "AWS アカウント",
+          "tier": "diagram",
+          "x0": 2.9,
+          "y0": -0.4,
+          "x1": 26.4,
+          "y1": 10.9,
+          "nodes": [
+            "am-aurora",
+            "am-params",
+            "am-rules",
+            "am-integration",
+            "am-cw",
+            "am-bucket",
+            "am-table",
+            "am-files",
+            "am-status",
+            "am-policy",
+            "am-glue",
+            "am-athena"
+          ]
+        },
+        {
+          "kind": "region",
+          "label": "アジアパシフィック（東京）",
+          "tier": "diagram",
+          "x0": 3.3,
+          "y0": 0,
+          "x1": 26,
+          "y1": 10.5,
+          "nodes": [
+            "am-aurora",
+            "am-params",
+            "am-rules",
+            "am-integration",
+            "am-cw",
+            "am-bucket",
+            "am-table",
+            "am-files",
+            "am-status",
+            "am-policy",
+            "am-glue",
+            "am-athena"
+          ]
+        },
+        {
+          "kind": "vpc",
+          "label": "VPC",
+          "tier": "diagram",
+          "x0": 3.8,
+          "y0": 0.6,
+          "x1": 6.3,
+          "y1": 3.4,
+          "nodes": [
+            "am-aurora"
+          ]
+        }
+      ],
+      "layout2d": {
+        "tiers": [
+          {
+            "id": "diagram",
+            "label": "実装構成",
+            "z": 0,
+            "size": [
+              30,
+              11
+            ]
+          }
+        ],
+        "nodes": {},
+        "groups": [
+          {
+            "kind": "cloud",
+            "provider": "aws",
+            "label": "AWS アカウント",
+            "tier": "diagram",
+            "x0": 2.9,
+            "y0": -0.4,
+            "x1": 26.4,
+            "y1": 10.9,
+            "nodes": [
+              "am-aurora",
+              "am-params",
+              "am-rules",
+              "am-integration",
+              "am-cw",
+              "am-bucket",
+              "am-table",
+              "am-files",
+              "am-status",
+              "am-policy",
+              "am-glue",
+              "am-athena"
+            ]
+          },
+          {
+            "kind": "region",
+            "label": "アジアパシフィック（東京）",
+            "tier": "diagram",
+            "x0": 3.3,
+            "y0": 0,
+            "x1": 26,
+            "y1": 10.5,
+            "nodes": [
+              "am-aurora",
+              "am-params",
+              "am-rules",
+              "am-integration",
+              "am-cw",
+              "am-bucket",
+              "am-table",
+              "am-files",
+              "am-status",
+              "am-policy",
+              "am-glue",
+              "am-athena"
+            ]
+          },
+          {
+            "kind": "vpc",
+            "label": "VPC",
+            "tier": "diagram",
+            "x0": 3.8,
+            "y0": 0.6,
+            "x1": 6.3,
+            "y1": 3.4,
+            "nodes": [
+              "am-aurora"
+            ]
+          }
+        ]
+      },
+      "layout3d": {
+        "tiers": [
+          {
+            "id": "apps",
+            "label": "業務アプリ",
+            "kind": "origin",
+            "z": 0,
+            "size": [
+              2.5,
+              11
+            ]
+          },
+          {
+            "id": "aws",
+            "label": "AWS（東京）",
+            "z": 0,
+            "origin": [
+              3,
+              0
+            ],
+            "size": [
+              23.5,
+              11
+            ]
+          },
+          {
+            "id": "analysts",
+            "label": "分析担当",
+            "kind": "origin",
+            "z": 0,
+            "origin": [
+              27,
+              0
+            ],
+            "size": [
+              3,
+              11
+            ]
+          }
+        ],
+        "nodes": {
+          "am-app": {
+            "tier": "apps",
+            "x": 1.2,
+            "y": 2
+          },
+          "am-aurora": {
+            "tier": "aws",
+            "x": 2,
+            "y": 2
+          },
+          "am-params": {
+            "tier": "aws",
+            "x": 2,
+            "y": 5.5
+          },
+          "am-rules": {
+            "tier": "aws",
+            "x": 7,
+            "y": 0.8
+          },
+          "am-integration": {
+            "tier": "aws",
+            "x": 7,
+            "y": 4
+          },
+          "am-cw": {
+            "tier": "aws",
+            "x": 7,
+            "y": 7.8
+          },
+          "am-bucket": {
+            "tier": "aws",
+            "x": 11.5,
+            "y": 1
+          },
+          "am-table": {
+            "tier": "aws",
+            "x": 11.5,
+            "y": 4
+          },
+          "am-files": {
+            "tier": "aws",
+            "x": 15,
+            "y": 4
+          },
+          "am-status": {
+            "tier": "aws",
+            "x": 11.5,
+            "y": 7.8
+          },
+          "am-policy": {
+            "tier": "aws",
+            "x": 9.2,
+            "y": 9.8
+          },
+          "am-glue": {
+            "tier": "aws",
+            "x": 19.5,
+            "y": 1.5
+          },
+          "am-athena": {
+            "tier": "aws",
+            "x": 19.5,
+            "y": 4.5
+          },
+          "am-sql": {
+            "tier": "analysts",
+            "x": 1.5,
+            "y": 4.5
+          }
+        },
+        "groups": [
+          {
+            "kind": "cloud",
+            "provider": "aws",
+            "label": "AWS アカウント",
+            "tier": [
+              "aws"
+            ],
+            "nodes": [
+              "am-aurora",
+              "am-params",
+              "am-rules",
+              "am-integration",
+              "am-cw",
+              "am-bucket",
+              "am-table",
+              "am-files",
+              "am-status",
+              "am-policy",
+              "am-glue",
+              "am-athena"
+            ]
+          },
+          {
+            "kind": "region",
+            "label": "アジアパシフィック（東京）",
+            "tier": [
+              "aws"
+            ],
+            "nodes": [
+              "am-aurora",
+              "am-params",
+              "am-rules",
+              "am-integration",
+              "am-cw",
+              "am-bucket",
+              "am-table",
+              "am-files",
+              "am-status",
+              "am-policy",
+              "am-glue",
+              "am-athena"
+            ]
+          },
+          {
+            "kind": "vpc",
+            "label": "VPC",
+            "tier": [
+              "aws"
+            ],
+            "nodes": [
+              "am-aurora"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

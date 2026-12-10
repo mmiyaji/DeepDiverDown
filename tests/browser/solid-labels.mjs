@@ -3,6 +3,7 @@ import { createRequire } from 'node:module';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { respond3DFixture } from './3d-fixture.mjs';
 
 // Optional, real WebGL viewer. Set PLAYWRIGHT_MODULE to a local installation.
 const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE || 'playwright');
@@ -76,8 +77,8 @@ async function checkMovingFloorCallouts(page) {
 
 try {
   for (const [model, impl, width, scheme] of [
-    ['aurora-postgresql-s3-tables', 'aws-aurora-athena', 1360, 'light'],
-    ['aurora-postgresql-s3-tables', 'aws-aurora-athena', 390, 'light'],
+    ['aurora-3d-fixture', 'aws-aurora-athena', 1360, 'light'],
+    ['aurora-3d-fixture', 'aws-aurora-athena', 390, 'light'],
     ['spark-streaming', 'aws-eks-spark', 1360, 'dark'],
   ]) {
     const ctx = await browser.newContext({ serviceWorkers: 'block', hasTouch:width === 390, viewport: { width, height: width < 500 ? 844 : 850 }, colorScheme: scheme });
@@ -85,6 +86,7 @@ try {
     await ctx.route('**/*', async route => {
       const url = new URL(route.request().url());
       if (url.origin !== origin) return route.abort();
+      if (await respond3DFixture(route,url,root)) return;
       if (!/^\/(?:index\.html$|(?:js|css|models|docs|vendor|assets|icons)\/)/.test(url.pathname)) return route.fulfill({status:404});
       const file = path.resolve(root, '.' + decodeURIComponent(url.pathname));
       if (!file.startsWith(path.resolve(root) + path.sep)) return route.abort();
@@ -142,7 +144,7 @@ try {
     if (model.startsWith('aurora')) {
       // The SQL client sends this implementation edge to Athena. Only these two
       // labels gain roles and selecting the other endpoint must not reverse them.
-      await page.goto(url + '&s=am-athena&edge=am-query');
+      await page.goto(url.replace('index.html#', 'index.html?qa=edge-ends#') + '&s=am-athena&edge=am-query');
       const from = page.locator('#view .n-3d[data-node="am-sql"][data-edge-end="from"]');
       const to = page.locator('#view .n-3d[data-node="am-athena"][data-edge-end="to"]');
       await from.waitFor(); await to.waitFor();
@@ -200,16 +202,16 @@ try {
       await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x+52,y+19,{steps:5}); await page.mouse.up();
       await page.mouse.wheel(0,-180); await page.mouse.move(0,0); await page.waitForTimeout(1100);
       await check(page);
-      await page.goto(url + '&s=am-integration'); await settled(page);
+      await page.goto(url.replace('index.html#', 'index.html?qa=selected-name#') + '&s=am-integration'); await settled(page);
       const selected = page.locator('#view .n-3d[data-node="am-integration"][data-selected]');
-      assert.ok(await selected.isVisible()); await check(page);
+      await selected.waitFor({state:'visible',timeout:8000}); await check(page);
       await page.keyboard.press('Escape'); await page.waitForFunction(() => !document.querySelector('#view .n-3d[data-selected]'));
       await page.keyboard.press('d'); const card = page.locator('#view .n-card').first(); await card.waitFor();
       assert.equal(await page.locator('#view [data-compact-name]').count(), 0);
       await card.focus(); await page.keyboard.press('Enter');
       await page.waitForFunction(() => document.querySelector('#view .n-card[data-selected]'));
       // Search a canonical node using the viewer's keyboard shortcut, while in 3D.
-      await page.goto(origin + '/index.html#/m/' + model + '/struct?d=3'); await settled(page);
+      await page.goto(origin + '/index.html?qa=search-model#/m/' + model + '/struct?d=3'); await settled(page);
       await page.keyboard.press('/');
       const search = page.locator('#q');
       await search.fill('integrations_metadata'); await page.locator('#qres .hit').first().waitFor();

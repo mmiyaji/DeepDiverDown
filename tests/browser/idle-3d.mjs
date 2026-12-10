@@ -3,11 +3,12 @@ import { createRequire } from 'node:module';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { respond3DFixture } from './3d-fixture.mjs';
 
 // Optional real-viewer GPU regression test. No API keys or network access.
 const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const root = path.resolve(process.env.DDD_TEST_SITE || fileURLToPath(new URL('../../', import.meta.url)));
-const origin = 'http://127.0.0.1:8126', model = origin + '/index.html#/m/aurora-postgresql-s3-tables/';
+const origin = 'http://127.0.0.1:8126', model = origin + '/index.html#/m/aurora-3d-fixture/';
 const types = {'.html':'text/html','.js':'text/javascript','.json':'application/json','.yaml':'text/plain','.css':'text/css','.svg':'image/svg+xml','.woff2':'font/woff2','.png':'image/png','.md':'text/plain'};
 const browser = await chromium.launch(process.env.DDD_HW ? { channel:'chromium', args:['--use-angle=d3d11','--enable-webgl'] } :
   {args:['--enable-unsafe-swiftshader','--use-angle=swiftshader']});
@@ -28,6 +29,7 @@ try {
   await ctx.route('**/*', async route => {
     const u = new URL(route.request().url());
     if (u.origin !== origin) return route.abort();
+    if (await respond3DFixture(route,u,root)) return;
     if (!/^\/(?:index\.html$|(?:js|css|models|docs|vendor|assets|icons)\/)/.test(u.pathname)) return route.fulfill({status:404});
     const f = path.resolve(root,'.'+decodeURIComponent(u.pathname));
     if (!f.startsWith(root+path.sep)) return route.abort();
@@ -35,6 +37,8 @@ try {
     catch {return route.fulfill({status:404});}
   });
   const page = await ctx.newPage(), errors = [];
+  let visit = 0;
+  const openMode = (route) => page.goto((model+route).replace('index.html#','index.html?qa='+(++visit)+'#'));
   page.on('pageerror', e => errors.push(e.message));
   const canvas = page.locator('#view canvas').first();
   const ready = async () => {
@@ -56,12 +60,12 @@ try {
     assert.equal(await fingerprint(), shot, 'Paused pixels must survive the skipped frame');
     return shot;
   };
-  await page.goto(model+'struct?d=3&w=impl%3Aaws-aurora-athena'); await ready();
+  await openMode('struct?d=3&w=impl%3Aaws-aurora-athena'); await ready();
   assert.ok(await draws() > 0); const first = await quiet();
   const box = await canvas.boundingBox();
   await page.mouse.move(box.x+box.width/2,box.y+box.height/2); await page.mouse.wheel(0,-170); await page.mouse.move(0,0);
   await ready(); assert.notEqual(await quiet(), first);
-  await page.goto(model+'scenario?d=3&sc=1&st=0'); await ready();
+  await openMode('scenario?d=3&sc=1&st=0'); await ready();
   const initialized = await page.evaluate(() => {
     const s = window.__ddScene; // exposed by the normal camera diagnostics
     return s.speed === 0 && s.packets.length > 0 && s.packets.every(p => {
@@ -86,7 +90,7 @@ try {
   await setSpeed('Home'); await ready(); await quiet();
   // Wide mode also restores the cached inset after the GPU context returns.
   await page.setViewportSize({width:1360,height:850});
-  await page.goto(model+'struct?d=3&w=impl%3Aaws-aurora-athena'); await ready();
+  await openMode('struct?d=3&w=impl%3Aaws-aurora-athena'); await ready();
   const wide = await fingerprint();
   await canvas.evaluate(c => {
     const read = () => {
@@ -135,7 +139,7 @@ try {
   }
   // 2D applies additional supersampling when zooming the diagram itself.
   // The 3D density sync must never cancel that independent, user-chosen zoom.
-  await page.goto(model+'struct?d=2&w=impl%3Aaws-aurora-athena');
+  await openMode('struct?d=2&w=impl%3Aaws-aurora-athena');
   await page.locator('#view .n-card').first().waitFor({state:'attached'});
   const view = page.locator('.diagram-viewport');
   const pane = await view.boundingBox();
