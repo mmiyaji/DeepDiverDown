@@ -100,6 +100,12 @@ export class Scene3D {
     this.labelProjection = new THREE.Matrix4();
     this.lastLabelProjection = new THREE.Matrix4();
     this.lastCssProjection = new THREE.Matrix4();
+    this.lastMainProjection = new THREE.Matrix4();
+    this.mainDirty = true;
+    this.renderer.domElement.addEventListener('webglcontextrestored', () => {
+      // The drawing buffer and the minimap's cached texture were both lost.
+      this.mainDirty = true; this.miniDirty = true;
+    });
     document.fonts.ready.then(() => { this.labelsDirty = true; });
     // 初めて使う文字のフォントが後から読み込まれると、ラベルの幅が変わって重なり判定がずれる。読み込みのたびに配置し直す
     document.fonts.addEventListener?.('loadingdone', () => { this.labelsDirty = true; });
@@ -118,7 +124,11 @@ export class Scene3D {
       this.phase += dt * 1.6 * this.speed;
       const packetInterval = this.renderMode === 'minimal' ? 250 : this.renderMode === 'light' ? 100 : 0;
       const packetNow = performance.now();
-      if (!packetInterval || packetNow - (this.lastPacketUpdate || 0) >= packetInterval) {
+      const packetDue = !packetInterval || packetNow - (this.lastPacketUpdate || 0) >= packetInterval;
+      // Initialise fresh packet meshes even if the speed slider is at zero;
+      // afterwards a paused 3D scenario must not invalidate its static frame.
+      const updatePackets = this.packets.length > 0 && (this.flat ? packetDue : this.mainDirty || (this.speed > 0 && packetDue));
+      if (updatePackets) {
         for (const p of this.packets) p.meshes.forEach((m, i) => m.position.copy(at(p, (this.phase / p.len + i / p.meshes.length) % 1)));
         this.lastPacketUpdate = packetNow;
       }
@@ -130,10 +140,17 @@ export class Scene3D {
         if (k >= 1) this.anim = null;
       }
       this.controls.update();
-      this.renderer.render(this.scene, this.camera);
+      this.camera.updateMatrixWorld();
+      this.labelProjection.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse);
+      // The renderer retains its drawing buffer for PNG export. Reuse a
+      // static 3D frame; controls, DOM labels and the minimap keep updating.
+      if (this.flat || this.mainDirty || updatePackets || !this.labelProjection.equals(this.lastMainProjection)) {
+        this.renderer.render(this.scene, this.camera);
+        this.lastMainProjection.copy(this.labelProjection);
+        this.mainDirty = false;
+      }
       // 全体図は、ラベルの位置を書き換える前に処理する（書き換えた後に位置を読むと、再計算が毎フレーム走る）
       this.renderMinimap();
-      this.labelProjection.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse);
       // 視点も図も変わらなければ CSS ラベルの位置と重なり順は変わらない。
       if (this.labelsDirty || !this.labelProjection.equals(this.lastCssProjection)) {
         this.labels.render(this.scene, this.camera);
@@ -175,6 +192,7 @@ export class Scene3D {
 
   /* ミニマップ：右下に真上からの全体図。クリックでその場所へ視点を移す */
   setMinimap(on) {
+    if (this.miniOn !== on) this.mainDirty = true; // erase the old inset on disable
     this.miniOn = on;
     this.miniDirty = true;
     this.labelsDirty = true;
@@ -472,7 +490,7 @@ export class Scene3D {
 
   /* 試作 frames-depth：入れ子の深さで線・面を変える。選択した部品を含む枠は線を強調する */
   applyFrameDepth() {
-    this.frameDirty = false;
+    this.frameDirty = false; this.mainDirty = true;
     const fl = this.frameList || [];
     const box = f => { const xs = f.pts.map(p => p[0]), zs = f.pts.map(p => p[1]); return { x0: Math.min(...xs), x1: Math.max(...xs), z0: Math.min(...zs), z1: Math.max(...zs) }; };
     const bs = fl.map(box), E = 1e-3;
@@ -776,6 +794,7 @@ export class Scene3D {
     this.renderer.setPixelRatio(pr); this.resize(); this.labelsDirty = true;
   }
   resize() {
+    this.mainDirty = true; // setSize clears the drawing buffer
     const w = this.el.clientWidth, h = this.el.clientHeight || 1, a = w / h;
     this.labelsDirty = true;
     this.renderer.setSize(w, h); this.labels.setSize(w, h);
@@ -854,6 +873,7 @@ export class Scene3D {
      部品が多い図で描画の呼び出し回数が数百から数十に減り、回転・拡大縮小の 1 フレームあたりの時間が縮む。
      選択できる部品（this.pick）、動くパケット、透明な部品、破線は、そのまま残す */
   mergeStatic() {
+    this.mainDirty = true; // full rebuild and select-fast both finish here
     const keep = new Set([...this.pick, ...this.packets.flatMap(p => p.meshes)]);
     this.root.updateMatrixWorld(true);
     const toRoot = new THREE.Matrix4().copy(this.root.matrixWorld).invert();
