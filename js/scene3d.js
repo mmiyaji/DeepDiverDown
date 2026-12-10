@@ -795,6 +795,10 @@ export class Scene3D {
   }
   resize() {
     this.mainDirty = true; // setSize clears the drawing buffer
+    // Page zoom affects WebGL density, not logical label coordinates. 2D
+    // computes its own supersampling in setCssZoom and must keep that scale.
+    const dpr = Math.min(devicePixelRatio, 2);
+    if (!this.flat && Math.abs(this.renderer.getPixelRatio() - dpr) > 0.01) this.renderer.setPixelRatio(dpr);
     const w = this.el.clientWidth, h = this.el.clientHeight || 1, a = w / h;
     this.labelsDirty = true;
     this.renderer.setSize(w, h); this.labels.setSize(w, h);

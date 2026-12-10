@@ -122,5 +122,31 @@ try {
     // differently after a reset. The cached minimap must still return.
     assert.ok(diffs.changedFraction < .005); assert.equal(diffs.inset, 0);
   }
-  assert.deepEqual(errors, []); console.log('3D idle/paused/resumed, camera, and restored minimap: OK');
+  // Browser page zoom changes both CSS viewport size and effective density.
+  // Exercise the same resize path with deterministic CDP dimensions.
+  const cdp = await ctx.newCDPSession(page);
+  for (const [w,h,density] of [[1088,680,1.25],[840,620,3],[1360,850,1]]) {
+    await cdp.send('Emulation.setDeviceMetricsOverride', { width:w,height:h,deviceScaleFactor:density,mobile:false });
+    await page.waitForFunction(expected => {
+      const c = document.querySelector('#view canvas');
+      return Math.abs(c.width/c.clientWidth - expected) < .005;
+    }, Math.min(density,2), {timeout:5000});
+    assert.ok(await fingerprint());
+  }
+  // 2D applies additional supersampling when zooming the diagram itself.
+  // The 3D density sync must never cancel that independent, user-chosen zoom.
+  await page.goto(model+'struct?d=2&w=impl%3Aaws-aurora-athena');
+  await page.locator('#view .n-card').first().waitFor({state:'attached'});
+  const view = page.locator('.diagram-viewport');
+  const pane = await view.boundingBox();
+  await page.mouse.move(pane.x+pane.width/2,pane.y+pane.height/2);
+  await page.mouse.wheel(0,-880);
+  await page.waitForFunction(() => {
+    const c = document.querySelector('#view canvas');
+    return c.width/c.clientWidth > 1.3;
+  }, null, {timeout:5000});
+  const before2d = await canvas.evaluate(c => c.width/c.clientWidth);
+  await page.evaluate(() => window.__ddScene.resize());
+  assert.ok(Math.abs(await canvas.evaluate(c => c.width/c.clientWidth) - before2d) < .005);
+  assert.deepEqual(errors, []); console.log('3D idle/flow/camera/context, display density and independent 2D zoom: OK');
 } finally { await browser.close(); }
