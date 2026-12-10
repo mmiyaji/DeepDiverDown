@@ -1,6 +1,7 @@
 /* DeepDiverDown viewer：アプリの枠組み（ヘッダー・サイドバー・パネル）、3D 図、各モード、設定・検索・共有・書き出し */
 import { enhanceSelect } from './dropdown.js';
-import { Scene3D } from './scene3d.js?v=view15';
+import { Scene3D } from './scene3d.js?v=view22';
+import { traceEndpoints } from './trace-endpoints.js';
 import { buildDiagramLayout, overviewScale } from './diagram-layout.js?v=perf9';
 import { implementation3D, platformFootprint, platformNeedsMemberBounds } from './implementation-3d.js?v=platform-boundary1';
 import { legendState, showGroup, showLink } from './legend-visibility.js';
@@ -651,8 +652,11 @@ function drawScene() {
     scene.group({ y, kind: gr.kind, label: labeled.has(gr) ? "" : (labeled.add(gr), label), color: provider?.color, brandIcon,
       pts: [[left, back], [right, back], [right, front], [left, front]] });
   }
+  // Use only links actually drawn: a filtered route must not leave endpoint badges.
+  const ends = st.edge && st.dimension === '3' ? new Map() : null;
   for (const l of P.links) {
     if (!visible(N[l.from]) || !visible(N[l.to]) || !showLink(linkTiming(l), legendCurrent())) continue;
+    if (ends) traceEndpoints(ends, l, P.linkFrom[l.id], st.edge);
     const s = ls[l.id] || {};
     const crossFloor = N[l.from].tier !== N[l.to].tier;
     const solid = !!style3D();
@@ -662,7 +666,7 @@ function drawScene() {
       dashed: s.dashed || (style3D() === 'flow' && crossFloor && !s.on ? 'dot' : linkTiming(l) === false ? 'dash' : null),
       opacity: s.dim ? 0.12 : s.soft ? 0.18 : s.trail ? 0.65 : s.on ? 1 : solid && !crossFloor ? 0.9 : 0.72 });
   }
-  for (const [id, n] of Object.entries(N)) if (visible(n)) scene.node({ ...nodeSpec(id, n, ns[id] || {}), tier: n.tier });
+  for (const [id, n] of Object.entries(N)) if (visible(n)) scene.node({ ...nodeSpec(id, n, ns[id] || {}), tier: n.tier, edgeEnd: ends?.get(id) });
   scene.end(st.dimension === '2');
   updateDiagramScale();
   renderSidebar(); renderStats(); renderPanel(); renderViewOverview(); renderFlowControls(); syncUrl();

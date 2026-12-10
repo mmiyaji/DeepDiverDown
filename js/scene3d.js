@@ -5,6 +5,8 @@ import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer
 import { SHAPE_OVERRIDES, nodeGlyph } from './node-kinds.js';
 import { minimapViewport } from './minimap-viewport.js';
 import { RectIndex } from './rect-index.js';
+import { solidNamePlacements } from './label-placement-3d.js';
+import { floorCallouts } from './floor-callouts.js?v=2';
 import { lab } from './lab.js';
 
 const LABEL_PRIORITY = new Map(['n-lbl', 'n-badge', 'g-lbl', 't-lbl', 'abbr', 'n-sub', 'flow-no'].map((name, index) => [name, index]));
@@ -40,14 +42,18 @@ export class Scene3D {
     this.pick = []; this.edgePaths = []; this.packets = []; this.frustum = 10; this.fitted = false; this.settleTries = 0;
 
     this.ray = new THREE.Raycaster();
-    let down = null;
+    let down = null, pickedName = null, firstClickName = null;
     this.renderer.domElement.addEventListener('pointerdown', e => {
-      down = e.isPrimary && e.button === 0 ? [e.clientX, e.clientY] : null;
+      pickedName = null;
+      down = e.isPrimary && e.button === 0 ? [e.clientX, e.clientY, this.solidNameAt(e.clientX, e.clientY)] : null;
     });
     this.renderer.domElement.addEventListener('pointercancel', () => { down = null; });
     this.renderer.domElement.addEventListener('pointerup', e => {
       if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 5) return;
-      down = null;
+      const name = down[2]; down = null;
+      if (name && name.parentElement === this.labels.domElement && name.style.visibility !== 'hidden') {
+        pickedName = name.dataset.node; return this.onPick?.(pickedName);
+      }
       const r = this.renderer.domElement.getBoundingClientRect();
       this.ray.setFromCamera(new THREE.Vector2((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1), this.camera);
       const hit = this.ray.intersectObjects(this.pick, false)[0];
@@ -56,7 +62,14 @@ export class Scene3D {
       if (edge != null) onPickEdge?.(edge);
       else this.onPick?.(null);
     });
+    this.renderer.domElement.addEventListener('click', e => {
+      if (e.detail === 1) firstClickName = pickedName;
+    });
     this.renderer.domElement.addEventListener('dblclick', e => {
+      // Selection can rebuild/move the label between the two clicks. Drill
+      // into the name that began this double-click, never the mesh behind it.
+      const name = firstClickName || this.solidNameAt(e.clientX, e.clientY)?.dataset.node;
+      if (name) return this.onDrill?.(name);
       const r = this.renderer.domElement.getBoundingClientRect();
       this.ray.setFromCamera(new THREE.Vector2((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1), this.camera);
       const hit = this.ray.intersectObjects(this.pick, false)[0];
@@ -73,6 +86,18 @@ export class Scene3D {
       requestAnimationFrame(() => {
         if (!hoverQueued) return;
         const ev = hoverQueued; hoverQueued = null;
+        // Already-visible text needs no promotion. Running a mesh-hover layout
+        // here can move this exact label as the user is about to press it.
+        const name = this.solidNameAt(ev.clientX, ev.clientY);
+        if (name) {
+          // With names switched off, the remaining symbol should reveal its
+          // own text just as hovering the solid normally does.
+          if (this.el.classList.contains('hide-node-labels') && this.hoverId !== name.dataset.node &&
+              !name.hasAttribute('data-selected') && !name.hasAttribute('data-outlined')) {
+            this.hoverId = name.dataset.node; this.labelsDirty = true;
+          }
+          this.renderer.domElement.style.cursor = 'pointer'; return;
+        }
         const r = this.renderer.domElement.getBoundingClientRect();
         this.ray.setFromCamera(new THREE.Vector2((ev.clientX - r.left) / r.width * 2 - 1, -(ev.clientY - r.top) / r.height * 2 + 1), this.camera);
         const id = this.ray.intersectObjects(this.pick, false)[0]?.object.userData.id ?? null;
@@ -98,6 +123,12 @@ export class Scene3D {
     this.labelProjection = new THREE.Matrix4();
     this.lastLabelProjection = new THREE.Matrix4();
     this.lastCssProjection = new THREE.Matrix4();
+    this.lastMainProjection = new THREE.Matrix4();
+    this.mainDirty = true;
+    this.renderer.domElement.addEventListener('webglcontextrestored', () => {
+      // The drawing buffer and the minimap's cached texture were both lost.
+      this.mainDirty = true; this.miniDirty = true;
+    });
     document.fonts.ready.then(() => { this.labelsDirty = true; });
     // 初めて使う文字のフォントが後から読み込まれると、ラベルの幅が変わって重なり判定がずれる。読み込みのたびに配置し直す
     document.fonts.addEventListener?.('loadingdone', () => { this.labelsDirty = true; });
@@ -116,7 +147,11 @@ export class Scene3D {
       this.phase += dt * 1.6 * this.speed;
       const packetInterval = this.renderMode === 'minimal' ? 250 : this.renderMode === 'light' ? 100 : 0;
       const packetNow = performance.now();
-      if (!packetInterval || packetNow - (this.lastPacketUpdate || 0) >= packetInterval) {
+      const packetDue = !packetInterval || packetNow - (this.lastPacketUpdate || 0) >= packetInterval;
+      // Initialise fresh packet meshes even if the speed slider is at zero;
+      // afterwards a paused 3D scenario must not invalidate its static frame.
+      const updatePackets = this.packets.length > 0 && (this.flat ? packetDue : this.mainDirty || (this.speed > 0 && packetDue));
+      if (updatePackets) {
         for (const p of this.packets) p.meshes.forEach((m, i) => m.position.copy(at(p, (this.phase / p.len + i / p.meshes.length) % 1)));
         this.lastPacketUpdate = packetNow;
       }
@@ -128,13 +163,21 @@ export class Scene3D {
         if (k >= 1) this.anim = null;
       }
       this.controls.update();
-      this.renderer.render(this.scene, this.camera);
+      this.camera.updateMatrixWorld();
+      this.labelProjection.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse);
+      // The renderer retains its drawing buffer for PNG export. Reuse a
+      // static 3D frame; controls, DOM labels and the minimap keep updating.
+      if (this.flat || this.mainDirty || updatePackets || !this.labelProjection.equals(this.lastMainProjection)) {
+        this.renderer.render(this.scene, this.camera);
+        this.lastMainProjection.copy(this.labelProjection);
+        this.mainDirty = false;
+      }
       // 全体図は、ラベルの位置を書き換える前に処理する（書き換えた後に位置を読むと、再計算が毎フレーム走る）
       this.renderMinimap();
-      this.labelProjection.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse);
       // 視点も図も変わらなければ CSS ラベルの位置と重なり順は変わらない。
       if (this.labelsDirty || !this.labelProjection.equals(this.lastCssProjection)) {
         this.labels.render(this.scene, this.camera);
+        if (!this.labelsDirty && this.floorTracks?.length) this.trackFloorAnchors();
         this.lastCssProjection.copy(this.labelProjection);
       }
       // ラベルの重なりは 2D・3D とも解消する（3D は動かしている間の負荷を抑えて間引く）
@@ -173,6 +216,7 @@ export class Scene3D {
 
   /* ミニマップ：右下に真上からの全体図。クリックでその場所へ視点を移す */
   setMinimap(on) {
+    if (this.miniOn !== on) this.mainDirty = true; // erase the old inset on disable
     this.miniOn = on;
     this.miniDirty = true;
     this.labelsDirty = true;
@@ -253,10 +297,38 @@ export class Scene3D {
     r.setScissorTest(false); r.setViewport(0, 0, W, this.el.clientHeight); r.setClearColor(0x000000, 0); r.autoClear = true;
   }
 
+  // Labels stay pointer-transparent: the canvas still owns drag, pinch and
+  // wheel. Only live, visible 3D names participate in click/hover hit testing.
+  solidNameAt(x, y) {
+    if (this.flat || !this.visibleSolidNames?.length) return null;
+    let hit = null, depth = -Infinity;
+    for (const el of this.visibleSolidNames) {
+      if (el.parentElement !== this.labels.domElement || el.style.visibility === 'hidden') continue;
+      const r = el.getBoundingClientRect();
+      if (!r.width || !r.height || x < r.left || x > r.right || y < r.top || y > r.bottom) continue;
+      const z = Number(el.style.zIndex) || 0;
+      if (z >= depth) { hit = el; depth = z; }
+    }
+    return hit;
+  }
+
+  // CSS2D moves a heading with its original corner. When a heading points to a
+  // different corner/edge, follow that exact 3D point between collision passes.
+  // No layout reads or extra GPU draws while orbiting.
+  trackFloorAnchors() {
+    const a = this.floorTrackOrigin ??= new THREE.Vector3(), b = this.floorTrackPoint ??= new THREE.Vector3();
+    for (const track of this.floorTracks) {
+      a.copy(track.origin).applyMatrix4(this.labelProjection);
+      b.copy(track.point).applyMatrix4(this.labelProjection);
+      track.el.style.translate = `${track.x + (b.x - a.x) * track.halfW}px ${track.y - (b.y - a.y) * track.halfH}px`;
+    }
+  }
+
   /* 2D では画面上のラベルを測り、優先順に重なりのないものを表示する */
   placeLabels(layer = this.labels.domElement, camera = this.camera) {
     const frame = layer.getBoundingClientRect();
     const main = layer === this.labels.domElement;
+    if (main && this.floorTracks) this.floorTracks.length = 0;
     const settling = main && (this.gateFrames > 0 || (this.settleTries < 40 && (document.fonts.status === 'loading' || [...layer.querySelectorAll('img')].some(img => !img.complete))));
     if (settling) this.settleTries++;
     // Client rectangles are in screen pixels; CSS widths below are in the
@@ -284,10 +356,14 @@ export class Scene3D {
       }
       card.el.style.setProperty('--card-room', Math.max(72, space / labelZoom) + 'px');
     }
-    // Keep the card anchored to its ports. A solid's name may move a
-    // short distance vertically, leaving room for a nearby name or plate.
-    for (const el of elements) if (el.dataset.labelOffset) {
-      el.style.translate = ''; delete el.dataset.labelOffset; delete el.dataset.leader;
+    // Restore the anchor before measuring. A 2D card stays on its ports;
+    // a 3D name can slide locally without moving the underlying solid.
+    for (const el of elements) {
+      if (el.hasAttribute('data-compact-name')) el.removeAttribute('data-compact-name');
+      if (el.dataset.labelOffset) {
+        el.style.translate = ''; el.style.removeProperty('--leader-x');
+        delete el.dataset.labelOffset; delete el.dataset.leader;
+      }
     }
     const badgeOffsets = elements.filter(el => el.dataset.cardBadge).map(el =>
       [el, -(cards.get(el.dataset.node)?.offsetHeight || 0) / 2 - 4]);
@@ -296,7 +372,7 @@ export class Scene3D {
       el,
       rect: el.getBoundingClientRect(),
       priority: el === layer.ownerDocument.activeElement ? -3 : el.dataset.selected ? -2 :
-        (this.hoverId && el.dataset.node === this.hoverId) ? -1.7 : el.dataset.outlined ? -1.5 :
+        (this.hoverId && el.dataset.node === this.hoverId) ? -1.7 : el.dataset.edgeEnd ? -1.6 : el.dataset.outlined ? -1.5 :
           this.comparisonScale && el.classList.contains('n-card') ? -1 :
           el.classList.contains('g-parallel') ? -0.8 : el.dataset.icon ? -0.5 : LABEL_PRIORITY.get(el.classList[0]),
     }));
@@ -307,11 +383,41 @@ export class Scene3D {
     if (layer === this.labels.domElement && this.miniOn && this.miniEl && !this.miniEl.hidden && this.miniEl.style.visibility !== 'hidden')
       occupied.add(this.miniEl.getBoundingClientRect());
     const leaderMode = main && lab('labels-leader');
+    // Buttons and help float above this viewport, but are not CSS2D children.
+    // Test their bounds once per layout, not once per candidate.
+    let chromeRects = [];
+    if (main && this.el.id === 'view' && elements.some(el => el.classList.contains('n-3d'))) {
+      this.solidLabelChrome ??= [...this.el.ownerDocument.querySelectorAll('#hint,#flow-controls,#bb-max,.edge-handle')];
+      chromeRects = this.solidLabelChrome.map(el => el.getBoundingClientRect()).filter(r => r.width && r.height && overlaps(r, frame));
+    }
+    const deferredNames = [], deferredFloors = [];
+    const placeSolid = (el, rect, candidates) => {
+      for (const [dx, dy] of candidates) {
+        const r = { left: rect.left + dx, right: rect.right + dx, top: rect.top + dy, bottom: rect.bottom + dy };
+        if (r.left < frame.left + 3 || r.top < frame.top + 3 || r.right > frame.right - 3 || r.bottom > frame.bottom - 3 ||
+            occupied.overlaps(r, LABEL_GAP) || chromeRects.some(c => overlaps(c, r, LABEL_GAP))) continue;
+        if (dx || dy) {
+          el.style.translate = dx / labelZoom + 'px ' + dy / labelZoom + 'px';
+          el.style.setProperty('--leader-length', Math.abs(dy) / labelZoom + 'px');
+          el.style.setProperty('--leader-x', -dx / labelZoom + 'px');
+          el.dataset.labelOffset = String(dy);
+        }
+        occupied.add(r);
+        return true;
+      }
+      return false;
+    };
+    const show = (el, placed) => {
+      el.style.visibility = placed && !(settling && !el.dataset.shown) ? '' : 'hidden';
+      if (placed && !settling) el.dataset.shown = '1';
+    };
     for (const { el, rect } of labels) {
       if (hide?.has(el)) { el.style.visibility = 'hidden'; continue; }
       const groupLabel = el.classList.contains('g-cloud') || el.classList.contains('g-datacenter');
       const floorLabel = el.classList.contains('t-lbl');
-      const movable = el.classList.contains('n-3d') || floorLabel || el.classList.contains('flow-no');
+      const solidFloor = floorLabel && this.solidFloors?.get(el);
+      const solidName = el.classList.contains('n-3d');
+      const movable = solidName || floorLabel || el.classList.contains('flow-no');
       const leader = leaderMode && el.dataset.node && (el.classList.contains('n-lbl') || el.classList.contains('n-3d'));
       const offsets = groupLabel ? [0, -rect.height - 3, rect.height + 3, -rect.height * 2 - 6, rect.height * 2 + 6]
         : movable ? [0, rect.height + 3, -rect.height - 3, rect.height * 2 + 4] : [0];
@@ -336,10 +442,17 @@ export class Scene3D {
           el.dataset.leader = '1'; el.dataset.labelOffset = 'x';
           occupied.add(candidate); placed = true; break;
         }
+      } else if (solidName && overlaps(rect, frame)) {
+        // First keep the normal placements for names, service icons and floor
+        // headings. Additional callouts must not evict any of that context.
+        const active = el.hasAttribute('data-selected') || el.hasAttribute('data-hovered') || el.hasAttribute('data-outlined') || el.hasAttribute('data-edge-end') || el === layer.ownerDocument.activeElement;
+        placed = placeSolid(el, rect, active ? solidNamePlacements(rect, frame) : offsets.map(dy => [0, dy]));
+        if (!placed && !active) deferredNames.push(el);
       } else if (overlaps(rect, frame)) for (const [dx, dy] of horizontalOffsets.flatMap(dx => offsets.map(dy => [dx, dy]))) {
         const candidate = { left: rect.left + dx, right: rect.right + dx, top: rect.top + dy, bottom: rect.bottom + dy };
         if (((groupLabel || floorLabel) && (candidate.left < frame.left || candidate.right > frame.right)) || candidate.bottom < frame.top ||
-            candidate.top > frame.bottom || occupied.overlaps(candidate, LABEL_GAP)) continue;
+            candidate.top > frame.bottom || occupied.overlaps(candidate, LABEL_GAP) ||
+            (solidFloor && (candidate.top < frame.top || candidate.bottom > frame.bottom || chromeRects.some(r => overlaps(candidate, r, LABEL_GAP))))) continue;
         if (dx || dy) {
           el.style.translate = dx + 'px ' + dy + 'px';
           el.style.setProperty('--leader-length', Math.abs(dy) + 'px');
@@ -351,9 +464,53 @@ export class Scene3D {
       }
       // アイコン画像の読み込み前は、ラベルの幅が最終の大きさと違い、重なり判定がずれる。
       // 読み込みが終わるまで、新しいラベルは出さずに待つ（待ちすぎないよう上限あり）
-      el.style.visibility = placed && !(settling && !el.dataset.shown) ? '' : 'hidden';
-      if (placed && !settling) el.dataset.shown = '1';
+      if (!placed && solidFloor) deferredFloors.push({ el, rect, ...solidFloor });
+      show(el, placed);
     }
+    // Batch the larger secondary search: one style-write pass, one geometry
+    // read, then pure rectangle checks. Never hide/truncate part of a name.
+    for (const el of deferredNames) el.setAttribute('data-compact-name', '');
+    const compact = deferredNames.map(el => [el, el.getBoundingClientRect()]);
+    for (const [el, rect] of compact) show(el, placeSolid(el, rect, solidNamePlacements(rect, frame)));
+    // Existing names, including extra callouts, and headings keep their space. A hidden
+    // floor heading can also point to another corner of the same floor; this
+    // still works when the original corner has been panned out of view.
+    const solidCenters = deferredFloors.length ? new RectIndex() : null;
+    if (solidCenters) {
+      const p = new THREE.Vector3(), radius = Math.max(3, 0.5 * frame.height * camera.zoom / (camera.top - camera.bottom));
+      // Node names and service icons are in the CSS layer; an unlabelled solid is not.
+      for (const node of this.nodeInfo.values()) {
+        p.fromArray(node.pos); p.y += (node.height || 1) / 2; p.project(camera);
+        if (Math.abs(p.z) > 1) continue;
+        const x = frame.left + (p.x + 1) * frame.width / 2, y = frame.top + (1 - p.y) * frame.height / 2;
+        solidCenters.add({ left: x - radius, right: x + radius, top: y - radius, bottom: y + radius });
+      }
+    }
+    for (const { el, rect, corners, origin } of deferredFloors) {
+      const projected = corners.map(v => {
+        const p = v.clone().project(camera);
+        return { x: frame.left + (p.x + 1) * frame.width / 2, y: frame.top + (1 - p.y) * frame.height / 2, z: p.z };
+      });
+      for (const callout of floorCallouts(projected, rect, frame)) {
+        const r = callout.rect;
+        if (occupied.overlaps(r, LABEL_GAP) || solidCenters.overlaps(r, LABEL_GAP) || chromeRects.some(c => overlaps(c, r, LABEL_GAP))) continue;
+        const dx = (r.left - rect.left) / labelZoom, dy = (r.top - rect.top) / labelZoom;
+        el.style.translate = dx + 'px ' + dy + 'px';
+        if (main) {
+          const point = corners[callout.edge].clone().lerp(corners[(callout.edge + 1) % 4], callout.t);
+          const a = origin.clone().project(camera), b = point.clone().project(camera);
+          const halfW = frame.width / (2 * labelZoom), halfH = frame.height / (2 * labelZoom);
+          (this.floorTracks ??= []).push({ el, origin, point, halfW, halfH, x: dx - (b.x - a.x) * halfW, y: dy + (b.y - a.y) * halfH });
+        }
+        el.style.setProperty('--leader-x', callout.anchorX / labelZoom + 'px');
+        el.style.setProperty('--leader-length', Math.abs(callout.leader) / labelZoom + 'px');
+        el.dataset.labelOffset = String(callout.leader);
+        occupied.add(r);
+        show(el, true);
+        break;
+      }
+    }
+    if (main && !this.flat) this.visibleSolidNames = elements.filter(el => el.classList.contains('n-3d') && el.style.visibility !== 'hidden');
     if (settling) this.labelsDirty = true;
     else {
       this.settleTries = 0;
@@ -393,7 +550,7 @@ export class Scene3D {
 
   /* 試作 frames-depth：入れ子の深さで線・面を変える。選択した部品を含む枠は線を強調する */
   applyFrameDepth() {
-    this.frameDirty = false;
+    this.frameDirty = false; this.mainDirty = true;
     const fl = this.frameList || [];
     const box = f => { const xs = f.pts.map(p => p[0]), zs = f.pts.map(p => p[1]); return { x0: Math.min(...xs), x1: Math.max(...xs), z0: Math.min(...zs), z1: Math.max(...zs) }; };
     const bs = fl.map(box), E = 1e-3;
@@ -556,11 +713,13 @@ export class Scene3D {
 
   *exportLabels(layer = this.labels.domElement) {
     const base = layer.getBoundingClientRect();
+    const screenScale = base.width / (layer.clientWidth || base.width) || 1;
     for (const el of layer.children) {
       if (el.style.display === 'none' || el.style.visibility === 'hidden') continue;
       if (el.dataset.labelOffset) {
         const r = el.getBoundingClientRect(), offset = Number(el.dataset.labelOffset);
-        yield { x: r.left + r.width / 2 - base.left, y: (offset > 0 ? r.top - offset : r.bottom) - base.top,
+        const anchorX = (parseFloat(el.style.getPropertyValue('--leader-x')) || 0) * screenScale;
+        yield { x: r.left + r.width / 2 + anchorX - base.left, y: (offset > 0 ? r.top - offset : r.bottom) - base.top,
           width: 1, height: Math.abs(offset), text: '',
           style: { backgroundColor: getComputedStyle(el, '::before').backgroundColor, opacity: getComputedStyle(el).opacity, borderTopWidth: '0' } };
       }
@@ -695,6 +854,11 @@ export class Scene3D {
     this.renderer.setPixelRatio(pr); this.resize(); this.labelsDirty = true;
   }
   resize() {
+    this.mainDirty = true; // setSize clears the drawing buffer
+    // Page zoom affects WebGL density, not logical label coordinates. 2D
+    // computes its own supersampling in setCssZoom and must keep that scale.
+    const dpr = Math.min(devicePixelRatio, 2);
+    if (!this.flat && Math.abs(this.renderer.getPixelRatio() - dpr) > 0.01) this.renderer.setPixelRatio(dpr);
     const w = this.el.clientWidth, h = this.el.clientHeight || 1, a = w / h;
     this.labelsDirty = true;
     this.renderer.setSize(w, h); this.labels.setSize(w, h);
@@ -751,7 +915,7 @@ export class Scene3D {
 
   begin() {
     this.keep = lab('camera-keep') ? (this.keepLast || this.keepAnchor()) : null;
-    this.floorBounds = new Map();
+    this.floorBounds = new Map(); this.visibleSolidNames = null;
     const active = document.activeElement;
     if (this.labels.domElement.contains(active) && active.dataset.action) this.labelFocus = active.dataset;
     this.root.traverse(o => { o.geometry?.dispose(); [].concat(o.material || []).forEach(m => m.dispose()); });
@@ -773,6 +937,7 @@ export class Scene3D {
      部品が多い図で描画の呼び出し回数が数百から数十に減り、回転・拡大縮小の 1 フレームあたりの時間が縮む。
      選択できる部品（this.pick）、動くパケット、透明な部品、破線は、そのまま残す */
   mergeStatic() {
+    this.mainDirty = true; // full rebuild and select-fast both finish here
     const keep = new Set([...this.pick, ...this.packets.flatMap(p => p.meshes)]);
     this.root.updateMatrixWorld(true);
     const toRoot = new THREE.Matrix4().copy(this.root.matrixWorld).invert();
@@ -955,8 +1120,13 @@ export class Scene3D {
       })));
     } else this.loop([[x0, z0], [x1, z0], [x1, z1], [x0, z1]], y, '--mute', 'dash');
     const corner = [x0 + 0.14, y, z0 + 0.1];
-    this.label(label, corner, style ? 't-lbl t-3d' : 't-lbl', [0, 0],
+    const title = this.label(label, corner, style ? 't-lbl t-3d' : 't-lbl', [0, 0],
       { marginLeft: '4px', marginTop: insetLabel ? '3px' : '-19px' });
+    if (style) {
+      this.solidFloors ??= new WeakMap();
+      this.solidFloors.set(title, { origin: new THREE.Vector3(...corner),
+        corners: [[x0, z0], [x1, z0], [x1, z1], [x0, z1]].map(([x, z]) => new THREE.Vector3(x, y, z)) });
+    }
   }
   loop(pts, y, color, style, fill) {
     const v = [...pts, pts[0]].map(([x, z]) => new THREE.Vector3(x, y + 0.01, z));
@@ -1040,7 +1210,7 @@ export class Scene3D {
 
   /* ---------- ノード ---------- */
   node(s) {
-    (this.nodeInfo ??= new Map()).set(s.id, { pos: s.pos, selected: !!s.selected, badge: s.badge });
+    (this.nodeInfo ??= new Map()).set(s.id, { pos: s.pos, height: s.h, selected: !!s.selected, badge: s.badge });
     if (s.flatStyle === 'card') return this.nodeCard(s);
     const [x, y, z] = s.pos, g = new THREE.Group(); g.position.set(x, y, z); this.root.add(g);
     const mat = c => new THREE.MeshLambertMaterial({ color: c, transparent: s.opacity < 1, opacity: s.opacity, depthWrite: s.opacity >= 0.5 });
@@ -1241,7 +1411,17 @@ export class Scene3D {
     if (s.outline) name.dataset.outlined = 'true';
     if (external) name.dataset.external = 'true';
     const symbolInk = external ? '--diagram-external' : silhouette ? (s.labelAccent ? '--card' : '--bg') : '--ink';
-    name.append(this.nodeSymbol(s, symbolInk), this.nodeText(s.label));
+    if (s.edgeEnd) {
+      // This cue occupies the normal symbol slot, not another row or control.
+      // Keep numbered comparison marks if a comparison actually needs them.
+      const tag = document.createElement('span');
+      name.dataset.edgeEnd = s.edgeEnd;
+      tag.className = 'n-trace-end';
+      tag.textContent = s.edgeEnd === 'from' ? '始点' : s.edgeEnd === 'to' ? '終点' : '始点・終点';
+      name.append(tag);
+    }
+    if (!s.edgeEnd || s.comparisonRole) name.append(this.nodeSymbol(s, symbolInk));
+    name.append(this.nodeText(s.label));
     const managementLabel = { aws: 'AWS管理', shared: '共同管理', customer: '利用者管理' }[s.management?.type];
     if (managementLabel) {
       const badge = document.createElement('span');
@@ -1519,7 +1699,7 @@ function installSelectFast(proto) {
   const sig = (m, s) => JSON.stringify([m, s]);
   const themeKey = () => { const r = document.documentElement; return [r.getAttribute('style'), r.className, r.dataset.theme, matchMedia('(prefers-color-scheme: dark)').matches].join('|'); };
   const keyOf = (m, s) => (m === 'node' ? 'n:' : 'l:') + s.id;
-  const IGNORE_DATA = ['data-hovered', 'data-selected', 'data-outlined', 'data-label-offset', 'data-leader'];
+  const IGNORE_DATA = ['data-hovered', 'data-selected', 'data-outlined', 'data-label-offset', 'data-leader', 'data-compact-name'];
   const IGNORE_STYLE = ['opacity', 'visibility', 'translate', 'margin-top', '--card-room'];
   /* 古いラベル a が、新しく作ったラベル b と「作り方で決まる部分」まで同じか。配置や描画器が足した属性（transform・z-index・data-shown など）は見ない */
   const sameLabel = (a, b) => {
