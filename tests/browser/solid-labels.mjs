@@ -1,0 +1,114 @@
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+// Optional, real WebGL viewer. Set PLAYWRIGHT_MODULE to a local installation.
+const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE || 'playwright');
+const root = process.env.DDD_TEST_SITE || fileURLToPath(new URL('../../', import.meta.url)), origin = 'http://127.0.0.1:8125';
+const mime = { '.html':'text/html', '.js':'text/javascript', '.json':'application/json', '.css':'text/css', '.svg':'image/svg+xml', '.png':'image/png', '.woff2':'font/woff2', '.yaml':'text/plain', '.md':'text/plain' };
+const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader', '--use-angle=swiftshader'] });
+const errors = [];
+
+async function settled(page) {
+  await page.waitForFunction(() => [...document.querySelectorAll('#view .n-3d')].some(el => el.dataset.shown) &&
+    [...document.querySelectorAll('#view img')].every(i => i.complete) && document.fonts.status === 'loaded');
+  await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+}
+async function check(page) {
+  const stats = await page.evaluate(() => {
+    const frame = document.querySelector('#view').getBoundingClientRect();
+    const visible = sel => [...document.querySelectorAll(sel)].filter(e => e.getClientRects().length && getComputedStyle(e).visibility === 'visible');
+    const labels = visible('#view .n-3d'), controls = visible('#hint,#flow-controls,#bb-max,.edge-handle,#view .abbr[data-icon],#view .t-lbl,#view .g-lbl');
+    const nearby = (r, c) => r.left < c.right - 0.5 && r.right > c.left + 0.5 && r.top < c.bottom - 0.5 && r.bottom > c.top + 0.5;
+    const problems = [];
+    for (const [i, label] of labels.entries()) {
+      const r = label.getBoundingClientRect();
+      if (r.left < frame.left || r.right > frame.right || r.top < frame.top || r.bottom > frame.bottom) problems.push([label.dataset.node, 'clipped']);
+      for (const other of [...labels.slice(i + 1), ...controls]) {
+        if (nearby(r, other.getBoundingClientRect())) problems.push([label.dataset.node, other.className]);
+      }
+    }
+    return { ids: labels.map(e => e.dataset.node), compact: labels.filter(e => e.hasAttribute('data-compact-name')).length, problems };
+  });
+  assert.deepEqual(stats.problems, []); return stats;
+}
+try {
+  for (const [model, impl, width, scheme] of [
+    ['aurora-postgresql-s3-tables', 'aws-aurora-athena', 1360, 'light'],
+    ['aurora-postgresql-s3-tables', 'aws-aurora-athena', 390, 'light'],
+    ['spark-streaming', 'aws-eks-spark', 1360, 'dark'],
+  ]) {
+    const ctx = await browser.newContext({ serviceWorkers: 'block', viewport: { width, height: width < 500 ? 844 : 850 }, colorScheme: scheme });
+    await ctx.addInitScript(() => { localStorage.setItem('ddd.welcome', '1'); localStorage.setItem('ddd.settings', JSON.stringify({ productIntro:false })); });
+    await ctx.route('**/*', async route => {
+      const url = new URL(route.request().url());
+      if (url.origin !== origin) return route.abort();
+      if (!/^\/(?:index\.html$|(?:js|css|models|docs|vendor|assets|icons)\/)/.test(url.pathname)) return route.fulfill({status:404});
+      const file = path.resolve(root, '.' + decodeURIComponent(url.pathname));
+      if (!file.startsWith(path.resolve(root) + path.sep)) return route.abort();
+      try { return await route.fulfill({ body:await readFile(file), contentType:mime[path.extname(file)] || 'application/octet-stream' }); }
+      catch { return route.fulfill({status:404}); }
+    });
+    const page = await ctx.newPage();
+    page.on('pageerror', e => errors.push(e.message));
+    page.on('console', msg => {if (msg.type() === 'error' && !msg.text().includes('404')) console.error(msg.text());});
+    const url = origin + '/index.html#/m/' + model + '/struct?w=impl%3A' + impl;
+    await page.goto(url); await settled(page);
+    const stats = await check(page);
+    assert.ok(stats.ids.length > 0);
+    if (model.startsWith('aurora')) {
+      assert.ok(stats.ids.includes('am-aurora')); // keep the main service's original one-line name.
+      assert.ok(stats.compact > 0); // at least one additional, anchored callout.
+    }
+    console.log(model, width, scheme, stats.ids.length + ' names, ' + stats.compact + ' supplemental');
+    if (width === 1360 && model.startsWith('aurora')) {
+      // Real pointer on a component: its name wins, then the hover state clears on leave.
+      const marks = await page.locator('#view .abbr').evaluateAll(els => els.filter(e => getComputedStyle(e).visibility === 'visible')
+        .map(e => { const r=e.getBoundingClientRect(); return [r.x+r.width/2,r.y+r.height/2]; }));
+      let hovered;
+      for (const [x, y] of marks) {
+        await page.mouse.move(x, y);
+        await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+        hovered = await page.locator('#view .n-3d[data-hovered]').first().getAttribute('data-node', { timeout:200 }).catch(() => null);
+        if (hovered) break;
+      }
+      assert.ok(hovered);
+      assert.ok(await page.locator('#view .n-3d[data-hovered]').first().isVisible());
+      await page.mouse.move(0, 0);
+      await page.waitForFunction(() => !document.querySelector('#view .n-3d[data-hovered]'));
+      for (const format of ['svg', 'png']) {
+        const item = page.locator('[data-act="' + format + '"]');
+        if (!await item.isVisible()) await page.locator('.more-menu summary').click();
+        const [download] = await Promise.all([page.waitForEvent('download', { timeout:10000 }), item.click()]);
+        const file = await readFile(await download.path());
+        console.log(format + ' export', file.length + ' bytes');
+        if (format === 'png') assert.equal(file.subarray(1, 4).toString(), 'PNG');
+        else { assert.match(file.toString(), /<svg/); assert.doesNotMatch(file.toString(), /(?:NaN|Infinity)/); }
+      }
+      const box = await page.locator('#view canvas').first().boundingBox();
+      const x = box.x + box.width * 0.35, y = box.y + box.height * 0.35;
+      await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x+52,y+19,{steps:5}); await page.mouse.up();
+      await page.mouse.wheel(0,-180); await page.mouse.move(0,0); await page.waitForTimeout(1100);
+      await check(page);
+      await page.goto(url + '&s=am-integration'); await settled(page);
+      const selected = page.locator('#view .n-3d[data-node="am-integration"][data-selected]');
+      assert.ok(await selected.isVisible()); await check(page);
+      await page.keyboard.press('Escape'); await page.waitForFunction(() => !document.querySelector('#view .n-3d[data-selected]'));
+      await page.keyboard.press('d'); const card = page.locator('#view .n-card').first(); await card.waitFor();
+      assert.equal(await page.locator('#view [data-compact-name]').count(), 0);
+      await card.focus(); await page.keyboard.press('Enter');
+      await page.waitForFunction(() => document.querySelector('#view .n-card[data-selected]'));
+      // Search a canonical node using the viewer's keyboard shortcut, while in 3D.
+      await page.goto(origin + '/index.html#/m/' + model + '/struct?d=3'); await settled(page);
+      await page.keyboard.press('/');
+      const search = page.locator('#q');
+      await search.fill('integrations_metadata'); await page.locator('#qres .hit').first().waitFor();
+      await search.press('Enter'); await page.locator('#view .n-3d[data-selected]').first().waitFor();
+      await check(page);
+    }
+    await ctx.close();
+  }
+  assert.deepEqual(errors, []);
+} finally { await browser.close(); }
