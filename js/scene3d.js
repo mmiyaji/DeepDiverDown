@@ -42,14 +42,18 @@ export class Scene3D {
     this.pick = []; this.edgePaths = []; this.packets = []; this.frustum = 10; this.fitted = false; this.settleTries = 0;
 
     this.ray = new THREE.Raycaster();
-    let down = null;
+    let down = null, pickedName = null, firstClickName = null;
     this.renderer.domElement.addEventListener('pointerdown', e => {
-      down = e.isPrimary && e.button === 0 ? [e.clientX, e.clientY] : null;
+      pickedName = null;
+      down = e.isPrimary && e.button === 0 ? [e.clientX, e.clientY, this.solidNameAt(e.clientX, e.clientY)] : null;
     });
     this.renderer.domElement.addEventListener('pointercancel', () => { down = null; });
     this.renderer.domElement.addEventListener('pointerup', e => {
       if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 5) return;
-      down = null;
+      const name = down[2]; down = null;
+      if (name && name.parentElement === this.labels.domElement && name.style.visibility !== 'hidden') {
+        pickedName = name.dataset.node; return this.onPick?.(pickedName);
+      }
       const r = this.renderer.domElement.getBoundingClientRect();
       this.ray.setFromCamera(new THREE.Vector2((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1), this.camera);
       const hit = this.ray.intersectObjects(this.pick, false)[0];
@@ -58,7 +62,14 @@ export class Scene3D {
       if (edge != null) onPickEdge?.(edge);
       else this.onPick?.(null);
     });
+    this.renderer.domElement.addEventListener('click', e => {
+      if (e.detail === 1) firstClickName = pickedName;
+    });
     this.renderer.domElement.addEventListener('dblclick', e => {
+      // Selection can rebuild/move the label between the two clicks. Drill
+      // into the name that began this double-click, never the mesh behind it.
+      const name = firstClickName || this.solidNameAt(e.clientX, e.clientY)?.dataset.node;
+      if (name) return this.onDrill?.(name);
       const r = this.renderer.domElement.getBoundingClientRect();
       this.ray.setFromCamera(new THREE.Vector2((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1), this.camera);
       const hit = this.ray.intersectObjects(this.pick, false)[0];
@@ -75,6 +86,18 @@ export class Scene3D {
       requestAnimationFrame(() => {
         if (!hoverQueued) return;
         const ev = hoverQueued; hoverQueued = null;
+        // Already-visible text needs no promotion. Running a mesh-hover layout
+        // here can move this exact label as the user is about to press it.
+        const name = this.solidNameAt(ev.clientX, ev.clientY);
+        if (name) {
+          // With names switched off, the remaining symbol should reveal its
+          // own text just as hovering the solid normally does.
+          if (this.el.classList.contains('hide-node-labels') && this.hoverId !== name.dataset.node &&
+              !name.hasAttribute('data-selected') && !name.hasAttribute('data-outlined')) {
+            this.hoverId = name.dataset.node; this.labelsDirty = true;
+          }
+          this.renderer.domElement.style.cursor = 'pointer'; return;
+        }
         const r = this.renderer.domElement.getBoundingClientRect();
         this.ray.setFromCamera(new THREE.Vector2((ev.clientX - r.left) / r.width * 2 - 1, -(ev.clientY - r.top) / r.height * 2 + 1), this.camera);
         const id = this.ray.intersectObjects(this.pick, false)[0]?.object.userData.id ?? null;
@@ -272,6 +295,21 @@ export class Scene3D {
     r.autoClear = false; r.setScissorTest(true); r.setScissor(x, y, w, h); r.setViewport(x, y, w, h);
     r.render(this.miniQuadScene, this.miniQuadCam);
     r.setScissorTest(false); r.setViewport(0, 0, W, this.el.clientHeight); r.setClearColor(0x000000, 0); r.autoClear = true;
+  }
+
+  // Labels stay pointer-transparent: the canvas still owns drag, pinch and
+  // wheel. Only live, visible 3D names participate in click/hover hit testing.
+  solidNameAt(x, y) {
+    if (this.flat || !this.visibleSolidNames?.length) return null;
+    let hit = null, depth = -Infinity;
+    for (const el of this.visibleSolidNames) {
+      if (el.parentElement !== this.labels.domElement || el.style.visibility === 'hidden') continue;
+      const r = el.getBoundingClientRect();
+      if (!r.width || !r.height || x < r.left || x > r.right || y < r.top || y > r.bottom) continue;
+      const z = Number(el.style.zIndex) || 0;
+      if (z >= depth) { hit = el; depth = z; }
+    }
+    return hit;
   }
 
   // CSS2D moves a heading with its original corner. When a heading points to a
@@ -472,6 +510,7 @@ export class Scene3D {
         break;
       }
     }
+    if (main && !this.flat) this.visibleSolidNames = elements.filter(el => el.classList.contains('n-3d') && el.style.visibility !== 'hidden');
     if (settling) this.labelsDirty = true;
     else {
       this.settleTries = 0;
@@ -876,7 +915,7 @@ export class Scene3D {
 
   begin() {
     this.keep = lab('camera-keep') ? (this.keepLast || this.keepAnchor()) : null;
-    this.floorBounds = new Map();
+    this.floorBounds = new Map(); this.visibleSolidNames = null;
     const active = document.activeElement;
     if (this.labels.domElement.contains(active) && active.dataset.action) this.labelFocus = active.dataset;
     this.root.traverse(o => { o.geometry?.dispose(); [].concat(o.material || []).forEach(m => m.dispose()); });

@@ -60,12 +60,17 @@ async function checkMovingFloorCallouts(page) {
     };
     requestAnimationFrame(observe); return s.getView();
   });
-  const c = await page.locator('#view canvas').first().boundingBox(), x = c.x+c.width*.54, y = c.y+c.height*.49;
+  // Starting on readable text must not steal orbit/drag from the canvas.
+  const {x,y} = await page.locator('#view .n-3d').evaluateAll(es => {
+    const e = es.find(n => getComputedStyle(n).visibility !== 'hidden' && n.style.translate);
+    const r = e.getBoundingClientRect(); return { x:(r.left+r.right)/2, y:(r.top+r.bottom)/2 };
+  });
   await page.mouse.move(x,y); await page.mouse.down();
   for (let i=1; i<=8; i++) { await page.mouse.move(x+i*6,y+i*2); await page.waitForTimeout(22); }
   await page.mouse.up(); await page.mouse.move(0,0); await page.waitForTimeout(300);
   const motion = await page.evaluate(() => { window.qaFloorMotion.done = true; return { ...window.qaFloorMotion, view:window.__ddScene.getView() }; });
   assert.notDeepEqual(motion.view, before); assert.ok(motion.count > 2);
+  assert.equal(await page.locator('#view .n-3d[data-selected]').count(), 0);
   assert.ok(motion.max < 1.5, 'Moving leader must remain attached to its chosen floor edge: '+motion.max);
 }
 
@@ -75,7 +80,7 @@ try {
     ['aurora-postgresql-s3-tables', 'aws-aurora-athena', 390, 'light'],
     ['spark-streaming', 'aws-eks-spark', 1360, 'dark'],
   ]) {
-    const ctx = await browser.newContext({ serviceWorkers: 'block', viewport: { width, height: width < 500 ? 844 : 850 }, colorScheme: scheme });
+    const ctx = await browser.newContext({ serviceWorkers: 'block', hasTouch:width === 390, viewport: { width, height: width < 500 ? 844 : 850 }, colorScheme: scheme });
     await ctx.addInitScript(() => { localStorage.setItem('ddd.welcome', '1'); localStorage.setItem('ddd.settings', JSON.stringify({ productIntro:false })); });
     await ctx.route('**/*', async route => {
       const url = new URL(route.request().url());
@@ -96,6 +101,36 @@ try {
     if (model.startsWith('aurora')) {
       assert.ok(stats.ids.includes('am-aurora')); // keep the main service's original one-line name.
       assert.ok(stats.compact > 0); // at least one additional, anchored callout.
+      // Tap or click the text of a displaced name, not its underlying mesh.
+      const target = await page.locator('#view .n-3d').evaluateAll(es => {
+        for (const n of es) {
+          if (getComputedStyle(n).visibility !== 'visible' || !n.style.translate) continue;
+          const r = n.getBoundingClientRect(), x = (r.left+r.right)/2, y = (r.top+r.bottom)/2;
+          if (document.elementFromPoint(x,y)?.tagName === 'CANVAS') return {x,y,id:n.dataset.node};
+        }
+      });
+      assert.ok(target);
+      // A transition clone has the old labels' appearance, but isn't live.
+      const ghostSafe = await page.evaluate(({x,y,id}) => {
+        const s=window.__ddScene, layer=s.labels.domElement, old=layer.cloneNode(true);
+        old.inert=true; old.setAttribute('aria-hidden','true'); layer.after(old);
+        const label=s.solidNameAt(x,y);
+        const visible=label?.parentElement === layer && label.dataset.node === id;
+        const previous=label?.style.visibility;
+        try {
+          if (label) label.style.visibility='hidden';
+          return visible && !s.solidNameAt(x,y);
+        } finally { if (label) label.style.visibility=previous; old.remove(); }
+      },target);
+      assert.ok(ghostSafe);
+      if (width === 390) await page.touchscreen.tap(target.x,target.y);
+      else {
+        await page.mouse.move(target.x,target.y); await page.waitForTimeout(250);
+        assert.equal(await page.locator('#view canvas').first().evaluate(c=>c.style.cursor),'pointer');
+        await page.mouse.click(target.x,target.y);
+      }
+      await page.waitForFunction(id => document.querySelector('#view .n-3d[data-selected]')?.dataset.node === id, target.id);
+      await page.goto(url.replace('index.html#','index.html?qa=pick-reset#')); await settled(page);
       if (width === 390) {
         assert.ok(stats.relocatedFloors > 0);
         await checkMovingFloorCallouts(page);
@@ -182,6 +217,10 @@ try {
       // Search animates the camera for 450ms; test the settled projection, not an in-motion frame.
       await page.waitForTimeout(800);
       await check(page);
+      await page.goto(origin+'/index.html?qa=label-drill#/m/apache-iceberg/struct?d=3'); await settled(page);
+      const metadata = page.locator('#view .n-3d[data-node="metadata"]'); await metadata.waitFor();
+      const r = await metadata.boundingBox(); await page.mouse.dblclick(r.x+r.width/2, r.y+r.height/2);
+      await page.waitForURL(/#\/m\/iceberg-catalog-read\/struct/);
     }
     await ctx.close();
   }
