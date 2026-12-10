@@ -301,7 +301,7 @@ export class Scene3D {
       el,
       rect: el.getBoundingClientRect(),
       priority: el === layer.ownerDocument.activeElement ? -3 : el.dataset.selected ? -2 :
-        (this.hoverId && el.dataset.node === this.hoverId) ? -1.7 : el.dataset.outlined ? -1.5 :
+        (this.hoverId && el.dataset.node === this.hoverId) ? -1.7 : el.dataset.edgeEnd ? -1.6 : el.dataset.outlined ? -1.5 :
           this.comparisonScale && el.classList.contains('n-card') ? -1 :
           el.classList.contains('g-parallel') ? -0.8 : el.dataset.icon ? -0.5 : LABEL_PRIORITY.get(el.classList[0]),
     }));
@@ -373,7 +373,7 @@ export class Scene3D {
       } else if (solidName && overlaps(rect, frame)) {
         // First keep the normal placements for names, service icons and floor
         // headings. Additional callouts must not evict any of that context.
-        const active = el.hasAttribute('data-selected') || el.hasAttribute('data-hovered') || el.hasAttribute('data-outlined') || el === layer.ownerDocument.activeElement;
+        const active = el.hasAttribute('data-selected') || el.hasAttribute('data-hovered') || el.hasAttribute('data-outlined') || el.hasAttribute('data-edge-end') || el === layer.ownerDocument.activeElement;
         placed = placeSolid(el, rect, active ? solidNamePlacements(rect, frame) : offsets.map(dy => [0, dy]));
         if (!placed && !active) deferredNames.push(el);
       } else if (overlaps(rect, frame)) for (const [dx, dy] of horizontalOffsets.flatMap(dx => offsets.map(dy => [dx, dy]))) {
@@ -1287,7 +1287,17 @@ export class Scene3D {
     if (s.outline) name.dataset.outlined = 'true';
     if (external) name.dataset.external = 'true';
     const symbolInk = external ? '--diagram-external' : silhouette ? (s.labelAccent ? '--card' : '--bg') : '--ink';
-    name.append(this.nodeSymbol(s, symbolInk), this.nodeText(s.label));
+    if (s.edgeEnd) {
+      // This cue occupies the normal symbol slot, not another row or control.
+      // Keep numbered comparison marks if a comparison actually needs them.
+      const tag = document.createElement('span');
+      name.dataset.edgeEnd = s.edgeEnd;
+      tag.className = 'n-trace-end';
+      tag.textContent = s.edgeEnd === 'from' ? '始点' : s.edgeEnd === 'to' ? '終点' : '始点・終点';
+      name.append(tag);
+    }
+    if (!s.edgeEnd || s.comparisonRole) name.append(this.nodeSymbol(s, symbolInk));
+    name.append(this.nodeText(s.label));
     const managementLabel = { aws: 'AWS管理', shared: '共同管理', customer: '利用者管理' }[s.management?.type];
     if (managementLabel) {
       const badge = document.createElement('span');

@@ -63,6 +63,39 @@ try {
       assert.ok(stats.compact > 0); // at least one additional, anchored callout.
     }
     console.log(model, width, scheme, stats.ids.length + ' names, ' + stats.compact + ' supplemental');
+    assert.equal(await page.locator('#view .n-trace-end').count(), 0);
+    if (model.startsWith('aurora')) {
+      // The SQL client sends this implementation edge to Athena. Only these two
+      // labels gain roles and selecting the other endpoint must not reverse them.
+      await page.goto(url + '&s=am-athena&edge=am-query');
+      const from = page.locator('#view .n-3d[data-node="am-sql"][data-edge-end="from"]');
+      const to = page.locator('#view .n-3d[data-node="am-athena"][data-edge-end="to"]');
+      await from.waitFor(); await to.waitFor();
+      assert.equal(await from.locator('.n-trace-end').innerText(), '始点');
+      assert.equal(await to.locator('.n-trace-end').innerText(), '終点');
+      assert.equal(await page.locator('#view .n-trace-end').count(), 2);
+      await check(page);
+      if (width === 1360) {
+        await page.locator('.more-menu summary').click();
+        const [download] = await Promise.all([page.waitForEvent('download'), page.locator('[data-act="svg"]').click()]);
+        const svg = await readFile(await download.path(), 'utf8');
+        assert.match(svg, />始点</); assert.match(svg, />終点</);
+        assert.doesNotMatch(svg, /(?:NaN|Infinity)/);
+        // Hiding either end's floor must remove both direction tags. Restore it
+        // through the same control to check that the selected route comes back.
+        const menu = page.locator('summary:has(#opts-cur)');
+        if (!await page.locator('#floors').isVisible()) await menu.click();
+        const floor = page.locator('#floors label').filter({hasText:'利用者・外部'}).locator('input');
+        await floor.click();
+        await page.waitForFunction(() => !document.querySelector('#view .n-trace-end'));
+        await floor.click();
+        await from.waitFor(); await to.waitFor();
+        if (await page.locator('#floors').isVisible()) await menu.click();
+      }
+      await page.keyboard.press('Escape');
+      await page.waitForFunction(() => !document.querySelector('#view .n-trace-end'));
+      await settled(page);
+    }
     if (width === 1360 && model.startsWith('aurora')) {
       // Real pointer on a component: its name wins, then the hover state clears on leave.
       const marks = await page.locator('#view .abbr').evaluateAll(els => els.filter(e => getComputedStyle(e).visibility === 'visible')
@@ -85,7 +118,7 @@ try {
         const file = await readFile(await download.path());
         console.log(format + ' export', file.length + ' bytes');
         if (format === 'png') assert.equal(file.subarray(1, 4).toString(), 'PNG');
-        else { assert.match(file.toString(), /<svg/); assert.doesNotMatch(file.toString(), /(?:NaN|Infinity)/); }
+        else { assert.match(file.toString(), /<svg/); assert.doesNotMatch(file.toString(), /(?:NaN|Infinity|>始点<|>終点<)/); }
       }
       const box = await page.locator('#view canvas').first().boundingBox();
       const x = box.x + box.width * 0.35, y = box.y + box.height * 0.35;
@@ -106,6 +139,8 @@ try {
       const search = page.locator('#q');
       await search.fill('integrations_metadata'); await page.locator('#qres .hit').first().waitFor();
       await search.press('Enter'); await page.locator('#view .n-3d[data-selected]').first().waitFor();
+      // Search animates the camera for 450ms; test the settled projection, not an in-motion frame.
+      await page.waitForTimeout(800);
       await check(page);
     }
     await ctx.close();
