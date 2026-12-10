@@ -42,6 +42,33 @@ async function check(page) {
   });
   assert.deepEqual(stats.problems, []); return stats;
 }
+// Check every rendered frame of a real drag, not just the settled state.
+async function checkMovingFloorCallouts(page) {
+  const before = await page.evaluate(() => {
+    const s = window.__ddScene, m = window.qaFloorMotion = { max:0, count:0 };
+    const observe = () => {
+      const frame = s.labels.domElement.getBoundingClientRect();
+      for (const {el,point} of s.floorTracks) {
+        if (getComputedStyle(el).visibility !== 'visible') continue;
+        const r = el.getBoundingClientRect(), d = +el.dataset.labelOffset, p = point.clone().project(s.camera);
+        const x = (r.left+r.right)/2 + parseFloat(el.style.getPropertyValue('--leader-x'));
+        const y = (d > 0 ? r.top : r.bottom) - d;
+        m.max = Math.max(m.max, Math.hypot(x-frame.left-(p.x+1)*frame.width/2, y-frame.top-(1-p.y)*frame.height/2));
+        m.count++;
+      }
+      if (!m.done) requestAnimationFrame(observe);
+    };
+    requestAnimationFrame(observe); return s.getView();
+  });
+  const c = await page.locator('#view canvas').first().boundingBox(), x = c.x+c.width*.54, y = c.y+c.height*.49;
+  await page.mouse.move(x,y); await page.mouse.down();
+  for (let i=1; i<=8; i++) { await page.mouse.move(x+i*6,y+i*2); await page.waitForTimeout(22); }
+  await page.mouse.up(); await page.mouse.move(0,0); await page.waitForTimeout(300);
+  const motion = await page.evaluate(() => { window.qaFloorMotion.done = true; return { ...window.qaFloorMotion, view:window.__ddScene.getView() }; });
+  assert.notDeepEqual(motion.view, before); assert.ok(motion.count > 2);
+  assert.ok(motion.max < 1.5, 'Moving leader must remain attached to its chosen floor edge: '+motion.max);
+}
+
 try {
   for (const [model, impl, width, scheme] of [
     ['aurora-postgresql-s3-tables', 'aws-aurora-athena', 1360, 'light'],
@@ -69,7 +96,11 @@ try {
     if (model.startsWith('aurora')) {
       assert.ok(stats.ids.includes('am-aurora')); // keep the main service's original one-line name.
       assert.ok(stats.compact > 0); // at least one additional, anchored callout.
-      if (width === 390) assert.ok(stats.relocatedFloors > 0);
+      if (width === 390) {
+        assert.ok(stats.relocatedFloors > 0);
+        await checkMovingFloorCallouts(page);
+        await page.reload(); await settled(page);
+      }
     }
     console.log(model, width, scheme, stats.ids.length + ' names, ' + stats.compact + ' supplemental');
     assert.equal(await page.locator('#view .n-trace-end').count(), 0);

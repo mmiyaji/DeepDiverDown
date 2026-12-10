@@ -6,7 +6,7 @@ import { SHAPE_OVERRIDES, nodeGlyph } from './node-kinds.js';
 import { minimapViewport } from './minimap-viewport.js';
 import { RectIndex } from './rect-index.js';
 import { solidNamePlacements } from './label-placement-3d.js';
-import { floorCallouts } from './floor-callouts.js';
+import { floorCallouts } from './floor-callouts.js?v=2';
 import { lab } from './lab.js';
 
 const LABEL_PRIORITY = new Map(['n-lbl', 'n-badge', 'g-lbl', 't-lbl', 'abbr', 'n-sub', 'flow-no'].map((name, index) => [name, index]));
@@ -154,6 +154,7 @@ export class Scene3D {
       // 視点も図も変わらなければ CSS ラベルの位置と重なり順は変わらない。
       if (this.labelsDirty || !this.labelProjection.equals(this.lastCssProjection)) {
         this.labels.render(this.scene, this.camera);
+        if (!this.labelsDirty && this.floorTracks?.length) this.trackFloorAnchors();
         this.lastCssProjection.copy(this.labelProjection);
       }
       // ラベルの重なりは 2D・3D とも解消する（3D は動かしている間の負荷を抑えて間引く）
@@ -273,10 +274,23 @@ export class Scene3D {
     r.setScissorTest(false); r.setViewport(0, 0, W, this.el.clientHeight); r.setClearColor(0x000000, 0); r.autoClear = true;
   }
 
+  // CSS2D moves a heading with its original corner. When a heading points to a
+  // different corner/edge, follow that exact 3D point between collision passes.
+  // No layout reads or extra GPU draws while orbiting.
+  trackFloorAnchors() {
+    const a = this.floorTrackOrigin ??= new THREE.Vector3(), b = this.floorTrackPoint ??= new THREE.Vector3();
+    for (const track of this.floorTracks) {
+      a.copy(track.origin).applyMatrix4(this.labelProjection);
+      b.copy(track.point).applyMatrix4(this.labelProjection);
+      track.el.style.translate = `${track.x + (b.x - a.x) * track.halfW}px ${track.y - (b.y - a.y) * track.halfH}px`;
+    }
+  }
+
   /* 2D では画面上のラベルを測り、優先順に重なりのないものを表示する */
   placeLabels(layer = this.labels.domElement, camera = this.camera) {
     const frame = layer.getBoundingClientRect();
     const main = layer === this.labels.domElement;
+    if (main && this.floorTracks) this.floorTracks.length = 0;
     const settling = main && (this.gateFrames > 0 || (this.settleTries < 40 && (document.fonts.status === 'loading' || [...layer.querySelectorAll('img')].some(img => !img.complete))));
     if (settling) this.settleTries++;
     // Client rectangles are in screen pixels; CSS widths below are in the
@@ -363,7 +377,7 @@ export class Scene3D {
       if (hide?.has(el)) { el.style.visibility = 'hidden'; continue; }
       const groupLabel = el.classList.contains('g-cloud') || el.classList.contains('g-datacenter');
       const floorLabel = el.classList.contains('t-lbl');
-      const floorCorners = floorLabel && this.solidFloorCorners?.get(el);
+      const solidFloor = floorLabel && this.solidFloors?.get(el);
       const solidName = el.classList.contains('n-3d');
       const movable = solidName || floorLabel || el.classList.contains('flow-no');
       const leader = leaderMode && el.dataset.node && (el.classList.contains('n-lbl') || el.classList.contains('n-3d'));
@@ -400,7 +414,7 @@ export class Scene3D {
         const candidate = { left: rect.left + dx, right: rect.right + dx, top: rect.top + dy, bottom: rect.bottom + dy };
         if (((groupLabel || floorLabel) && (candidate.left < frame.left || candidate.right > frame.right)) || candidate.bottom < frame.top ||
             candidate.top > frame.bottom || occupied.overlaps(candidate, LABEL_GAP) ||
-            (floorCorners && (candidate.top < frame.top || candidate.bottom > frame.bottom || chromeRects.some(r => overlaps(candidate, r, LABEL_GAP))))) continue;
+            (solidFloor && (candidate.top < frame.top || candidate.bottom > frame.bottom || chromeRects.some(r => overlaps(candidate, r, LABEL_GAP))))) continue;
         if (dx || dy) {
           el.style.translate = dx + 'px ' + dy + 'px';
           el.style.setProperty('--leader-length', Math.abs(dy) + 'px');
@@ -412,7 +426,7 @@ export class Scene3D {
       }
       // アイコン画像の読み込み前は、ラベルの幅が最終の大きさと違い、重なり判定がずれる。
       // 読み込みが終わるまで、新しいラベルは出さずに待つ（待ちすぎないよう上限あり）
-      if (!placed && floorCorners) deferredFloors.push({ el, rect, corners: floorCorners });
+      if (!placed && solidFloor) deferredFloors.push({ el, rect, ...solidFloor });
       show(el, placed);
     }
     // Batch the larger secondary search: one style-write pass, one geometry
@@ -434,7 +448,7 @@ export class Scene3D {
         solidCenters.add({ left: x - radius, right: x + radius, top: y - radius, bottom: y + radius });
       }
     }
-    for (const { el, rect, corners } of deferredFloors) {
+    for (const { el, rect, corners, origin } of deferredFloors) {
       const projected = corners.map(v => {
         const p = v.clone().project(camera);
         return { x: frame.left + (p.x + 1) * frame.width / 2, y: frame.top + (1 - p.y) * frame.height / 2, z: p.z };
@@ -442,7 +456,14 @@ export class Scene3D {
       for (const callout of floorCallouts(projected, rect, frame)) {
         const r = callout.rect;
         if (occupied.overlaps(r, LABEL_GAP) || solidCenters.overlaps(r, LABEL_GAP) || chromeRects.some(c => overlaps(c, r, LABEL_GAP))) continue;
-        el.style.translate = (r.left - rect.left) / labelZoom + 'px ' + (r.top - rect.top) / labelZoom + 'px';
+        const dx = (r.left - rect.left) / labelZoom, dy = (r.top - rect.top) / labelZoom;
+        el.style.translate = dx + 'px ' + dy + 'px';
+        if (main) {
+          const point = corners[callout.edge].clone().lerp(corners[(callout.edge + 1) % 4], callout.t);
+          const a = origin.clone().project(camera), b = point.clone().project(camera);
+          const halfW = frame.width / (2 * labelZoom), halfH = frame.height / (2 * labelZoom);
+          (this.floorTracks ??= []).push({ el, origin, point, halfW, halfH, x: dx - (b.x - a.x) * halfW, y: dy + (b.y - a.y) * halfH });
+        }
         el.style.setProperty('--leader-x', callout.anchorX / labelZoom + 'px');
         el.style.setProperty('--leader-length', Math.abs(callout.leader) / labelZoom + 'px');
         el.dataset.labelOffset = String(callout.leader);
@@ -1063,8 +1084,9 @@ export class Scene3D {
     const title = this.label(label, corner, style ? 't-lbl t-3d' : 't-lbl', [0, 0],
       { marginLeft: '4px', marginTop: insetLabel ? '3px' : '-19px' });
     if (style) {
-      this.solidFloorCorners ??= new WeakMap();
-      this.solidFloorCorners.set(title, [[x0, z0], [x1, z0], [x1, z1], [x0, z1]].map(([x, z]) => new THREE.Vector3(x, y, z)));
+      this.solidFloors ??= new WeakMap();
+      this.solidFloors.set(title, { origin: new THREE.Vector3(...corner),
+        corners: [[x0, z0], [x1, z0], [x1, z1], [x0, z1]].map(([x, z]) => new THREE.Vector3(x, y, z)) });
     }
   }
   loop(pts, y, color, style, fill) {

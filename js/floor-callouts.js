@@ -18,10 +18,10 @@ export function* floorCallouts(corners, rect, frame) {
     const a = x >= 0 ? r.left * x : r.right * x, b = y >= 0 ? r.top * y : r.bottom * y;
     return a + b >= max || a + b + rect.width * Math.abs(x) + rect.height * Math.abs(y) <= min;
   });
-  const points = corners.slice();
+  const points = corners.map((p, edge) => ({ ...p, edge, t: 0 }));
   for (const t of [0.5, 0.25, 0.75]) for (let i = 0; i < 4; i++) {
     const a = corners[i], b = corners[(i + 1) % 4];
-    points.push({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, z: a.z + (b.z - a.z) * t });
+    points.push({ edge: i, t, x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, z: a.z + (b.z - a.z) * t });
   }
   const pad = 3, reach = Math.max(0, rect.width / 2 - 6);
   for (const lead of [5, 12]) for (const p of points) {
@@ -33,7 +33,7 @@ export function* floorCallouts(corners, rect, frame) {
       const left = p.x - rect.width / 2 + dx;
       const r = { left, top, right: left + rect.width, bottom: top + rect.height };
       if (left < frame.left + pad || r.right > frame.right - pad || top < frame.top + pad || r.bottom > frame.bottom - pad) continue;
-      if (outside(r)) yield { rect: r, anchorX: -dx, leader: sign * lead };
+      if (outside(r)) yield { rect: r, anchorX: -dx, leader: sign * lead, edge: p.edge, t: p.t };
     }
   }
 }
