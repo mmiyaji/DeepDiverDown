@@ -26,7 +26,7 @@ WAL のあと、データは Arrow 形式のクエリ可能バッファに入る
 
 ## 5. クエリエンジン
 
-クエリは DataFusion が実行し、SQL と InfluxQL を使える。クライアントは CLI、HTTP API、InfluxDB 3 Explorer、v1 クライアントライブラリ、Flight SQL クライアント、Grafana。Flux の扱いは未確認。
+クエリは [Apache DataFusion](reference-apache-datafusion.md) が実行し、SQL と InfluxQL を使える。クライアントは CLI、HTTP API、InfluxDB 3 Explorer、v1 クライアントライブラリ、Flight SQL クライアント、Grafana。Flux の扱いは未確認。
 
 [InfluxDB 3 Core and Enterprise architecture](https://www.influxdata.com/blog/influxdb3-core-enterprise-architecture)
 

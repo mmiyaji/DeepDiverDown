@@ -2,6 +2,7 @@
 // どれにも当たらないモデル（概念・設計パターンなど）は、分類の直下に置く。
 export const PRODUCTS = [
   { name: 'Apache Spark', match: /^spark(-|$)/ },
+  { name: 'Apache DataFusion', match: /^(apache-)?datafusion(-|$)/ },
   { name: 'Apache Kafka', match: /^kafka(-|$)/ },
   { name: 'Apache Iceberg', match: /^(apache-)?iceberg(-|$)/ },
   { name: 'Snowflake', match: /^(snowflake|cortex-data-agent)(-|$)/ },

@@ -1,0 +1,76 @@
+name: Apache DataFusion の基本アーキテクチャ
+description: SQL が論理計画と物理計画に変わり、Parquet の列を読み取って Arrow の結果バッチを返す流れを追う。
+reference:
+  objectives:
+  - 論理計画と物理計画の役割を区別する。
+  - ファイルの読み取りと Arrow RecordBatch による実行の境界を追う。
+  - 単一プロセスの組み込みと分散実行を区別する。
+  sources:
+  - {title: Apache DataFusion Introduction, url: 'https://datafusion.apache.org/user-guide/introduction.html'}
+  - {title: Apache DataFusion Custom Table Provider, url: 'https://datafusion.apache.org/library-user-guide/custom-table-providers.html'}
+  - {title: Apache DataFusion Example Usage, url: 'https://datafusion.apache.org/user-guide/example-usage.html'}
+sources: [docs/reference-apache-datafusion.md]
+evidence:
+- &scope {type: doc, ref: 'docs/reference-apache-datafusion.md#§1'}
+- &plan {type: doc, ref: 'docs/reference-apache-datafusion.md#§2'}
+- &scan {type: doc, ref: 'docs/reference-apache-datafusion.md#§3'}
+- {type: doc, ref: 'docs/reference-apache-datafusion.md#§4'}
+- &example {type: doc, ref: 'docs/reference-apache-datafusion.md#§5'}
+tiers:
+- {id: flow, label: 問い合わせとデータの流れ, z: 0, size: [26, 10]}
+nodes:
+  query: {label: SQL または DataFrame, kind: client, tier: flow, x: 2.5, y: 2.5, description: 問い合わせと入力テーブルを指定する。, evidence: [*scope, *plan]}
+  logical: {label: 論理計画と最適化, kind: service, tier: flow, x: 7.5, y: 2.5, replicas: 1, description: 求める結果を演算子の木にし、意味を変えずに書き換える。, evidence: [*plan]}
+  physical: {label: 物理計画, kind: service, tier: flow, x: 12.5, y: 2.5, replicas: 1, description: 実行する演算子とパーティションの分配を決める。, evidence: [*plan]}
+  executor: {label: パーティション別の演算, kind: worker, tier: flow, x: 17.5, y: 2.5, parallel: N, description: 列指向バッチを受け取りフィルタや集計を処理する。, evidence: [*scan]}
+  result: {label: 結果の列指向バッチ, kind: client, tier: flow, x: 23, y: 2.5, description: 実行結果を呼び出し元に返す。, evidence: [*scan]}
+  files: {label: 入力ファイル, kind: file, tier: flow, x: 7.5, y: 7.5, replicas: 1, description: スキャン前のデータを保持する。, evidence: [*scope, *scan]}
+  reader: {label: テーブルのスキャン, kind: worker, tier: flow, x: 12.5, y: 7.5, parallel: N, description: 読み取る列と適用できる条件をファイル入力に渡す。, evidence: [*scan]}
+links:
+- {id: submit, from: query, to: logical, label: 問い合わせを計画にする, evidence: [*plan]}
+- {id: lower, from: logical, to: physical, label: 物理演算子を選ぶ, evidence: [*plan]}
+- {id: start, from: physical, to: executor, label: パーティションを実行する, evidence: [*plan, *scan]}
+- {id: pushdown, from: physical, to: reader, label: 列と条件を指定する, evidence: [*scan]}
+- {id: read, from: files, to: reader, label: ファイルを読み取る, evidence: [*scan]}
+- {id: batch, from: reader, to: executor, label: 入力バッチを渡す, evidence: [*scan]}
+- {id: emit, from: executor, to: result, label: 結果バッチを返す, evidence: [*scan]}
+scenarios:
+- id: parquet-aggregate
+  label: ファイル集計の流れ
+  evidence: [*plan, *scan]
+  steps:
+  - {links: [submit, lower], note: 入力テーブルと SQL から論理計画を組み立て、物理演算子へ変換する。}
+  - {links: [pushdown, read, start], note: 必要な列を渡して入力を読み取る。対応する条件はスキャンへ押し込む。}
+  - {links: [batch, emit], note: パーティションごとの入力を処理し、結果バッチを返す。}
+gates: {maxHigh: 3, maxDrift: 0} # ローカル1プロセスの計画処理と1つの入力ファイルに冗長性を求めない。
+implementations:
+- id: rust-local
+  label: Rust アプリに組み込む DataFusion
+  description: 自前ホストの同一プロセスで SQL を実行し、ローカル Parquet の集計結果を Arrow で受け取る構成例。
+  sources:
+  - {title: Apache DataFusion Example Usage, url: 'https://datafusion.apache.org/user-guide/example-usage.html'}
+  - {title: Apache DataFusion Custom Table Provider, url: 'https://datafusion.apache.org/library-user-guide/custom-table-providers.html'}
+  tiers:
+  - {id: local, label: ローカルホスト, z: 0, size: [26, 10]}
+  groups:
+  - {kind: datacenter, label: 利用者の PC / サーバー, provider: onprem, tier: [local], nodes: [app, planner, runtime, arrow, store, parquet]}
+  nodes:
+    app: {label: Rust アプリと SessionContext, kind: client, tier: local, x: 3.5, y: 3, description: Parquet を表に登録して SQL を発行する。, realizes: [query], evidence: [*example]}
+    planner: {label: DataFusion のプランナー, kind: service, tier: local, x: 9.5, y: 3, description: 論理計画と ExecutionPlan を組み立てる。, realizes: [logical, physical], management: {type: customer, scope: 利用者がアプリとライブラリの設定、更新を管理する。}, evidence: [*example]}
+    runtime: {label: DataFusion の実行エンジン, kind: worker, tier: local, x: 17.5, y: 3, description: 物理演算子が実行し、集計した Arrow RecordBatch を返す。, realizes: [executor], management: {type: customer, scope: 利用者が同一プロセスの計算資源を管理する。}, evidence: [*example]}
+    arrow: {label: アプリが受け取る Arrow バッチ, kind: client, tier: local, x: 23, y: 3, description: 同じアプリに戻る集計結果。別のサーバーを必要としない。, realizes: [result], evidence: [*example]}
+    store: {label: ローカルの Parquet, kind: file, tier: local, x: 9.5, y: 7.5, description: 集計対象の読み取り専用データファイル。, realizes: [files], management: {type: customer, scope: 利用者がファイルと読み取り権限を管理する。}, evidence: [*example]}
+    parquet: {label: ListingTable と Parquet スキャン, kind: worker, tier: local, x: 15.5, y: 7.5, description: ファイルを見つけ、必要な列を読み取る。, realizes: [reader], management: {type: customer, scope: 利用者が読み取り対象と形式を指定する。}, evidence: [*example]}
+  links:
+  - {id: app-plan, from: app, to: planner, label: SQL を渡す, realizes: [submit], replace: true, evidence: [*example]}
+  - {id: plan-run, from: planner, to: runtime, label: ExecutionPlan を実行する, realizes: [start], replace: true, evidence: [*example]}
+  - {id: plan-read, from: planner, to: parquet, label: 列と条件を指定する, realizes: [pushdown], replace: true, evidence: [*example]}
+  - {id: store-read, from: store, to: parquet, label: ファイルを読み取る, realizes: [read], replace: true, evidence: [*example]}
+  - {id: scan-run, from: parquet, to: runtime, label: Arrow バッチを処理に渡す, realizes: [batch], replace: true, evidence: [*example]}
+  - {id: run-result, from: runtime, to: arrow, label: Arrow バッチをアプリに返す, realizes: [emit], replace: true, evidence: [*example]}
+  layout2d:
+    groups:
+    - {kind: datacenter, label: 利用者の PC / サーバー, provider: onprem, tier: local, x0: 0, y0: 0, x1: 26, y1: 10, nodes: [app, planner, runtime, arrow, store, parquet]}
+  layout3d:
+    groups:
+    - {kind: datacenter, label: 利用者の PC / サーバー, provider: onprem, tier: local, nodes: [app, planner, runtime, arrow, store, parquet]}

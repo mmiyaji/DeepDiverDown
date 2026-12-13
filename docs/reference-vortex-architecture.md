@@ -19,7 +19,7 @@ Vortex は列指向のファイル形式とライブラリである。2026 年 1
 
 ## 3. 書く側と読む側
 
-書き込み側は列を配列としてエンコードし、セグメント、レイアウト木、footer、postscript を書く。読み取り側のエンジンは Scan API にフィルタと列を渡す。Scan API はフィルタとプロジェクションの押し下げに対応し、DataFusion、DuckDB、Spark、Ray との統合が公式ページにある。各エンジンの対応範囲と機能差は未確認。
+書き込み側は列を配列としてエンコードし、セグメント、レイアウト木、footer、postscript を書く。読み取り側のエンジンは Scan API にフィルタと列を渡す。Scan API はフィルタとプロジェクションの押し下げに対応し、[Apache DataFusion](reference-apache-datafusion.md)、DuckDB、Spark、Ray との統合が公式ページにある。各エンジンの対応範囲と機能差は未確認。
 
 ## 4. レイアウト木と統計
 

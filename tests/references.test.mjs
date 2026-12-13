@@ -40,3 +40,14 @@ test('実装例は自動の直結を置き換え、同じシナリオの経路�
     ['kubeadm-api-lb', 'kubeadm-apiserver'],
   ]);
 });
+
+test('DataFusion の実装例は組み込み実行の接続を重ねて描かない', () => {
+  const item = models.find(item => item.id === 'apache-datafusion');
+  assert.equal(item.reference.product, 'Apache DataFusion');
+  assert.equal(item.reference.category, 'バッチ・SQL エンジン');
+  const { model } = item;
+  const view = A.Views.project(model, model, 'impl:rust-local');
+  assert.equal(view.links.length, 6);
+  assert.equal(new Set(view.links.map(link => link.from + '→' + link.to)).size, 6);
+  assert.deepEqual(Array.from(view.linkFrom['run-result']), ['emit']);
+});
