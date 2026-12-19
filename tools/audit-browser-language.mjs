@@ -143,6 +143,12 @@ async function sweep(name,locale,w,liveSwitch){
    }
    assert.equal(await language(),'en');
    await scan(stage,'body',stage==='spark-2d'||stage==='spark-aws-3d');
+   if(stage==='iceberg-2d'){
+    // The related list can be below the fold or hidden in a collapsed mobile details panel.
+    const reasons = await p.locator('#related-models-list li > span').allTextContents();
+    assert.ok(reasons.some(reason => reason.includes('Table Formats and Catalogs')), 'Iceberg related-model category is not rendered in English');
+    assert.ok(reasons.every(reason => !jp.test(reason)), 'Iceberg related-model reasons contain untranslated copy');
+   }
    if(stage==='spark-2d'){
     const sel=p.locator('#view [data-id="driver"],#view [data-node="driver"]').filter({visible:true}).first();
     if(w>=500&&await sel.count()){await sel.click();await scan('spark-selected','body',true);}

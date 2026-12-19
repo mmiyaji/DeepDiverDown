@@ -164,7 +164,7 @@ if (ENTRY.reference && !PREVIEW && peers.length) {
       const li = document.createElement('li'), link = document.createElement('a'), reason = document.createElement('span');
       link.href = `index.html#/m/${encodeURIComponent(entry.id)}/struct`;
       link.textContent = entry.name;
-      reason.textContent = [...new Set(topics)].join(' / ');
+      reason.textContent = taxonomyLabels('compare', [...new Set(topics)]).join(' / ');
       li.append(link, reason); ul.append(li);
     }
     return ul;
