@@ -7,7 +7,7 @@ DuckDB は、アプリケーションのプロセスの中で動く分析向け�
 2.0 での主な変更は次のとおり（公式の移行ガイドと 2.0.0 発表記事。取得日 2026 年 12 月 6 日）。
 
 - サーバーモード：`quack` 拡張と `CONNECT` 文で、DuckDB が別の DuckDB のサーバーになれる（§2）。
-- 非同期 I/O：Parquet、CSV、DuckDB のネイティブ形式の読み取りに入った。`s3://` などのオブジェクトストレージで効果が大きいと発表記事は述べる。
+- 非同期 I/O：Parquet、非圧縮でシーク可能な UTF-8 の CSV、DuckDB のネイティブ形式の読み取りに入った。`s3://` などのオブジェクトストレージで効果が大きいと発表記事は述べる。
 - `VARIANT` 型：半構造化データを共通構造ごとに分けて格納し、Parquet の読み書きまで扱う。
 - SQL パーサー：PostgreSQL 由来から PEG ベースの新パーサーへ置き換わった。拡張が文法を足せる。`legacy_parser` 拡張で旧パーサーに戻せる。
 - SQL の追加：`CREATE TRIGGER`、データを変更する CTE、`NEAREST` 結合（上位 k 件の類似検索を JOIN 句で書く）。トリガーは BEFORE・行単位など一部の組み合わせが未対応。
@@ -77,6 +77,8 @@ MotherDuck は DuckDB のマネージドサービスで、`ATTACH 'md:';` で接
 - [Quack FAQ](https://duckdb.org/quack/faq.html)
 - [Writing to Iceberg](https://duckdb.org/docs/2.0/core_extensions/iceberg/writing_to_iceberg.html)
 - [MotherDuck Architecture and Capabilities](https://motherduck.com/docs/concepts/architecture-and-capabilities/)
+
+- [DuckDB 2.0: Tuning Workloads](https://duckdb.org/docs/2.0/guides/performance/how_to_tune_workloads#querying-remote-files)
 
 ## 8. 実装例：Python に組み込む DuckDB
 

@@ -11,7 +11,7 @@ Flink の stable 版ドキュメントを基準に、データフローが TaskM
 
 - クライアントがデータフローを組み立てて提出し、JobMaster が 1 つの JobGraph の実行を管理する。
 - 並列度は、Operator・実行環境・クライアント・システムの 4 段階で指定できる。Operator への `setParallelism()` が最優先で、クライアントは CLI の `-p` や REST の `parallelism`、システムは `parallelism.default`。
-- 最大並列度（max parallelism）は `setMaxParallelism()` で Operator か実行環境にだけ指定でき、クライアントとシステムには指定できない。状態はキーグループに分けて持たれ、最大並列度が上限になる。既定は並列度の約 1.5 倍で、下限 128、上限 32768。復旧元から最大並列度を変えると状態に互換性がなくなる。
+- 最大並列度（max parallelism）は Operator または実行環境で `setMaxParallelism()` を使って指定できる。`pipeline.max-parallelism` は、明示指定のない Operator 向けのプログラム全体の既定値である。最大並列度は、状態を分割するキーグループの数とスケール時の上限を決める。自動値は、実並列度にその半分の整数部分を足し、2 のべき乗に切り上げて 128〜32768 に収める。128 は自動計算の下限である。復旧元と異なる最大並列度を明示すると、状態に互換性がなくなる。
 
 ## 3. Operator chaining と Task
 
@@ -21,7 +21,7 @@ Flink の stable 版ドキュメントを基準に、データフローが TaskM
 ## 4. スロットとスロット共有
 
 - スロットは TaskManager の資源の固定的な分け前で、管理メモリを分けるが CPU は分けない。同じ JVM のスロットは TCP 接続とハートビートを共有する。
-- スロット共有（既定）では、同じジョブの異なる Task の Subtask が 1 つのスロットを使える。必要なスロット数は、ジョブの最大並列度と同じになる。重い Subtask が複数の TaskManager に散り、軽い Subtask にスロットが塞がれにくい。
+- 同じスロット共有グループの Subtask は、同じジョブの異なる Task でも 1 つのスロットに置ける。既定のグループを共通で使う場合、必要なスロット数は Operator が実際に使う最も高い並列度で足りる。これはキーグループ数を決める最大並列度（max parallelism）とは別。
 
 ## 5. JobMaster と ResourceManager
 

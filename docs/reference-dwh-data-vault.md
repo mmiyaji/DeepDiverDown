@@ -42,7 +42,7 @@ S3 の注文変更ファイルを Snowpipe でロードし、ステージング�
 
 | 機能 | 具体的な担い手 | 設定・成果物 |
 |---|---|---|
-| ファイル取込 | Amazon S3・Snowflake 管理の SQS・Snowpipe | S3 の作成通知を受けた Snowpipe が外部ステージからファイルを読み込む。 |
+| ファイル取込 | Amazon S3・Snowflake 管理の SQS・Snowpipe | S3 の作成通知を受け、Snowpipe が外部ステージからファイルを非同期でロードする。通知順やロード順は業務上の変更順を保証しない。 |
 | 注文・顧客データ | LANDING.ORDERS 入力行 | 取込可能になった注文変更を保持する。 |
 | ステージング | STAGING.ORDERS_LOAD ビュー | 業務キーを整形し、取込時刻と出所を付けて後段に渡す。 |
 | 注文 Hub | RAW.HUB_ORDER | 注文業務キーを一意に登録する。 |
@@ -52,7 +52,7 @@ S3 の注文変更ファイルを Snowpipe でロードし、ステージング�
 | Business Vault | BUSINESS.ORDER_SHIPMENT_STATUS ビュー | 出荷処理済みを示す区分を計算する。 |
 | 注文 Information Mart | MART.ORDER_STATUS テーブル | 分析基準時点を決めて注文ごとに展開する。 |
 
-Snowpipe の外部ステージにはストレージ統合を使い、AWS 側の IAM ロールに対象の S3 プレフィックスだけを許可する。Snowflake Task グラフは専用 Virtual Warehouse で動かし、各ロードとマート更新の依存順序を設定する。パイプ所有、変換、マート参照の Snowflake ロールを分ける。Hub と Link の再処理はロード SQL で重複を避ける。Satellite は元の値と取得時刻を保存し、出荷処理済み区分の変更時には Business Vault の計算結果とマートを更新する。
+Snowpipe の外部ステージにはストレージ統合を使い、AWS 側の IAM ロールに対象の S3 プレフィックスだけを許可する。Snowpipe 自体は Snowflake 管理のサーバーレス計算資源を使う。この例の専用 Virtual Warehouse は Snowflake Task グラフの変換処理に使う。Task の依存関係はロード済みデータの処理順を定めるが、ファイルの取込完了を保証しないため、利用可能な入力を確認してから変換する。パイプ所有、変換、マート参照の Snowflake ロールを分ける。Hub と Link の再処理はロード SQL で重複を避ける。Satellite は元の値と取得時刻を保存し、出荷処理済み区分の変更時には Business Vault の計算結果とマートを更新する。
 
 取り込み経路の公式資料 [Snowpipe による Amazon S3 自動取り込み](https://docs.snowflake.com/en/user-guide/data-load-snowpipe-auto-s3)
 

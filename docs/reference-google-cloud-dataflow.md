@@ -66,6 +66,9 @@ Apache Beam SDK で定義した注文のウィンドウ集計を Dataflow に投
 - [Dataflow security and permissions](https://docs.cloud.google.com/dataflow/docs/concepts/security-and-permissions)
 - [Beam Programming Guide](https://beam.apache.org/documentation/programming-guide/)
 
-この例は Streaming Engine を使わない Java Beam ジョブを仮定し、利用者が指定した VPC・サブネットの Dataflow 管理 Compute Engine ワーカーで実行する。Google は Dataflow、Pub/Sub、BigQuery、Cloud Storage の基盤を運用し、利用者はジョブの投入・停止・監視、コード、ネットワーク、ワーカーサービスアカウント、テーブルと権限を設定する。個々の VM の手動管理を運用前提にせず、管理サービスの内部構成は図に追加しない。Streaming Engine を有効にする場合は処理基盤が異なる。バージョン、ネットワーク経路、ウィンドウと配信保証は未指定で、この構成は公式資料を組み合わせた未検証例である。
+この例は Apache Beam Java SDK 2.78.0 と Streaming Java Runner を想定し、Streaming Engine を有効にしない。対象の Java コア SDK と Google Cloud I/O は Dataflow のサポート表に掲載されるが、このパイプラインを検証したわけではない。Java でも複数言語やカスタムコンテナなどで Dataflow Portable Runner（旧 Runner v2）が必要な場合、ストリーミングでは Streaming Engine が必要になる。図のジョブは利用者が指定した VPC・サブネットの Dataflow 管理 Compute Engine ワーカーで実行する。Google は Dataflow、Pub/Sub、BigQuery、Cloud Storage の基盤を運用し、利用者はジョブの投入・停止・監視、コード、ネットワーク、ワーカーサービスアカウント、テーブルと権限を設定する。個々の VM を手動管理する前提ではない。ネットワーク経路、ウィンドウと配信保証は未指定で、この構成は公式資料を組み合わせた未検証例である。
 
 - [Dataflow Streaming Engine](https://docs.cloud.google.com/dataflow/docs/streaming-engine)
+
+- [Dataflow Portable Runner (formerly Runner v2)](https://docs.cloud.google.com/dataflow/docs/portable-runner)
+- [Dataflow SDK support status](https://docs.cloud.google.com/dataflow/docs/support/sdk-version-support-status)

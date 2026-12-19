@@ -26,7 +26,7 @@
 
 ## 5. データ契約の定義と検証
 
-対象資産に期待するスキーマ、意味、品質、SLA などを契約に定義する。検証可能な項目は資産種別と構成に依存する。検証を実行し、API または画面で結果を確認する。対応する契約は Open Data Contract Standard（ODCS）形式でも連携できる。
+対象資産に期待するスキーマ、意味、品質、SLA などを契約に定義する。検証可能な項目は資産種別と構成に依存する。検証を実行し、API または画面で結果を確認する。対応する項目は Open Data Contract Standard（ODCS）3.1 形式でインポート・エクスポートできる。すべての項目や品質ルールが変換されるわけではなく、SLA の定義だけで元データへの制御は行わない。
 
 [Creating Data Contracts](https://docs.open-metadata.org/v1.12.x/how-to-guides/data-contracts/spec)、[Data Contracts API](https://docs.open-metadata.org/v1.12.x/api-reference/data-contracts)
 
@@ -60,7 +60,7 @@ Docker Compose ホストで OpenMetadata、Airflow、PostgreSQL と Elasticsearc
 
 ## 8. 実装例：Amazon EKS 上の OpenMetadata・RDS・OpenSearch
 
-Helm で OpenMetadata と OMJob Operator を EKS に展開する。取り込みは Kubernetes ジョブで動き、RDS と OpenSearch をクラスター外の依存先として使う。
+Kubernetes ネイティブ取り込みを有効にした Helm 構成の例。OMJob Operator が管理する Kubernetes Job で取り込みを実行し、RDS と OpenSearch をクラスター外の依存先として使う。
 
 | 機能 | 担い手 |
 | --- | --- |
@@ -68,7 +68,7 @@ Helm で OpenMetadata と OMJob Operator を EKS に展開する。取り込み�
 | API・UI・データ契約 | OpenMetadata Server。品質チェックの結果を問い合わせ、契約の条件を評価する。 |
 | 永続化・検索 | RDS for MySQL にメタデータを保存し、OpenSearch は検索索引を持つ。 |
 
-OpenMetadata を利用者の EKS で運用し、RDS と OpenSearch は AWS のマネージドサービスを使う。サーバー、Operator、取り込みイメージの版と AWS EKS ガイドの対応エンジンを揃える。専用の DB ユーザーと OpenSearch ユーザーを用意し、TLS と Kubernetes Secret で接続を構成する。OpenMetadata 側のログイン、担当者ロールと収集 Bot の API トークンは、保存先の認証と別に設定する。契約の結果はカタログに記録する。元データのアクセス制御は各データ基盤が担う。
+OpenMetadata を利用者の EKS で運用し、RDS と OpenSearch は AWS のマネージドサービスを使う。サーバー、Operator、取り込みイメージを組み合わせ可能な版に固定し、選んだリリースの構成に対する DB と検索エンジンの互換性を確認する。専用の DB ユーザーと OpenSearch ユーザーを用意し、TLS と Kubernetes Secret で接続を構成する。OpenMetadata 側のログイン、担当者ロールと収集 Bot の API トークンは、保存先の認証と別に設定する。契約の結果はカタログに記録する。元データのアクセス制御は各データ基盤が担う。
 
 公式資料
 
@@ -78,4 +78,8 @@ OpenMetadata を利用者の EKS で運用し、RDS と OpenSearch は AWS の�
 - [OpenMetadata の Kubernetes アップグレード](https://docs.open-metadata.org/v1.12.x/deployment/upgrade/kubernetes)
 - [EKS マネージドノードグループ](https://docs.aws.amazon.com/eks/latest/userguide/create-managed-node-group.html)
 
-AWS は EKS 制御プレーン、RDS、OpenSearch の基盤を運用し、利用者は Kubernetes API、ノード、OpenMetadata のデプロイ、データとアクセス権を設定する。制御プレーンサーバーやマネージドサービスの内部ホストを直接操作しない。EKS ガイドの参照 URL は今回取得できず、OpenMetadata・Operator・OpenSearch の対応バージョンと本構成の実動作は未検証。[AWS shared responsibility](https://docs.aws.amazon.com/wellarchitected/latest/security-pillar/shared-responsibility.html)
+AWS は EKS 制御プレーン、RDS、OpenSearch の基盤を運用し、利用者は Kubernetes API、ノード、OpenMetadata のデプロイ、データとアクセス権を設定する。制御プレーンサーバーやマネージドサービスの内部ホストを直接操作しない。OpenMetadata の v2.1.x EKS ガイドでは、RDS for MySQL 8 以上または RDS for PostgreSQL 15 以上と、Amazon OpenSearch 3.x（最小 3.4.0）をサポートする。この組み合わせの実動作は未検証。[AWS shared responsibility](https://docs.aws.amazon.com/wellarchitected/latest/security-pillar/shared-responsibility.html)
+
+- [OpenMetadata official Helm chart](https://github.com/open-metadata/openmetadata-helm-charts/tree/main/charts/openmetadata)
+- [OpenMetadata official AWS Terraform module](https://registry.terraform.io/modules/open-metadata/openmetadata/aws)
+- [ODCS 3.1 support in OpenMetadata](https://open-metadata.org/blog/announcing-openmetadata-1-12)

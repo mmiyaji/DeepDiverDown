@@ -6,15 +6,15 @@
 
 ## 2. WAL からの増分同期
 
-PostgreSQL の論理レプリケーションは WAL を論理デコードし、Fivetran は `pgoutput` プラグインで変更を読む。Publication は対象テーブルを決める。論理レプリケーションスロットは、消費側が読み残した変更に必要な WAL をソースが保持するために使う。RDS のスロットを放置すると WAL が蓄積し、空き容量を消費する。[PostgreSQL Connector](https://fivetran.com/docs/connectors/databases/postgresql) [Amazon RDS の論理レプリケーション](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/PostgreSQL.Concepts.General.FeatureSupport.LogicalReplication.html)
+PostgreSQL の論理レプリケーションは WAL を論理デコードし、Fivetran は `pgoutput` プラグインで変更を読む。Publication は公開する表や操作の範囲を決める。論理レプリケーションスロットは、読み残した変更に必要な WAL をソースが保持するために使う。変更が続く間に RDS のスロットが進まないと、保持される WAL が増えて空き容量を消費し得る。現在の公式資料で案内されている増分方式は論理レプリケーションと Query-Based で、旧 XMIN と Teleport Sync は Query-Based に置き換えられた。この例は論理レプリケーションを使う。[PostgreSQL Connector](https://fivetran.com/docs/connectors/databases/postgresql) [Amazon RDS の論理レプリケーション](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/PostgreSQL.Concepts.General.FeatureSupport.LogicalReplication.html)
 
 ## 3. 次の同期と削除
 
-Fivetran は cursor を使い、次の同期の読み始めを決める。PostgreSQL の論理スロットは WAL の保持に関わる。Fivetran の cursor とスロットの位置の具体的な対応は未確認である。同期先で主キーを使って挿入・更新を反映し、論理レプリケーションで捉えた削除は通常の同期モードでは `_fivetran_deleted = TRUE` で示す。[Fivetran Glossary](https://fivetran.com/docs/getting-started/glossary#cursor) [PostgreSQL Connector](https://fivetran.com/docs/connectors/databases/postgresql)
+Fivetran の cursor は次の同期の読み始めを決める論理的な進捗の目印である。公式用語集は PostgreSQL の cursor を WAL の記録に関連づけるが、その物理 LSN や論理スロットの位置との具体的な対応は明らかにしていない。PostgreSQL の論理スロットは WAL の保持を担う。この例のように主キー付きの表を論理レプリケーションで同期する場合、全主キー列を publication に含め、Fivetran ユーザーに各列の読み取り権限を与える。同期先では主キーで挿入・更新を反映し、ソフトデリートモードでは捕捉した削除を `_fivetran_deleted = TRUE` で示す。History mode や Query-Based の削除捕捉はこの例と同じ扱いではない。[Fivetran Glossary](https://fivetran.com/docs/getting-started/glossary#cursor) [PostgreSQL Connector](https://fivetran.com/docs/connectors/databases/postgresql)
 
 ## 4. 失敗時に確認する箇所
 
-Fivetran 側は同期履歴とエラーを調べる。RDS 側はスロットと WAL 保持量、Snowflake 側は同期先の反映済み行を確認する。増分同期と再同期は別の操作である。例えば PostgreSQL で列を既定値付きで追加しても、論理レプリケーションが既存行の変更として扱わない場合は、そのテーブルの再同期が必要になる。cursor の保管先、コミット順序、再試行境界、実運用の監視しきい値は未確認である。[PostgreSQL Connector](https://fivetran.com/docs/connectors/databases/postgresql) [Amazon RDS の論理レプリケーション](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/PostgreSQL.Concepts.General.FeatureSupport.LogicalReplication.html)
+Fivetran 側は同期履歴とエラーを調べる。RDS 側はスロットと WAL 保持量、Snowflake 側は同期先の反映済み行を確認する。増分同期と再同期は別の操作である。PostgreSQL に既定値付きの列を追加しても、既存行の変更として論理レプリケーションに流れない変更は増分同期で反映されない。その既定値を同期先の既存行にも反映する必要がある場合は、公式資料に従い、表を完全に再同期する。cursor の保管先、コミット順序、再試行境界、実運用の監視しきい値は未確認である。[PostgreSQL Connector](https://fivetran.com/docs/connectors/databases/postgresql) [Amazon RDS の論理レプリケーション](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/PostgreSQL.Concepts.General.FeatureSupport.LogicalReplication.html)
 
 ## 5. 実装例：RDS の変更を Snowflake に反映
 

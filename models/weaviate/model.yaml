@@ -19,13 +19,13 @@ tiers:
   - {id: flow, label: 利用・メタデータ・シャード, z: 0, size: [29, 12]}
 nodes:
   client: {label: クライアント, kind: client, tier: flow, x: 1, y: 5, description: REST・gRPC・GraphQL のいずれかで接続する。, evidence: [{type: doc, ref: docs/reference-weaviate.md#§2}]}
-  api: {label: API とクエリ処理, kind: service, tier: flow, x: 7, y: 5, description: 受けたノードが、データを持たないノードへの要求を内部で転送する。ベクトル検索とキーワード検索（BM25）を組み合わせたハイブリッド検索を扱う。, evidence: [{type: doc, ref: docs/reference-weaviate.md#§2}]}
+  api: {label: API とクエリ処理, kind: service, tier: flow, x: 7, y: 5, description: クライアントの要求を受けたノードがコーディネーターとなり、必要なシャードのレプリカを持つノードへ要求を振り分ける。ベクトル検索と BM25 を組み合わせたハイブリッド検索を扱う。, evidence: [{type: doc, ref: docs/reference-weaviate.md#§2}]}
   vectorizer: {label: ベクトル化モジュール, kind: service, tier: flow, x: 7, y: 1.5, description: 外部サービスの API またはローカル推論コンテナでテキストなどをベクトルにする。利用者が用意したベクトルの取り込みも可能。, evidence: [{type: doc, ref: docs/reference-weaviate.md#§2}]}
   collection: {label: コレクション, kind: db, tier: flow, x: 13, y: 5, description: スキーマを共有するオブジェクトの集合。ベクトライザー、索引、複製の設定を持ち、名前付きベクトルを複数持てる。, evidence: [{type: doc, ref: docs/reference-weaviate.md#§3}]}
   raft: {label: メタデータの合意（Raft）, kind: service, tier: flow, x: 13, y: 1.5, description: v1.25 以降、コレクション定義とテナントの状態をリーダー経由の Raft で確定し、全ノードへ複製する。, evidence: [{type: doc, ref: docs/reference-weaviate.md#§4}]}
   shard: {label: シャード, kind: db, tier: flow, x: 19, y: 5, description: コレクションのデータの分割単位。マルチテナントではテナントごとに 1 シャードで、専用の索引を持つ。, evidence: [{type: doc, ref: docs/reference-weaviate.md#§3}]}
-  replication: {label: データ複製（リーダーレス）, kind: service, tier: flow, x: 19, y: 9.5, description: 複製係数ぶんのレプリカへ書く。一貫性レベル ONE・QUORUM・ALL を書き込みと読み取りで選ぶ。, evidence: [{type: doc, ref: docs/reference-weaviate.md#§4}]}
-  vindex: {label: ベクトル索引, kind: db, tier: flow, x: 25, y: 2, description: HNSW、flat、dynamic から選ぶ。HNSW はメモリ上のグラフで、PQ・SQ・BQ・RQ の量子化でメモリを減らせる（flat は BQ と RQ のみ）。, evidence: [{type: doc, ref: docs/reference-weaviate.md#§5}]}
+  replication: {label: データ複製（リーダーレス）, kind: service, tier: flow, x: 19, y: 9.5, description: 対象のレプリカへ書き込む。ONE・QUORUM・ALL は書き込みの確認やオブジェクト取得で待つ応答数を指定する。QUORUM は対象シャードのレプリカの過半数。, evidence: [{type: doc, ref: docs/reference-weaviate.md#§4}]}
+  vindex: {label: ベクトル索引, kind: db, tier: flow, x: 25, y: 2, description: HNSW・flat・dynamic・HFresh などから選ぶ。使える索引や圧縮は版と索引方式で異なる。RQ の再現率はデータと検索条件に依存する。, evidence: [{type: doc, ref: docs/reference-weaviate.md#§5}]}
   inverted: {label: 転置索引, kind: db, tier: flow, x: 25, y: 5.5, description: BM25 のキーワード検索とフィルター用の索引。, evidence: [{type: doc, ref: docs/reference-weaviate.md#§3}]}
   objstore: {label: オブジェクトストア, kind: db, tier: flow, x: 25, y: 9, description: オブジェクトのプロパティ、メタデータ、ベクトルを保持する。, evidence: [{type: doc, ref: docs/reference-weaviate.md#§3}]}
 links:
@@ -47,11 +47,11 @@ scenarios:
       - {links: [c-api, api-vec, vec-coll], note: オブジェクトをベクトル化してコレクションへ登録する。}
       - {links: [coll-shard, shard-obj, shard-vi, shard-inv], note: シャードがオブジェクト、ベクトル索引、転置索引へ書く。}
       - {links: [shard-repl], note: 複製係数が 1 を超えると、ほかのノードのレプリカへ書く。}
-      - {links: [api-coll], note: 検索はベクトル索引と転置索引を使う。}
+      - {links: [api-coll], note: ハイブリッド検索はベクトル検索と BM25 の結果を統合する。HNSW でフィルターを指定すると転置索引で候補を絞り込む。}
 unknowns:
   - {id: UNK-01, text: 保存の内部形式（LSM など）は取得した資料に記載がなく未確認。, refs: [objstore, inverted]}
-  - {id: UNK-02, text: ハイブリッド検索の結果の統合方法とフィルター付き検索の実装は取得した資料に記載がなく未確認。, refs: [api, vindex]}
-  - {id: UNK-03, text: 非同期複製の伝播の仕組みと read repair の動作は取得した資料に記載がなく未確認。, refs: [replication]}
+  - {id: UNK-02, text: ハイブリッド検索の融合方式と HNSW のフィルターは公式資料で確認できる。例に合う重みやフィルター戦略はデータで検証する。, refs: [api, vindex]}
+  - {id: UNK-03, text: read repair と背景の非同期複製は別の仕組み。この例で障害後に修復が完了するまでの時間は未検証。, refs: [replication]}
   - {id: UNK-04, text: 永続ボリュームの設定、バックアップ、認証・RBAC の詳細は取得した資料に記載がなく未確認。, refs: [objstore]}
   - {id: UNK-05, text: PQ・BQ・SQ が導入された版番号は取得した資料に記載がなく未確認。, refs: [vindex]}
 gates: {maxDrift: 0, maxHigh: 0}

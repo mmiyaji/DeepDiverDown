@@ -28,7 +28,7 @@ Real-Time のタスクは長時間スロットを保持する。状態ありク�
 
 自前のサーバー群に Kafka クラスター、Spark Standalone クラスター、HDFS 互換の共有ファイルシステムを置く例である。入出力トピックは同じ Kafka クラスターに置く。共有ファイルシステムは Spark クラスターの外に置き、Driver と Executor からチェックポイントのパスにアクセスできるようにする。RocksDB State Store は Executor で動き、チェックポイントは共有ファイルシステムに保存する。
 
-投入クライアントの `spark-submit` は、`cluster` モードで Standalone Master にアプリケーションを投入する。Master の割り当てに従って Worker が Driver と Executor を起動する。投入クライアントの設置場所は指定しない。図は公式資料を組み合わせた構成例で、実機での動作と具体的な可用性構成、認証設定、ホスト台数は未確認である。Kafka sink は重複し得るため、後続の消費側で対処する。
+投入クライアントの `spark-submit` は、`cluster` モードで Standalone Master に JVM アプリケーションを投入する。この構成の Standalone cluster モードは PySpark アプリに対応しない。Master の割り当てに従って Worker が Driver と Executor を起動する。投入クライアントの設置場所は指定しない。図は公式資料を組み合わせた構成例で、実機での動作と具体的な可用性構成、認証設定、ホスト台数は未確認である。Kafka sink は重複し得るため、後続の消費側で対処する。
 
 | 機能配置 | 実装例の部品 |
 | --- | --- |

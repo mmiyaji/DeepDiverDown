@@ -7,9 +7,9 @@
 ## 2. 仕組みと処理の流れ
 
 - **変更の保存元**: マニフェストを Git に置く。
-- **ソースの取得**: GitRepository の参照先を取得し変更を監視する。
+- **ソースの取得**: source-controller は GitRepository を設定間隔で照合する。設定済みの webhook は間隔外の照合を要求できる。
 - **取得物**: 取得したリビジョンを tar.gz artifact として公開する。
-- **構成の照合**: artifact のマニフェストを生成し Kubernetes API に適用、指定間隔で差分を照合する。
+- **構成の照合**: artifact からマニフェストを生成して Kubernetes API に適用し、指定間隔で差分を照合する。ソースの新リビジョンにも間隔を待たず反応する。ソースから消えた管理対象を削除する prune と、Kustomization 自体を削除した場合の deletionPolicy は別の設定である。
 - **稼働中の構成**: Deployment の目標仕様が更新される。
 
 - 変更の保存元 → ソースの取得: Git リビジョンを取得。
@@ -30,9 +30,9 @@
 | 機能 | 担い手 | 説明 |
 | --- | --- | --- |
 | 変更の保存元 | 外部 Git リポジトリ | マニフェストを Git に置く。 |
-| ソースの取得 | source-controller と GitRepository | GitRepository の参照先を取得し変更を監視する。 |
+| ソースの取得 | source-controller と GitRepository | source-controller が GitRepository を設定間隔で照合し、指定した Git リビジョンを取得する。 |
 | 取得物 | リビジョン付き artifact | 取得したリビジョンを tar.gz artifact として公開する。 |
-| 構成の照合 | kustomize-controller と Kustomization | artifact のマニフェストを生成し Kubernetes API に適用、指定間隔で差分を照合する。 |
+| 構成の照合 | kustomize-controller と Kustomization | artifact からマニフェストを生成して Kubernetes API に適用する。定期的な差分照合に加え、ソースの新リビジョンにも反応する。 |
 | 稼働中の構成 | Kubernetes API と Deployment | Deployment の目標仕様が更新される。 |
 
 ## 公式資料

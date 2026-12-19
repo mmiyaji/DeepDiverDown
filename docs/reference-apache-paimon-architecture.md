@@ -11,7 +11,7 @@ Paimon 2.1 のテーブルを、エンジン・カタログ・ストレージの
 | 場所 | 中身 |
 | --- | --- |
 | `schema/` | `schema-<n>`。フィールド ID、型、主キー、パーティションキー、テーブルのオプション。 |
-| `snapshot/` | `snapshot-<id>`。コミットごとの版。 |
+| `snapshot/` | `snapshot-<id>`。公開されたテーブルの版。1 回の書き込みで複数の版が作られる場合がある。 |
 | `manifest/` | manifest list と manifest。 |
 | パーティション・バケットのディレクトリ | データファイル（例：`dt=.../bucket-0/`）。既定の形式は Parquet。 |
 
@@ -21,7 +21,7 @@ Paimon 2.1 のテーブルを、エンジン・カタログ・ストレージの
 
 テーブルを読み書きする処理はエンジン側にあり、Paimon はテーブル形式とコネクタを提供する。このリファレンスの実装例は Flink を使う。公式サイトの目次には Flink、Spark、PyPaimon の項目がある。Hive や Trino など、ほかのエンジンの対応範囲と機能差は今回確認していない（未確認）。
 
-書き込み側はデータファイルを書き、コミットで新しいスナップショットを作る。読み取り側は選んだスナップショットから有効なデータファイルを求め、主キーテーブルでは複数の行バージョンを統合して最新の論理行を返す。
+書き込みとコンパクションは別々のスナップショットになる場合があり、空のコミットは省略されることがある。読み取り側は選んだスナップショットから有効なファイルを求める。主キーテーブルで複数の行バージョンがある場合、設定した merge engine と削除の扱いに従って論理行を返す。常に単純な最新行を選ぶわけではない。
 
 ## 4. スナップショットからデータファイルへ
 
@@ -29,7 +29,7 @@ Paimon 2.1 のテーブルを、エンジン・カタログ・ストレージの
 
 ## 5. 主キーテーブルのコンパクション
 
-主キーテーブルでは、バケット内に複数の sorted run が並び、コンパクションがマージして新しいファイル集合をコミットする。マージの規則は `merge-engine`、下流に見える変更は `changelog-producer` で選ぶ。詳細は [主キーテーブル：Flink 更新と変更ログ](reference-apache-paimon.md)（仕組み step 1）に分けた。
+主キーテーブルでは、コンパクションがバケット内の sorted run をマージし、新しいファイル集合をコミットする。マージの規則は `merge-engine`、下流への変更ログの生成方式は `changelog-producer` で選ぶ。コンパクションで旧ファイルが直ちに物理削除されるわけではない。詳細は [主キーテーブル：Flink 更新と変更ログ](reference-apache-paimon.md)（仕組み step 1）に分けた。
 
 ## 6. カタログとストレージ
 
@@ -62,7 +62,7 @@ Flink の JobManager が TaskManager にタスクを割り当てる。`file:` �
 
 ## 9. 実装例：AWS の EMR on EC2・Flink・S3
 
-Amazon EMR が管理する EC2 クラスタで Flink の YARN セッションを起動し、TaskManager 上の Paimon コネクタが S3 の warehouse を読み書きする。たとえば Flink 1.20 を含む EMR 7.14.0 に、Paimon 2.1 の Flink 1.20 用コネクタを追加する。
+Amazon EMR が管理する EC2 クラスタで Flink の YARN セッションを起動し、TaskManager 上の Paimon コネクタが S3 の warehouse を読み書きする例。EMR 7.14.0 の Flink 1.20.0-amzn-8 に Paimon 2.1 の Flink 1.20 用コネクタを別途追加する。組み合わせの動作は未検証。
 
 | 機能配置 | AWS での担い手 |
 | --- | --- |
@@ -79,3 +79,5 @@ Flink のジョブチェックポイントは Paimon の warehouse と別の S3 
 - [Paimon 2.1 — Filesystems](https://paimon.apache.org/docs/2.1/maintenance/filesystems/)
 - [Apache Flink 1.20 — Amazon S3](https://nightlies.apache.org/flink/flink-docs-release-1.20/docs/deployment/filesystems/s3/)
 - [AWS — Shared responsibility](https://docs.aws.amazon.com/wellarchitected/latest/security-pillar/shared-responsibility.html)
+
+- [Paimon 2.1 primary-key compaction](https://paimon.apache.org/docs/2.1/primary-key-table/compaction/)

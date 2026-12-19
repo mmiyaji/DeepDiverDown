@@ -26,7 +26,7 @@ Hubble は Cilium のネットワークイベントを観測できる。ノー�
 
 ## 5. Hubble で判定を確かめる
 
-許可例では対象フローの転送を `FORWARDED` として追う。拒否例では宛先 Pod と `--verdict DROPPED` で絞り、`Policy denied` のイベントを確認する。TCP の転送イベントから HTTP や注文処理の成功までは判断できない。表示中のフローに該当イベントがなければ、観測範囲とフィルターも確認する。
+許可例では対象フローの転送を `FORWARDED` として追う。拒否例では宛先 Pod と `--verdict DROPPED` で絞り、`Policy denied` のイベントを確認する。TCP 転送の観測は HTTP や注文処理の成功を示さない。イベントが見当たらない場合も許可や拒否を断定せず、ノードの観測範囲、バッファの保持範囲とフィルターを確認する。
 
 出典 [Inspecting Network Flows with the CLI](https://docs.cilium.io/en/stable/observability/hubble/hubble-cli/)
 
@@ -48,7 +48,7 @@ Kubernetes に Cilium と Hubble Relay を配置し、注文 API への許可・
 
 port-forward は確認用の接続例。Hubble の verdict は通信の可否を説明するために使い、アプリケーションの正常性は別のテストで測る。
 
-この例では Amazon EKS の EC2 ノードで AWS VPC CNI を先に動かし、利用者が Helm で Cilium をチェイン方式に設定する。Pod の IP 管理と基本接続は AWS VPC CNI、対象 Pod のポリシー適用とフロー観測は Cilium が担う。既存ネットワークに後からチェインを追加するときは、対象 Pod が設定後の CNI によって作られたことを確認する。別のエージェントによる NetworkPolicy 適用も有効にする場合は、どちらが評価を担うかを明示してから検証する。運用者は EKS API で認証し、Kubernetes RBAC で許可された Relay の port-forward を使う。長期保存先を別途構成しないこの例では、フローの確認は Hubble の参照可能な範囲に限られる。
+この例では Amazon EKS の EC2 ノードで AWS VPC CNI を先に動かし、利用者が Helm で Cilium をチェイン方式に設定する。Pod の IP 管理と基本接続は AWS VPC CNI、チェイン設定後に作成した対象 Pod のポリシー適用と観測は Cilium が担う。既存 Pod には新しい CNI 設定が遡って適用されないため、検証対象がチェインを通ることを確認する。複数のポリシー実施機構が有効な場合は、それぞれの適用範囲を確認する。運用者は EKS API で認証し、Kubernetes RBAC で許可された Relay の port-forward を使う。この例は長期保存先を持たず、観測は各ノードの Hubble が保持するフローに限られる。
 
 EKS の制御プレーンは AWS 管理 VPC にあり、利用者は Kubernetes API と公開設定を操作できるが、制御プレーンのサーバーには直接アクセスしない。利用者が顧客 VPC のノード、CNI 設定、Cilium、Hubble、ポリシーと認証を管理する。AWS VPC CNI が IP 管理と仮想デバイスを設定し、Cilium がそのデバイスに eBPF を接続する。 これは複数の公式資料を組み合わせた代表構成であり、実在の導入例や動作検証済みの構成ではない。対応バージョン、ネットワーク、認証と権限は導入時に検証する。
 

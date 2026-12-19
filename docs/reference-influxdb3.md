@@ -2,7 +2,7 @@
 
 ## 1. 概要
 
-InfluxDB 3 は時系列データ向けのデータベースで、Apache Arrow、DataFusion、Parquet、Flight を基盤にする（FDAP スタック）。Core と Enterprise は単一プロセスで動き、1 つの実行ファイルまたは Docker コンテナで起動できる。Core は直近のデータの監視・収集向け、Enterprise は Core に履歴分析、コンパクション、高可用性、読み取りレプリカを加えた版である。2026 年 11 月時点の公式資料に基づく。WAL と Parquet の保持の詳細は [InfluxDB 3 Core：WAL と Parquet](reference-influxdb3-storage-internals.md) に書く。
+InfluxDB 3 は時系列データ向けのデータベースで、Apache Arrow、DataFusion、Parquet、Flight を基盤にする（FDAP スタック）。Core は単一プロセスで動き、1 つの実行ファイルまたは Docker コンテナで起動できる。Enterprise も単一ノードで動かせるが、履歴分析向けのコンパクション、複数ノードの高可用性、読み取りレプリカを利用できる。Core は直近データの監視・収集向けで、既定のファイル数上限と生成期間では 1 クエリで読める範囲の目安は最大約 72 時間（取り込み方によっては短い）。これはデータの保持期間ではない。Core のデータベース保持設定はクエリ時に適用され、既定では期限切れにならない。2026 年 11 月時点の公式資料に基づく。WAL と Parquet の永続化の詳細は [InfluxDB 3 Core：WAL と Parquet](reference-influxdb3-storage-internals.md) に書く。
 
 [InfluxDB 3 Core and Enterprise architecture](https://www.influxdata.com/blog/influxdb3-core-enterprise-architecture)
 

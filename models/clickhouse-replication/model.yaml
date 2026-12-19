@@ -7,7 +7,7 @@ reference:
   objectives:
     - ReplicatedMergeTree のテーブルが Keeper 上のパスとレプリカ名で識別されることを説明する。
     - INSERT は受けたレプリカにまず書かれ、非同期に他のレプリカへ複製されることを追う。
-    - マージが各レプリカで同じ手順で行われ、結果が転送されないことを説明する。
+    - ローカルマージとマージ済みパートの取得という二つの経路を区別する。
     - Keeper が使えないとき、複製表と SELECT がどうなるかを区別する。
   sources:
     - title: ClickHouse データレプリケーション
@@ -71,7 +71,7 @@ nodes:
     x: 14
     y: 3
     replicas: 2
-    description: 同じ手順で全レプリカがマージする。マージ後のパートは転送しない。
+    description: 図では各レプリカがローカルでマージする。条件によっては別のレプリカからマージ済みパートを取得する。
     evidence: [{type: doc, ref: "docs/reference-clickhouse-replication.md#§4"}]
 links:
   - {id: insert, from: client, to: replica-a, label: INSERT を送る, evidence: [{type: doc, ref: "docs/reference-clickhouse-replication.md#§3"}]}
@@ -94,10 +94,10 @@ scenarios:
     evidence: [{type: doc, ref: "docs/reference-clickhouse-replication.md#§4"}]
     steps:
       - {links: [plan-merge], note: マージの実行を Keeper を介して調整する。}
-      - {links: [merge-a, merge-b], note: 各レプリカが同じようにマージする。結果のデータはネットワークで送らない。}
+      - {links: [merge-a, merge-b], note: ここでは各レプリカでマージするため、結果のパートの転送は不要。設定条件次第では取得する経路もある。}
 requirements:
-  - {id: BR-01, kind: rule, title: 複製の調整は Keeper に依存, text: 複製表の作成と書き込みには Keeper の設定が必要で、なければ読み取り専用になる。, links: [record, notify], evidence: [{type: doc, ref: "docs/reference-clickhouse-replication.md#§5"}]}
-  - {id: BR-02, kind: rule, title: マージ結果は転送しない, text: 元のデータだけをネットワークで送り、マージは各レプリカで同じように行う。, links: [copy, merge-a, merge-b], evidence: [{type: doc, ref: "docs/reference-clickhouse-replication.md#§4"}]}
+  - {id: BR-01, kind: rule, title: 複製の調整は Keeper に依存, text: Keeper を使う図では、設定がない場合や起動時に接続できない場合は既存の複製表が読み取り専用になる。INSERT 時の接続エラーは例外になる。通常のローカル SELECT は Keeper を参照しない。, links: [record, notify], evidence: [{type: doc, ref: "docs/reference-clickhouse-replication.md#§5"}]}
+  - {id: BR-02, kind: rule, title: 図の例ではローカルマージ, text: 挿入パートはレプリカ間で複製する。図ではローカルにマージするが、条件によってはマージ済みパートを取得する。, links: [copy, merge-a, merge-b], evidence: [{type: doc, ref: "docs/reference-clickhouse-replication.md#§4"}]}
 unknowns:
   - {id: UNK-01, text: 実環境の Keeper の台数、レプリカ数、複製の遅れは未確認。, refs: [keeper, replica-a, replica-b]}
   - {id: UNK-02, text: Keeper 内のノード構成と、更新の取り込みの詳しい手順は公式資料の範囲で確認していない。, refs: [record, notify]}

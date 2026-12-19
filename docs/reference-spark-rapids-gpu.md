@@ -7,7 +7,7 @@ Spark の SQL 演算を GPU に委譲し、未対応部分を CPU に戻す構�
 ## 2. 構成部品
 
 - **SQL / DataFrame**：Spark アプリがクエリを発行する。
-- **Spark 物理計画**：Spark の計画を plugin が GPU 対応可能な演算に変換する。
+- **Spark 物理計画**：plugin は物理計画の演算・式・データ型などを検査し、この構成で GPU に置き換えられるか判定する。
 - **RAPIDS plugin**：対応する SQL 演算を GPU 実装に置き換える。
 - **GPU と device memory**：対応する列指向演算を GPU 上で実行する。
 - **CPU fallback**：非対応の演算や条件は Spark の CPU 演算に戻る。
@@ -30,9 +30,9 @@ Spark の SQL 演算を GPU に委譲し、未対応部分を CPU に戻す構�
 
 ### 内部の仕組み
 
-RAPIDS plugin は Spark SQL の対応演算を GPU 用実装に置き換える。非対応演算は CPU 側で実行され、物理計画の境界でデータの転送と変換が必要になる。
+RAPIDS plugin は Spark SQL の対応演算を GPU 用実装に置き換える。この構成では対象外の演算を計画上 CPU 側に残し、境界でデータ転送や形式変換が必要になる場合がある。任意の GPU 障害から CPU 側で透過的に再試行するという意味ではない。
 
-GPU メモリ、1 GPU での同時タスク、CPU / GPU の転送とデータ skew がボトルネックになり得る。SQL explain と Qualification の結果を benchmark や Spark UI と照合する。
+GPU メモリ、1 GPU での同時タスク、CPU / GPU の転送とデータ skew がボトルネックになり得る。Qualification は CPU 実行のイベントログから GPU の適性や処理時間を推定するもので、GPU の実測値ではない。explain で計画や対応外の理由を調べ、実際の採否と効果は対象環境のベンチマークや Spark UI の実行指標で確かめる。
 
 GPU 対応状況、Spark・CUDA・ドライバーの互換性は対象リリースを確認する。Celeborn の remote shuffle と RAPIDS の GPU 向け shuffle は別の実装で、併用可否を仮定しない。
 

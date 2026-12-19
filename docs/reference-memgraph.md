@@ -8,7 +8,7 @@ Memgraph はインメモリのグラフ DB である。データモデルは公�
 
 ## 2. Cypher と Bolt
 
-クエリは 7687 番ポートで受ける（公式の Docker 手順の記載）。Bolt はバージョン 1、4.0、4.1、4.3、5.2 に対応する。クライアントライブラリは Python、Java、Go、Node.js、C#、Rust など多数ある。openCypher への準拠度、Neo4j 公式ドライバーでの接続可否は取得した資料に記載がなく未確認。
+公式 Docker の例では 7687 番ポートに接続する。公式の対応 Bolt バージョンは 1、4.0、4.1、4.3、5.2。Java の公式例は Neo4j Java ドライバーの v5 以降を使う。Bolt で接続できることは、すべての Cypher 構文や機能に互換性があることを意味しない。
 
 [Client libraries](https://memgraph.com/docs/client-libraries)
 
@@ -20,7 +20,7 @@ Memgraph はインメモリのグラフ DB である。データモデルは公�
 
 ## 4. 永続化（WAL とスナップショット）
 
-トランザクショナルのインメモリモードでは、スナップショットと WAL ファイルの両方で永続化する。スナップショットは定期的に作られ、`CREATE SNAPSHOT;` で手動でも作れる。保持数は `--storage-snapshot-retention-count`（既定 3）。起動時はスナップショットから復旧し、`--data-recovery-on-startup` の既定は `true`。分析モードでは WAL も定期スナップショットも作らない。オンディスクモードは RocksDB 自身の WAL に頼る。WAL 固有の設定項目と間隔は取得した資料に記載がなく未確認。
+トランザクショナルなインメモリモードでは、構成に応じてスナップショットと WAL を使う。スナップショットは定期的に作成でき、`CREATE SNAPSHOT;` で手動作成もできる。保持数は `--storage-snapshot-retention-count`（既定 3）。`--data-recovery-on-startup` が `true`（既定）の場合は最新のスナップショットを復元し、利用可能な後続 WAL を再生する。WAL の有効化には定期スナップショットが必要。分析モードでは WAL と定期スナップショットを作らず、オンディスクモードは RocksDB 自身の WAL を使う。
 
 [Backup and restore](https://memgraph.com/docs/database-management/backup-and-restore)
 
@@ -32,7 +32,7 @@ Kafka、Redpanda、Pulsar から取り込める。Python の変換モジュー�
 
 ## 6. レプリケーションと HA
 
-レプリケーションは MAIN から 1 台以上の REPLICA へデータを複製する。MAIN は読み書き、REPLICA は読み取りだけを受ける。複製モードは SYNC、ASYNC、STRICT_SYNC の 3 つ。各モードの動作は取得した資料に記載がなく未確認。Community 版のレプリケーションは手動でフェイルオーバーする。HA は Enterprise 版で、Raft に基づくコーディネーターが自動フェイルオーバーを行う。コーディネーターの内部動作とポートは未確認。分析モードでは REPLICA の登録中は使えず、オンディスクモードはレプリケーションと HA に対応しない。
+MAIN は読み書き、REPLICA は読み取りを受ける。ASYNC は REPLICA を待たずに MAIN でコミットする。SYNC は応答かタイムアウトを待つが、レプリカが応答しなくても MAIN はコミットできる。Memgraph 3.13 以降はこの失敗を警告で返す。STRICT_SYNC は二相コミットで必要な REPLICA の確認が得られない場合に中止する。Community 版のフェイルオーバーは手動。Enterprise HA は Raft に基づくコーディネーターで自動フェイルオーバーする。オンディスクモードはレプリケーションも HA も非対応。この構成の可用性や稼働結果は未検証。
 
 [Replication](https://memgraph.com/docs/clustering/replication)
 [High availability](https://memgraph.com/docs/clustering/high-availability)
@@ -41,7 +41,7 @@ Kafka、Redpanda、Pulsar から取り込める。Python の変換モジュー�
 
 | 機能 | 具体的な担い手 |
 | --- | --- |
-| クエリの受付 | Memgraph MAIN（Bolt・Cypher） |
+| クエリの受付 | Memgraph MAIN (Bolt and Cypher) |
 | グラフの保持 | MAIN のインメモリストレージ |
 | 永続化 | MAIN のデータディレクトリ（snapshots・wal） |
 | ストリーム取り込み | Memgraph のストリームと Kafka |
@@ -49,3 +49,7 @@ Kafka、Redpanda、Pulsar から取り込める。Python の変換モジュー�
 | 自動フェイルオーバー | コーディネーター（Enterprise） |
 
 代表的な構成であり、導入事例や動作検証済みの構成ではない。台数、ネットワーク、Kafka の構成は未確認。
+
+- [Memgraph Java driver example](https://memgraph.com/docs/database/client-libraries/java)
+- [Memgraph durability](https://memgraph.com/docs/database/fundamentals/data-durability)
+- [Memgraph replication modes](https://memgraph.com/docs/database/database-management/clustering/replication/how-replication-works)

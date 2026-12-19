@@ -18,7 +18,7 @@ Trino は、テラバイトからペタバイト規模のデータを SQL で分
 ## 3. カタログと Connector
 
 - **Connector**：データソースへのアダプターで、データベースのドライバーに近い。Trino の SPI を実装する。
-- **カタログ**：1 つのデータソースへの接続設定。Connector 名、URL、認証情報などを持つ。`etc/catalog/<名前>.properties` を置くと、その名前のカタログができる。`connector.name` の指定が必須で、同じ Connector で複数のカタログを作れる。
+- **カタログ**：1 つのデータソースへの接続設定。Connector 名、URL、認証情報などを持つ。静的カタログでは `etc/catalog/<catalog-name>.properties` を置くと、その名前のカタログができる。＜catalog-name＞ は登録するカタログの名前に置き換える。`connector.name` の指定が必須で、同じ Connector で複数のカタログを作れる。
 - **スキーマ・テーブル**：カタログとスキーマの組み合わせで、問い合わせられる対象が決まる。型の対応は Connector ごとに決まる。
 - Iceberg Connector は、メタストア（Hive metastore、AWS Glue、JDBC、REST、Nessie、Snowflake カタログ）と、対応するファイルシステム（S3、GCS、Azure、HDFS）を設定して使う。
 
@@ -28,7 +28,7 @@ Trino は、テラバイトからペタバイト規模のデータを SQL で分
 2. Coordinator が分散クエリ計画を作り、Connector にテーブルのメタデータと読み取り単位（Split）の一覧を問い合わせる。
 3. Coordinator が Worker の Task に Split を割り当てる。
 4. Worker が Connector を通してデータソースを読み、処理する。Stage 間の中間データは Exchange で渡す。
-5. 結果は Coordinator 経由でクライアントに返る（direct protocol）。spooling protocol では Worker が結果の断片をオブジェクトストレージに書き、クライアントが直接読む。
+5. 結果は direct protocol では Coordinator 経由でクライアントに返る。spooling protocol では結果の一部を応答に内包し、spool した断片はオブジェクトストレージに置く。`protocol.spooling.retrieval-mode` で取得経路を選ぶ。`STORAGE` はストレージへ直接アクセスし、`COORDINATOR_STORAGE_REDIRECT` は Coordinator がストレージへリダイレクトする。`COORDINATOR_PROXY` では Coordinator が代わりに取得し、`WORKER_PROXY` では Coordinator がリダイレクトした先の Worker が代わりに取得する。クライアントまたはサーバーが spooling protocol に対応しない場合は direct protocol に戻る。
 
 Statement（SQL 文）と Query（その実行）、Stage・Task・Split・Driver・Operator・Exchange の関係は、次の「Trino：Stage・Task・Split と Exchange」で扱う。
 
@@ -46,7 +46,7 @@ EKS の EC2 マネージドノードグループに Trino Helm チャートを�
 | --- | --- |
 | クライアント | 外部の Trino CLI |
 | Coordinator・カタログ設定・Connector | Trino Coordinator Pod（Iceberg Connector） |
-| Worker・Connector | Trino Worker Pods |
+| Worker and Connector | Trino Worker Pods |
 | メタストア | AWS Glue Data Catalog |
 | データソース | Amazon S3 上の Iceberg テーブル |
 | 実行基盤 | EKS の Kubernetes 制御プレーンと EC2 ノードグループ |
@@ -62,6 +62,7 @@ AWS が EKS 制御プレーンと EC2・Glue・S3 の基盤を運用する。利
 - [Trino · Concepts](https://trino.io/docs/current/overview/concepts.html)
 - [Trino · Deploying Trino](https://trino.io/docs/current/installation/deployment.html)
 - [Trino · Client protocol](https://trino.io/docs/current/client/client-protocol.html)
+- [Trino 484 client protocol properties](https://github.com/trinodb/trino/blob/484/docs/src/main/sphinx/admin/properties-client-protocol.md)
 - [Trino · Iceberg connector](https://trino.io/docs/current/connector/iceberg.html)
 - [Trino · Metastores](https://trino.io/docs/current/object-storage/metastores.html)
 - [Trino · S3 file system support](https://trino.io/docs/current/object-storage/file-system-s3.html)

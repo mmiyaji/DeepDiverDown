@@ -45,9 +45,9 @@ Airflow 3 のスケジューラーと Celery ワーカーを分け、Redis に�
 
 公式 Docker Compose の試行環境を基に、ローカルホストのコンテナで Airflow、Redis と PostgreSQL を動かし、共有ボリューム上の入力と出力をタスクで扱う例。業務タスクと共有ボリュームの追加は動作未検証。公式 Compose は学習・探索用で、本番向けのセキュリティを保証しない。[Airflow Docker Compose](https://airflow.apache.org/docs/apache-airflow/stable/howto/docker-compose/index.html)
 
-## 8. 実装例：Amazon MWAA・Fargate・S3
+## 8. 実装例：プロビジョンド型 Amazon MWAA・Fargate・S3
 
-Amazon MWAA の Airflow 2 系 CeleryExecutor 環境で、S3 の受注データを取り込み、変換と品質検査を実行する例。
+プロビジョンド型の Amazon MWAA で Airflow 2 系と CeleryExecutor を使い、S3 の受注データを取り込んで変換し、品質を検査する構成例。Amazon MWAA Serverless の構成ではない。
 
 | 機能 | 担い手 |
 | --- | --- |
@@ -65,4 +65,6 @@ Amazon MWAA の Airflow 2 系 CeleryExecutor 環境で、S3 の受注データ�
 - [Amazon MWAA の概要](https://docs.aws.amazon.com/mwaa/latest/userguide/what-is-mwaa.html)
 - [Amazon MWAA の実行ロール](https://docs.aws.amazon.com/mwaa/latest/userguide/mwaa-create-role.html)
 
-MWAA は Scheduler と Worker の Fargate、タスクキューとメタデータ DB を AWS が管理する領域で運用する。利用者は環境設定、DAG、依存関係、実行ロールや Airflow UI/API の許可を設定できるが、管理 DB や内部コンテナを直接管理するものではない。入力・出力を同一バケットの別プレフィックスとした処理は資料を組み合わせた例で、実動作は未検証。[AWS 共有責任](https://docs.aws.amazon.com/wellarchitected/latest/security-pillar/shared-responsibility.html)
+このプロビジョンド型 MWAA の例では、AWS が Scheduler と Worker の Fargate、タスクキュー、メタデータ DB を運用する。利用者は環境設定、DAG、依存関係、実行ロール、Airflow UI/API へのアクセスを設定できるが、管理 DB や内部コンテナは直接管理しない。入力・出力を同一バケットの別プレフィックスとした処理は資料を組み合わせた例で、実動作は未検証。[AWS 共有責任](https://docs.aws.amazon.com/wellarchitected/latest/security-pillar/shared-responsibility.html)
+
+- [Amazon MWAA Serverless concepts](https://docs.aws.amazon.com/mwaa/latest/mwaa-serverless-userguide/mwaas-concepts.html)

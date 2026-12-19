@@ -1,6 +1,6 @@
 # Karapace のスキーマレジストリ
 
-Karapace の公式 README（GitHub: Aiven-Open/karapace）と公式サイトを基準に、構成部品・保存の仕組み・primary の選出・実行場所を整理する。取得日は 2026年11月28日。版ごとの差は確認していない。
+旧版の調査は 2026年11月28日に Karapace の公式 README と公式サイトを参照した。ここでは構成、API の互換目標と primary への転送の説明を固定タグ 6.2.2 の README とテストコードで確認した。6.2.2 は対象の Karapace リリースで、Confluent 互換の対象 API 版とは別。
 
 ## 1. Karapace の位置づけ
 
@@ -12,7 +12,7 @@ Karapace は、Confluent Schema Registry と Kafka REST Proxy の置き換えと
 
 - **Schema Registry API**：既定のポートは 8081。API は Confluent Schema Registry 6.1.1 互換を目標にする（正規化やエラーメッセージに差があると README が注記している）。
 - **REST Proxy（Kafka REST）**：既定のポートは 8082。HTTP で Kafka にレコードを送受信し、クラスターの管理操作もできる。スキーマの操作では Registry を呼ぶ。
-- **プロセスの役割**：`karapace_registry` と `karapace_rest`（どちらも既定は `true`）で、同じプロセスで起動する部品を選ぶ。少なくとも 1 つは有効にする。
+- **プロセスの役割**：`karapace_registry` と `karapace_rest` で、同じプロセスで起動する部品を選ぶ。6.2.2 のコード上の既定はどちらも `false`。付属の設定例では両方を有効にしているので、利用する部品を明示的に選ぶ。
 - **クライアント**：Confluent 互換のシリアライザーを使う Producer / Consumer が `schema.registry.url` を Karapace に向ける。登録担当は REST で直接スキーマを登録する。
 
 ## 3. 情報モデル：サブジェクト・バージョン・スキーマ ID
@@ -38,7 +38,7 @@ Karapace は、Confluent Schema Registry と Kafka REST Proxy の置き換えと
 
 ## 6. primary と replica
 
-- 構成は Leader/Replica と説明される。書き込み（登録・設定変更）は primary（README の表記は master）が担当する。replica からの書き込みの扱いの細部は README に書かれていない（未確認）。
+- 書き込みは primary（固定タグ 6.2.2 の README では master）が確定する。そのタグの統合テストでは、replica に届いたスキーマ登録、互換性設定の変更、削除が primary に転送される。これは同タグのテストコードの確認で、本構成での実動作、障害時の応答や再試行を実測したものではない。
 - 選出は Kafka のグループ（`group_id`、既定 `schema-registry`）を使う。`master_election_strategy`（既定 `lowest`）では、資格のあるインスタンスのうち `client_id` が辞書順で先頭のものが選ばれる。
 - `master_eligibility`（既定 `true`）を `false` にすると、そのインスタンスは primary にならない（待機の役）。
 - `waiting_time_before_acting_as_master_ms`（既定 5000）は、新しい primary が動き出すまでの待ち時間。低すぎると高負荷時に ID が重複するおそれがあると README が警告している。
@@ -46,14 +46,14 @@ Karapace は、Confluent Schema Registry と Kafka REST Proxy の置き換えと
 
 ## 7. 認証・認可
 
-- **Schema Registry**：HTTP Basic（`registry_authfile` のユーザーと権限。`karapace_mkpasswd` で作る）と、OAuth2/OIDC の Bearer トークン（JWKS で検証）。認可は `Config:` と `Subject:<正規表現>` に対する Read / Write で書く。
+- **Schema Registry**：HTTP Basic（`registry_authfile` のユーザーと権限。`karapace_mkpasswd` で作る）と、OAuth2/OIDC の Bearer トークン（JWKS で検証）。認可は `Config:` と `Subject:<regular-expression>` に対する Read / Write で書く。
 - **REST Proxy**：`rest_authorization` を `true` にすると、クライアントの Bearer トークンを SASL OAUTHBEARER で Kafka に渡し、認可を Kafka に任せる。
 - `/docs`、`/redoc`、`/openapi.json` は認証をかけないので、本番では逆プロキシで止めるよう README が助言している。
 - TLS は `server_tls_*` で設定する。
 
 ## 8. 動く場所と運用
 
-- イメージは `ghcr.io/aiven-open/karapace`（`latest` と `develop`）。設定は環境変数 `KARAPACE_<キー名の大文字>` で上書きできる。
+- イメージは `ghcr.io/aiven-open/karapace`（`latest` と `develop`）。6.2.2 の実装では、設定キーに `KARAPACE_` を付けた環境変数で上書きする。既に karapace で始まるキーも例外ではなく、公式 Compose は `KARAPACE_KARAPACE_REGISTRY` と `KARAPACE_KARAPACE_REST` を使う。同じタグの README にある接頭辞の例外と異なるため、[6.2.2 の設定コード](https://github.com/Aiven-Open/karapace/blob/6.2.2/src/karapace/core/config.py) と [公式 Compose](https://github.com/Aiven-Open/karapace/blob/6.2.2/container/compose.yml) を参照。
 - メトリクスと OpenTelemetry に対応し、Sentry も任意で使える。
 - 公式サイトは、マネージドの提供事業者でも自前でも動かせるとしている。具体的なマネージド版の構成は確認していない。
 - ライセンスは Apache License 2.0（README）。CLA は不要と書かれている。

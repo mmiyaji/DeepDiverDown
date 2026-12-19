@@ -67,7 +67,7 @@ Cloud Storage から同一ロケーションの BigQuery データセットへ�
 この例は分析・データ・予約を同一プロジェクトに置く選択である。Google が BigQuery と Cloud Storage の基盤を運用し、利用者はロード・クエリ API、データセットと表、QUERY 予約と割り当て、IAM 権限を操作する。クエリ計画は確認できるが、内部ワーカーやストレージサーバーへの直接アクセスは想定しない。ロードジョブは既定の共有スロットプールを使い、QUERY 予約と区別する。対象データと予約のロケーション、具体的 IAM と実行性能は未指定で、公式資料を組み合わせた未検証例である。
 
 ## 10. 深掘りと Iceberg テーブル
-2026 年 11 月時点で、BigLake は「Lakehouse for Apache Iceberg（旧 BigLake）」の名称で扱われる。Iceberg テーブルのデータは利用者の Cloud Storage に置き、BigQuery と外部エンジンが REST カタログで共有する（名称の対応は公式資料で未確認の部分がある）。詳細は次の図で扱う。
+利用者の Cloud Storage を使う場合でも、BigQuery が書き込みを管理する Iceberg 管理テーブルと、複数エンジンが Lakehouse ランタイムカタログを通じて利用する Iceberg テーブルは別の構成である。対応する操作や条件は、以下の Iceberg レイクハウスの資料を参照。
 - [クエリ実行とスロット](reference-bigquery-dremel-slots.md)
 - [Capacitor とストレージの最適化](reference-bigquery-storage-optimization.md)
 - [Iceberg レイクハウス（旧 BigLake）](reference-bigquery-lakehouse-iceberg.md)

@@ -18,9 +18,9 @@ ACCESS_HISTORY で直接・間接に参照されたオブジェクトや列な�
 
 ## 5. 外部エンジンからの読み取り（Iceberg REST）
 
-外部エンジンは Horizon Iceberg REST カタログ API（`https://<account_identifier>.snowflakecomputing.com/polaris/api/catalog`）で、Snowflake 管理 Iceberg テーブルを読み書きする。Horizon Catalog は Apache Polaris を組み込んで互換性を持つ。ヘッダー `X-Iceberg-Access-Delegation: vended-credentials` を指定すると、Snowflake が表ごとの一時的なストレージ認証情報を返す。認証方式は External OAuth、キーペア（JWT）、Programmatic Access Token、Workload Identity Federation が公式資料に挙がる。読み取りには表の `SELECT` とデータベース・スキーマの `USAGE`、書き込みには DML 権限が必要で、表の所有ロールは外部ボリュームの `USAGE` を保つ。
+外部エンジンは Horizon Iceberg REST カタログ API（`https://<account_identifier>.snowflakecomputing.com/polaris/api/catalog`）で、対応する Snowflake 管理 Iceberg テーブルを読み書きできる。Horizon Catalog は Apache Polaris を組み込んで互換性を持つ。この図のように行アクセスやマスキングの保護ポリシーを設定していない表の直接アクセスでは、ヘッダー `X-Iceberg-Access-Delegation: vended-credentials` を指定すると、条件を満たすクライアントへ表単位の一時ストレージ認証情報を返す。保護ポリシーのある表は別経路で扱う。公式資料には External OAuth、キーペア（JWT）、Programmatic Access Token、Workload Identity Federation が挙がる。読み取りには表の `SELECT` とデータベース・スキーマの `USAGE`、書き込みには DML 権限が必要で、表の所有ロールは外部ボリュームの `USAGE` を保つ。
 
-2026 年 11 月時点の公式資料では、Snowflake 管理 Iceberg v2 と v3 の読み取りと書き込みが GA と記載されている。制約は次のとおり。外部エンジンからの CTAS、equality delete、Iceberg の tag・branch、スナップショットのロールバック、v2 から v3 へのアップグレード、dynamic table や共有表への書き込みは使えない。変換した表では vended credentials が使えない。S3 互換の非 AWS ストレージは未対応と記載されている（一般提供の範囲は AWS S3 などの対応ストレージ）。API 呼び出しは 100 万件あたり 0.5 クレジットの Cloud Services 課金が 2026 年後半に始まる予定で、変更されうる。外部エンジンへのマスキングなどのポリシー伝播は未確認である。
+公式資料では Snowflake 管理 Iceberg v2 と v3 の読み取りと書き込みが GA とされる。外部エンジンからの CTAS、equality delete、Iceberg の tag・branch、スナップショットのロールバック、v2 から v3 へのアップグレード、dynamic table や共有表への書き込みは使えない。変換した表では vended credentials が使えない。非 AWS の S3 互換ストレージは一般提供の対応範囲に含まれない。公式ガイドは Horizon Iceberg REST Catalog API リクエスト 100 万件につき 0.5 クレジットを Cloud Services として課金すると記載する。これは公表レートで、この例の実測請求ではない。行アクセスや列マスキングが設定された表の読み取りでは、Snowflake がカタログ側でポリシーを評価し、対応する外部エンジンへ許可範囲のスキャン計画を返す Scan Plan API が別にある。これは Enterprise Edition 以上向けの公開 Preview で、図の直接アクセス経路ではなく、外部エンジンへの無条件なポリシー伝播を意味しない。
 
 2026 年 10 月の Snowflake 技術記事は、S3 互換ストレージ上の管理 Iceberg テーブルを外部エンジンへ公開する構想を private preview として紹介している。ストレージの内部識別を `s3://` 形式のパスへ解決し、古いメタデータでは一度だけメタデータ更新が必要になる場合があるとする。食い違いの内容は、現行ドキュメントが非 AWS の S3 互換ストレージを未対応とするのに対し、技術記事は MinIO、Ceph、Cloudflare R2、オンプレミスのクラスターを対象にした private preview を述べている点である。記事の機能は利用に営業担当への申し込みが要り、一般提供ではない。この機能の GA 時期、制約、ポリシー伝播への対応は未確認。S3 互換ストレージを AWS S3 サービスと混同しない。
 
@@ -49,7 +49,7 @@ ACCESS_HISTORY で直接・間接に参照されたオブジェクトや列な�
 | 分析担当ロール | SALES_READER ロール | 分析用 Warehouse の使用と、公開ビューの参照を許可する。 |
 | 注文のメールアドレス列 | ORDERS.CUSTOMER_EMAIL | メール列に分類タグを設定する。 |
 | 注文分析ビュー | SALES.ORDERS_ANALYSIS | 注文分析に必要な列を公開する。 |
-| 外部エンジン・Iceberg REST カタログ API・管理 Iceberg テーブル | Spark などの外部エンジン、Horizon Iceberg REST カタログ API、ORDERS_ICE | 外部エンジンがカタログで権限を確認し、一時認証情報で表を読む。 |
+| 外部エンジン・Iceberg REST カタログ API・管理 Iceberg テーブル | Spark などの外部エンジン、Horizon Iceberg REST カタログ API、ORDERS_ICE | この図では保護ポリシーのない Iceberg 表を一時認証情報で直接読む。保護ポリシーのある表に対する Scan Plan API は別経路である。 |
 | 列アクセスの監査履歴 | ACCOUNT_USAGE.ACCESS_HISTORY | `SNOWFLAKE.GOVERNANCE_VIEWER` を付与した監査用アカウントロールで参照する。 |
 
 この例は Snowflake Enterprise Edition 以上を前提とする。タグに関連付けるポリシーと列の型をそろえる。分析用と監査用にクエリを実行する Warehouse を用意し、利用者のロールには担当するデータへの権限と対応する Warehouse の使用権限を付与する。

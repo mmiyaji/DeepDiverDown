@@ -39,7 +39,7 @@ ROS 2 の Publisher と Subscriber が DDS ベースの RMW を介してトピ�
 | Topic | `std_msgs/msg/String` を運ぶ `/chatter` |
 | RMW と DDS | 各プロセスが使う `rmw_fastrtps_cpp` と Fast DDS |
 | QoS | 両端のキューの深さや信頼性の設定 |
-| プロセス間通信 | 同一 LAN 上の RTPS。参加者の発見にはマルチキャストが届くネットワークを使う |
+| プロセス間通信 | 同一 LAN 上の RTPS。この図はマルチキャストで発見する構成を選ぶが、発見方式は RMW と設定による |
 
 利用者が両 Ubuntu ホスト、ROS 2、RMW、Domain ID、QoS と LAN を設定する。公式資料を組み合わせた例であり、本リポジトリで動作検証していない。使用バージョン、マルチキャストとファイアウォールの条件は導入時に確認する。
 

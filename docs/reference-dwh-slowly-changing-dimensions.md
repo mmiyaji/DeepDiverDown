@@ -36,7 +36,7 @@
 | 履歴を反映する変換 | 顧客履歴更新トランザクション | 旧履歴の終了と新規履歴の追加を更新処理の同じトランザクションで行う。 |
 | Type 1 現在行 | dim_customer_current | 顧客業務キーを主キーとし、現在地区だけを上書きする。 |
 | Type 2 の有効期間 | dim_customer_history | 版ごとの代理キーと半開区間の有効期間を持つ。 |
-| 遅れて届いた注文明細 | landing.order_line_updates | 注文明細の注文日と顧客業務キーを保持する。 |
+| 遅れて届いた注文明細 | landing.order_line_updates | 注文明細の注文発生時刻と顧客業務キーを保持する。 |
 | 明細ファクト | fact_order_line | 注文発生時刻の有効期間を照合し、該当する顧客の代理キーを外部キーに持つ。 |
 | 地域別売上 | 地域別売上 SQL ビュー | 現在地区の見方と注文時点の地区の見方を別々に用意する。 |
 | ローダーの起動と実行 | Amazon EventBridge Scheduler、Amazon ECS on AWS Fargate、Amazon ECR | 定期起動したタスクが ECR のイメージを使って RDS のローダーを呼び出す。 |
@@ -45,7 +45,7 @@
 
 Amazon RDS for PostgreSQL 16 に入力表、顧客表、明細ファクト、集計ビューを置く。Amazon EventBridge Scheduler が Amazon ECS の Fargate タスクを定期起動し、タスクが同じ VPC の RDS に TLS で接続してローダーを実行する。タスクは履歴更新と明細反映を実行する権限を持つ専用の DB ロールを使う。
 
-顧客変更イベントには一意の取り込み ID を持たせ、顧客単位で更新を直列化する。Type 2 の旧行を閉じて新行を追加する操作は同じトランザクションで行う。この例では `btree_gist` と範囲型を使い、顧客キーが同じ場合の有効期間の重複を排他制約で防ぐ。遅れて届いた明細は注文発生時刻で履歴を引き、該当する履歴が未到着の場合は再処理できる状態で残す。
+顧客変更イベントには一意の取り込み ID を持たせ、顧客単位で更新を直列化する。Type 2 の旧行を閉じて新行を追加する操作は同じトランザクションで行う。この例では `btree_gist` と範囲型を使い、顧客キーが同じ場合の有効期間の重複を排他制約で防ぐ。期間の空白まではこの制約で防げない。遅れて届いた明細は取り込み時刻ではなく注文発生時刻で履歴を引き、時刻の基準を有効期間側とそろえる。一致する行がなければ再処理・確認の対象として残す。
 
 - [RDS for PostgreSQL への接続](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_ConnectToPostgreSQLInstance.html)
 - [EventBridge Scheduler で ECS タスクを実行](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/tasks-scheduled-eventbridge-scheduler.html)

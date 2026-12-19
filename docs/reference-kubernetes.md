@@ -20,19 +20,19 @@ Deployment Controller は指定された Pod の状態を確認し、必要な R
 
 ## 4. Service 経由の注文 API
 
-Service は Pod の一時的な IP を利用者から隠し、ラベルに一致する Pod 群へのネットワーク入口を提供する。注文 API のクライアントは、個別 Pod 名ではなく Service 名を宛先にする。
+この例のセレクター付き Service は、個別 Pod の IP を直接指定せずに到達するための入口を提供する。制御プレーンはセレクターに一致する Pod を EndpointSlice に反映する。EndpointSlice API は Kubernetes v1.21 で安定版となった。通常は Ready などの状態に基づく適格なエンドポイントへ転送され、セレクターに一致する全 Pod に必ず転送されるわけではない。クライアントは個別 Pod 名ではなく Service 名を使う。
 
 出典 [Service](https://kubernetes.io/docs/concepts/services-networking/service/)
 
 ## 5. Worker 障害を観察する
 
-注文 API を載せた worker node の障害は、kubelet の heartbeat や Node Ready 状態を API サーバー側の制御プレーンが観察して扱う。失われた Pod が Controller に直接通知するわけではない。Controller は差分を検知して新しい Pod を作成し、Scheduler は配置可能なノードを選ぶ。実際の復旧可否や時間はノード数、リソース、設定に依存し、図はこの再調整の経路を示す。
+制御プレーンは kubelet が更新する Node の状態や Lease の heartbeat を API 経由で監視する。失われた Pod が Controller に直接通知するわけではない。障害時の扱いと退避の時期はノードの状態、taint・toleration や制御プレーンの設定に依存する。ReplicaSet が稼働中の Pod 数の不足を検知すると置き換え用 Pod を作成し、Scheduler が配置可能なノードを選ぶ。復旧の可否や時間は容量と構成に依存し、図はこの再調整を示す。
 
 出典 [Workloads](https://kubernetes.io/docs/concepts/workloads/)・[Deployments](https://kubernetes.io/docs/concepts/workloads/controllers/deployment/)
 
 ## 6. ロールアウトの確認
 
-Deployment の更新では新しい ReplicaSet を作り、古い Pod を段階的に置き換える。`kubectl rollout status` などで状態を確認でき、問題がある場合は Deployment の履歴を使ったロールバックを検討する。
+Deployment の Pod テンプレート（`.spec.template`）を変更するとロールアウトが起きる。レプリカ数の変更だけではロールアウトは起きない。RollingUpdate 戦略では新しいテンプレートに対応する ReplicaSet を使い、古い Pod を段階的に置き換える。`kubectl rollout status` などで状態を確認し、問題がある場合は保持された Deployment の履歴からロールバックを検討する。
 
 出典 [Deployments](https://kubernetes.io/docs/concepts/workloads/controllers/deployment/)
 
@@ -66,3 +66,6 @@ kubeadm の既定のローカル etcd は各制御 VM の `/var/lib/etcd` に状
 - [Kubernetes Components](https://kubernetes.io/docs/concepts/overview/components/)
 - [Service](https://kubernetes.io/docs/concepts/services-networking/service/)
 - [kubeadm の LocalEtcd 設定](https://kubernetes.io/docs/reference/config-api/kubeadm-config.v1beta4/)
+
+- [EndpointSlices](https://kubernetes.io/docs/concepts/services-networking/endpoint-slices/)
+- [Node health and heartbeats](https://kubernetes.io/docs/concepts/architecture/nodes/)

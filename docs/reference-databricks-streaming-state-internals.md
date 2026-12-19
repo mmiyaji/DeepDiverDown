@@ -4,7 +4,7 @@
 
 状態付き Structured Streaming の RocksDB、差分チェックポイント、障害復旧を追う。 公式資料を組み合わせた説明用のモデルで、実機の配置や導入事例ではない。
 
-Spark の Structured Streaming の図（マイクロバッチ・状態・復旧）は汎用の流れを扱う。この図は Databricks 固有の RocksDB state store、changelog checkpointing、非同期 state checkpointing に絞る。2026 年 11 月時点の公式資料に基づき、DBR ごとの既定値の最新版は未確認とする。
+Spark の Structured Streaming の図はマイクロバッチ・状態・復旧の一般的な流れを扱う。この図は Databricks の RocksDB state store、changelog checkpointing、非同期 state checkpointing に絞る。Databricks Runtime 17.3 LTS 以降は RocksDB と changelog checkpointing が既定で、非同期 state checkpointing は別の機能である。
 
 ## 2. 構成と役割
 
@@ -21,14 +21,14 @@ Spark の Structured Streaming の図（マイクロバッチ・状態・復旧�
 ## 3. 処理の流れ
 
 1. 入力範囲の各イベントで RocksDB のキー別状態を更新する。
-2. 差分と進捗を保存し、結果を出力する。snapshot はバックグラウンドで作られる。
+2. バッチの処理では差分と進捗を保存し、結果を出力する。状態の snapshot は背景で作る。この説明は出力とチェックポイントが一つのトランザクションになることを示さない。
 3. 障害後に保存済みの状態と進捗を復元し、必要な入力を再処理する。
 
-RocksDB はネイティブメモリとローカルディスクを利用し、変更を changelog として耐久ストレージに記録する。背景スナップショットは復旧時の再生量を抑える。通常の差分 checkpointing と、次バッチの処理を保存と重ねる asynchronous state checkpointing は別設定である。Databricks Runtime 17.3 LTS 以降の既定値や、再起動時に同じ checkpoint を再利用できる変更の制約に注意する。
+RocksDB はネイティブメモリとローカルディスクを使う。changelog checkpointing では変更を永続ストレージに保存し、背景スナップショットで復旧時の再生量を抑える。既存の RocksDB クエリでこの設定を切り替えるにはジョブを再起動する。既存の checkpoint を維持した切り替えと、状態ストアの種類の変更は異なる。状態ストアの種類を変更する場合は新しい checkpoint から開始する。
 
 ## 4. 留意点
 
-changelog checkpointing と非同期 state checkpointing は別の機能。後者は次のバッチと保存処理を重ねられるが、障害時に複数バッチの再実行が必要になる場合がある。exactly-once はソース・シンクと利用方法を含む条件に依存する。DBR のバージョンごとに既定値が異なる。
+changelog checkpointing と非同期 state checkpointing は別の機能。非同期 state checkpointing は RocksDB state store が必要で、次のマイクロバッチ計算を状態の保存と重ねられる。障害時に複数バッチの再実行が必要になる場合がある。exactly-once はソース・シンクと利用方法を含む条件に依存する。
 
 ## 5. 実装例
 
@@ -54,6 +54,7 @@ Databricks のコントロールプレーンで、Lakeflow Jobs が継続実行�
 
 - [状態付きパイプラインの性能改善](https://www.databricks.com/blog/deep-dive-latest-performance-improvements-stateful-pipelines-apache-spark-structured-streaming)
 - [RocksDB state store の設定](https://docs.databricks.com/aws/en/structured-streaming/rocksdb-state-store)
+- [Databricks Runtime 17.3 LTS release notes](https://docs.databricks.com/aws/en/release-notes/runtime/17.3lts)
 - [Structured Streaming のチェックポイント](https://docs.databricks.com/aws/en/structured-streaming/checkpoints)
 - [非同期 state checkpointing](https://docs.databricks.com/aws/en/structured-streaming/async-checkpointing)
 - [Databricks コンピュート](https://docs.databricks.com/aws/en/compute/)

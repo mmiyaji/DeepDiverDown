@@ -1,4 +1,4 @@
-# TiDB / TiKV：KV・Region・Raft・MVCC
+# TiDB / TiKV: KV, Region, Raft, and MVCC <!-- ddd-anchor:tidb-tikvkvregionraftmvcc -->
 
 ## 1. 対象
 
@@ -6,9 +6,9 @@ TiDB は行データと索引データを異なる KV キーとして符号化�
 
 ## 2. データの流れ
 
-Region は開始を含み終了を含まない連続キー範囲。Region ごとに Raft グループで leader と follower を持ち、コミット時の多数決は構成に依存する。PD は配置や時刻取得に関係し、SQL のデータ処理をすべて中継するものではない。
+Region は開始を含み終了を含まない連続キー範囲。各 Region の Raft グループは投票権を持つレプリカのクォーラムでログをコミットし、コミット済みの更新を各 peer の KV 状態に適用する。Region のログが耐久化されたことと SQL トランザクション全体の確定は別であり、後者は該当するトランザクションプロトコルで決まる。TiDB は PD から TSO のタイムスタンプと Region のルーティング情報を得て、ストレージ要求を TiKV に送る。PD は SQL のデータパスを中継しない。
 
-TiKV は MVCC で複数版とトランザクションのロックを扱う。RocksDB の write / default / lock column family、memtable、SST、compaction が保存に関わる。短い値の格納などは実装・設定で異なる。Raft ログのエンジンはバージョンと設定により異なり、必ず RocksDB と仮定しない。TiFlash は明示的に設定した表を learner として複製する。
+TiKV は MVCC で複数版とトランザクションのロックを扱う。RocksDB の write / default / lock column family、memtable、SST、compaction が保存に関わる。短い値の格納などは実装・設定で異なる。Raft ログのエンジンはバージョンと設定により異なり、必ず RocksDB と仮定しない。TiFlash は明示的に設定した表を非投票の Raft learner として非同期に列指向で複製する。SQL の書き込み先やログの投票主体ではない。読み取りは Raft index と MVCC で要求のスナップショットを検証するため、非同期だからといって古い版を返すとは限らない。
 
 ## 3. 運用上の注意
 
@@ -34,3 +34,7 @@ TiUP playground の単一ホスト上で複数 TiKV プロセスを起動し、l
 - [TiKV RocksDB overview](https://docs.pingcap.com/tidb/stable/rocksdb-overview/)
 - [TiFlash replicas](https://docs.pingcap.com/tidb/stable/create-tiflash-replicas/)
 - [TiUP playground](https://docs.pingcap.com/tidb/stable/tiup-playground/)
+
+- [TiKV Raft and committed log application](https://tikv.org/deep-dive/consensus-algorithm/raft/)
+- [TiDB optimistic transaction and PD routing](https://docs.pingcap.com/tidb/stable/optimistic-transaction/)
+- [TiFlash replication and read validation](https://docs.pingcap.com/tidb/stable/tiflash-overview/)

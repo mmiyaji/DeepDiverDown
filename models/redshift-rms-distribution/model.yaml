@@ -21,8 +21,8 @@ nodes:
   slices: {label: スライス, kind: worker, tier: flow, x: 14, y: 5, parallel: N, description: コンピュートノード内で行の一部を保持し、担当分を処理する。, evidence: *route}
   blocks: {label: 列ごとのデータブロック, kind: file, tier: flow, x: 14, y: 9, description: ソートキー順に並べて書かれる。, evidence: &store [{type: doc, ref: "docs/reference-redshift-rms-distribution.md#§4"}]}
   cache: {label: ローカル SSD キャッシュ, kind: db, tier: flow, x: 20, y: 5, description: RMS のデータの高性能キャッシュとして自動利用される。, evidence: *store}
-  rms: {label: Redshift Managed Storage, kind: db, tier: flow, x: 24, y: 9, description: コンピュートから分離して永続化する。S3 を基盤とする。, evidence: *store}
-  auto: {label: 自動テーブル最適化, kind: worker, tier: flow, x: 7, y: 1, description: AUTO のテーブルについて、サイズに応じて分散スタイルをバックグラウンドで変える。, evidence: *dist}
+  rms: {label: Redshift Managed Storage, kind: db, tier: flow, x: 24, y: 9, description: コンピュートから分離して永続化する。AWS が管理する S3 を基盤とし、利用者の COPY 用バケットとは別である。, evidence: *store}
+  auto: {label: 自動テーブル最適化, kind: worker, tier: flow, x: 7, y: 1, description: 分散スタイルまたはソートキーが AUTO の項目について、クエリの実行状況などに応じてバックグラウンドで最適化できる。, evidence: *dist}
 links:
   - {id: define, from: ddl, to: leader, label: 分散スタイルを参照, evidence: *dist}
   - {id: load, from: loader, to: leader, label: 行を送る, evidence: *route}
@@ -38,10 +38,10 @@ scenarios:
     label: 行を振り分けて保存し、結合クエリで読む
     evidence: [{type: doc, ref: "docs/reference-redshift-rms-distribution.md#§3"}]
     steps:
-      - {links: [define, load, route], note: リーダーがテーブル定義の分散スタイルに従い、行をスライスへ振り分ける。KEY なら結合キーが同じ行を同じスライスに置く。}
+      - {links: [define, load, route], note: リーダーがテーブル定義の分散スタイルに従い、行をスライスへ振り分ける。KEY では分散キーの値が同じ行を同じスライスに置く。結合に使う両方の表の分散キーが実際の結合キーなら、一致する行は同じスライスに置かれる。}
       - {links: [sortwrite, persist], note: スライスがブロックを書き、RMS に永続化する。}
       - {links: [ask, scan, cachefill], note: クエリが来ると、スライスがキャッシュまたは RMS からブロックを読む。}
-      - {links: [alter], note: AUTO のテーブルはサイズに応じて分散スタイルが変わる。}
+      - {links: [alter], note: AUTO の分散スタイルはデータ量などに応じて変更されることがある。明示した KEY 分散は、この自動変更の対象ではない。}
 unknowns:
   - {id: sortkey, text: ソートキーの種類（compound・interleaved）、ブロックの大きさ、ゾーンマップによる読み飛ばしは今回取得した資料で未確認。, refs: [blocks]}
   - {id: cache-policy, text: キャッシュの追い出し規則と RMS の S3 上の配置は非公開または未確認。, refs: [cache, rms]}
@@ -62,7 +62,7 @@ implementations:
       ra3-slices: {label: RA3 コンピュートノードのスライス, kind: worker, tier: diagram, x: 13, y: 5, realizes: [slices, blocks], evidence: *rms-impl, svc: redshift, management: {type: aws, scope: "AWS がコンピュートノードを運用する。利用者はノードタイプと台数を指定する。"}}
       ra3-ssd: {label: RA3 ノードのローカル SSD, kind: db, tier: diagram, x: 19, y: 5, realizes: [cache], evidence: *rms-impl, svc: redshift, management: {type: aws, scope: "AWS がキャッシュを自動管理する。利用者は直接操作しない。"}}
       ra3-rms: {label: Redshift Managed Storage, kind: db, tier: diagram, x: 22, y: 9, realizes: [rms], description: 利用者の S3 バケットとは別の、サービス管理のストレージ。, evidence: *rms-impl, svc: redshift, management: {type: shared, scope: "AWS がストレージ基盤を運用し、利用者がテーブルとデータを管理する。"}}
-      ra3-ato: {label: 自動テーブル最適化, kind: worker, tier: diagram, x: 13, y: 1, realizes: [auto], evidence: *rms-impl, svc: redshift, management: {type: aws, scope: "AWS が AUTO のテーブルを自動で調整する。"}}
+      ra3-ato: {label: 自動テーブル最適化, kind: worker, tier: diagram, x: 13, y: 1, realizes: [auto], evidence: *rms-impl, svc: redshift, management: {type: aws, scope: "AWS は AUTO の分散スタイルやソートキーを自動調整できる。例の明示的な KEY 分散はこの調整で変わらない。"}}
     links: []
     groups: &rms-groups
       - {kind: cloud, provider: aws, label: AWS 分析アカウント, tier: diagram, x0: 5, y0: -0.3, x1: 25.8, y1: 10.8, nodes: &rms-env [ra3-ddl, ra3-leader, ra3-slices, ra3-ssd, ra3-rms, ra3-ato]}

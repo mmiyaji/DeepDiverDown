@@ -8,11 +8,14 @@ Materialize は、外部のデータ源の変更を SQL で継続的に処理し
 
 ライセンスは Business Source License 1.1（BSL）で、ソースコードは公開されている。ただし OSI の定義するオープンソースではない。GitHub の LICENSE の記載は次のとおり。
 
-- Change Date: 2030年11月28日。この日に Apache License 2.0 へ切り替わる（Change License）。
-- Additional Use Grant: 1 つのインストールで、全クラスタのメモリ上限の合計が 24 GiB 未満、ディスク上限の合計が 48 GiB 未満なら使える。1 つのアプリケーションを複数のインストールに分けて上限を回避することはできない。第三者が定義するビューを作らせる「Database Service」として商用提供することも許可されない。
+- Change Date は Licensed Work の版ごとに確認する。固定タグ v26.34.0 の LICENSE は Change Date を 2030年7月17日、Change License を Apache License 2.0 とする。条項では Change Date と、その版が当該ライセンスで最初に一般配布されてから 4 年のうち早い日が適用される。
+- 固定タグ v26.34.0 の Additional Use Grant は、1 インストール内の全クラスタのメモリ上限の合計を 24 GiB 未満、ディスク上限の合計を 48 GiB 未満とする。単一アプリを複数インストールに分けて上限を超えることはできない。従業員と契約者を除く第三者が自分で定義したビューを作って機能を利用できる商用 Database Service としては使用できない。
 - 上限を超える自前運用の条件は、取得した資料では未確認。
 
 - [Materialize LICENSE](https://github.com/MaterializeInc/materialize/blob/main/LICENSE)
+- [Connect to Materialize via HTTP](https://materialize.com/docs/serve-results/http-api/)
+- [Install Self-Managed Materialize](https://materialize.com/docs/self-managed-deployments/installation/install/)
+- [Materialize LICENSE for v26.34.0](https://github.com/MaterializeInc/materialize/blob/v26.34.0/LICENSE)
 - [Materialize concepts](https://materialize.com/docs/concepts/)
 
 ## 2. コンポーネント（自前の Kubernetes 運用）
@@ -24,7 +27,7 @@ Materialize は、外部のデータ源の変更を SQL で継続的に処理し
 - clusterd: 計算資源。StatefulSet で動く。
 - console: Web の管理画面。Deployment で動く。
 
-AWS・Azure・GCP 向けの Terraform モジュールと導入手順、ローカルの Kind 向け手順がある。メタデータの保存先と永続化の置き場所（PostgreSQL・S3 互換ストレージなど）は、取得したページに記載がなく未確認。ライセンスキーの要否も未確認。
+AWS・Azure・GCP 向けの Terraform モジュールと導入手順、ローカルの Kind 向け手順がある。自前運用には PostgreSQL のメタデータ DB と Blob ストレージが必要で、v26.0 からはライセンスキーも必要。Community と Enterprise ではキーの取得方法・契約条件が異なる。
 
 - [Self-managed deployments](https://materialize.com/docs/self-managed-deployments/)
 
@@ -51,11 +54,11 @@ AWS・Azure・GCP 向けの Terraform モジュールと導入手順、ローカ
 
 ## 5. ビュー・インデックス・ハイドレーション
 
-ビューは保存したクエリで、インデックス付きビューとマテリアライズドビューが結果を増分で保つ。インデックスは結果をメモリに置く。インデックスとマテリアライズドビューを保つメモリ上のデータ構造が Arrangement である。ハイドレーションは、オブジェクトのメモリ上の状態を Materialize のストレージ層と既存のインデックスから作り直す処理で、上流のシステムは読まない。
+ビューは保存したクエリで、通常のビューは参照時に結果を計算する。インデックス付きビューは結果を単一クラスタ内のメモリに保持して増分更新し、マテリアライズドビューは結果を永続ストレージに保持して増分更新する。マテリアライズドビューは他のクラスタからも参照でき、インデックスで特定クラスタのメモリに結果を保持できる。Arrangement は増分処理で使うメモリ上のデータ構造。ハイドレーションでは Materialize のストレージ層からメモリ上の状態を再構築し、上流を直接読み直さない。
 
 資料は「反応時間」を、データの鮮度とクエリの遅延の合計と定義する。
 
-マテリアライズドビューの結果をどのストレージに置くか、タイムスタンプの付け方、一貫性の保証（厳密なシリアライザビリティなど）、内部の計算モデル（Differential Dataflow など）は、取得した資料に記載がなく未確認。
+Materialize の SQL トランザクションの既定の分離レベルは厳密なシリアライザビリティであり、直列化可能性と線形化可能性を提供する。未取り込みの上流データまで即時に見える保証ではない。永続ストレージの内部構成、タイムスタンプの割り当て、内部の計算モデルの詳細はこの例では未検証。
 
 - [Materialize concepts](https://materialize.com/docs/concepts/)
 
@@ -76,7 +79,7 @@ AWS・Azure・GCP 向けの Terraform モジュールと導入手順、ローカ
 | 制御プレーン | environmentd の StatefulSet |
 | インスタンスの管理 | Materialize Operator（orchestratord） |
 | 計算・ビュー・インデックス | clusterd の StatefulSet |
-| ストレージ層 | 実体は未確認 |
+| ストレージ層 | 永続化用の Blob ストレージ |
 | 上流・下流 | 外部のデータ源とシンクの宛先 |
 
-利用者が自前のサーバー群で Kubernetes と Materialize を運用する構成。公式資料に基づく代表例であり、導入事例や動作検証済みの構成ではない。ストレージ層の実体、台数、ノードサイズ、ネットワークは未確認。Materialize のクラウド版（利用者が運用しない提供形態）の内部構成は、今回は取得しておらず図にしていない。
+利用者が自分の基盤で Kubernetes と Materialize を運用する代表例。公式資料の外部依存関係は PostgreSQL のメタデータ DB と Blob ストレージ。この構成の動作、台数、ノードサイズ、ネットワークは未検証。Materialize Cloud の内部構成は対象外。

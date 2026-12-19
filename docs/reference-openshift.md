@@ -51,9 +51,9 @@ Deployment の更新では新しい ReplicaSet を作り、ロールアウトの
 
 - **apps ドメインのワイルドカード DNS**。Route のホスト名をアプリ用ロードバランサーに解決する。
 
-TLS の終端方式は Route で選択する。エッジ終端を使う場合、Router からバックエンドまでの暗号化要件を別途決める。
+TLS の終端方式は Route で選択する。edge は Router で TLS を終端し、Router とバックエンドの間は平文になる。バックエンド側にも TLS が必要なら re-encrypt または構成に適する passthrough を選ぶ。
 
-API ロードバランサーは TCP 6443 を制御 VM に、アプリ用は TCP 80・443 を Router が稼働するノードに転送する。Router が Route に対する Service のエンドポイントを選び、対象 Pod へ送る。各制御 VM で稼働する etcd が永続ディスクにクラスタ状態を保持する。
+このアプリ運用図では API ロードバランサーの TCP 6443 と、アプリ用の TCP 80・443 の経路を示す。vSphere のユーザー管理インフラの導入では、Red Hat の手順に従い Machine Config Server 用の TCP 22623、ブートストラップ時の振り分けと各ヘルスチェックも別途構成する。Router は選択した Route の Service に対応する Pod のエンドポイントへ送信する。制御 VM の etcd はクラスタ状態を各メンバーの永続ディスクに保持する。
 
 この例では Router Pod は worker 上で動作し、API とアプリの L4 ロードバランサーおよび DNS はクラスタ外に配置する。利用者は vSphere の VM、ネットワーク、DNS とロードバランサーを用意・運用し、OpenShift の API とサポートされる設定を通じてクラスタやワークロードを管理する。RHCOS や OpenShift の管理対象コンポーネントを任意に直接変更できるとは仮定しない。
 

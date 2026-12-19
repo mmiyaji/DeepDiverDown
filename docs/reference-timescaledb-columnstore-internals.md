@@ -6,9 +6,9 @@ PostgreSQL の hypertable は時間次元を基準に chunk を管理する。SQ
 
 ## 2. データの流れ
 
-rowstore chunk の行は設定した列化ポリシーにより columnstore に変換できる。列バッチは segmentby の同じキーでまとめ、orderby の列に従って並べる。これらはデータ配置の設計であり、具体的な圧縮比・物理サイズはデータとバージョンに依存する。
+Hypercore では設定したポリシーまたは手動操作で対象 chunk を columnstore に変換できる。2.18 では新しい columnstore API が旧 compression API を置き換え、旧 API は非推奨になった。列バッチは segmentby のキーでまとめ、orderby の列に従って並べる。時間条件による chunk 除外と、対応する実行計画での列バッチの絞り込みやベクトル化処理は別。すべてのクエリで展開を省けるわけではなく、圧縮比や物理サイズはデータとバージョンに依存する。
 
-PostgreSQL WAL は変更の耐久性とクラッシュ後の復旧を支える。継続集計の materialization と最新データの扱いは更新範囲・real-time aggregate 設定に依存し、2.13 以降は real-time aggregate が既定で無効。遅延到着・保持削除・再集計期間を整合させる。
+PostgreSQL WAL は変更の耐久性とクラッシュ後の復旧を支える。real-time aggregate は 2.13 以降、既定では無効。有効にしてもクエリ時に足すのは実体化済みの範囲より新しい生データで、以前の時間枠への遅延到着はその範囲を更新する必要がある。保持削除と更新範囲を整合させる。
 
 ## 3. 運用上の注意
 
@@ -33,3 +33,7 @@ Linux ホストで PostgreSQL と TimescaleDB を動かし、ローカルディ�
 - [Columnstore policy](https://www.tigerdata.com/docs/reference/timescaledb/hypercore/add_columnstore_policy)
 - [Continuous aggregates](https://www.tigerdata.com/docs/learn/continuous-aggregates)
 - [PostgreSQL WAL](https://www.postgresql.org/docs/current/wal-intro.html)
+
+- [Hypercore query planning](https://www.tigerdata.com/docs/reference/timescaledb/hypercore)
+- [Manual columnstore conversion](https://www.tigerdata.com/docs/reference/timescaledb/hypercore/convert_to_columnstore)
+- [Real-time aggregate query behavior](https://www.tigerdata.com/docs/learn/continuous-aggregates/real-time-aggregates)

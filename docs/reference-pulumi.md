@@ -2,7 +2,7 @@
 
 ## 1. 概要
 
-Linux 上の Node.js と Pulumi CLI から AWS provider を使用し EC2 を管理する例。state は Pulumi Cloud に保存する選択で、AWS の外側にある。継続的ドリフト検知は別のサービスや設定に依存する。
+Linux 上の Node.js と Pulumi CLI から AWS provider を使用し EC2 を管理する例。この構成の state は、管理対象の AWS アカウント内ではなく、バックエンドに選んだ Pulumi Cloud に保存する。継続的なドリフト検知には別のサービスや設定が必要。
 
 ## 2. 仕組みと処理の流れ
 
@@ -20,11 +20,11 @@ Linux 上の Node.js と Pulumi CLI から AWS provider を使用し EC2 を管�
 
 ## 3. 運用上の考慮
 
-Linux 上の Node.js と Pulumi CLI から AWS provider を使用し EC2 を管理する例。state は Pulumi Cloud に保存する選択で、AWS の外側にある。継続的ドリフト検知は別のサービスや設定に依存する。
+Linux 上の Node.js と Pulumi CLI から AWS provider を使用し EC2 を管理する例。この構成の state は、管理対象の AWS アカウント内ではなく、バックエンドに選んだ Pulumi Cloud に保存する。継続的なドリフト検知には別のサービスや設定が必要。
 
 ## 4. 実装例：Node.js の Pulumi と AWS
 
-Linux 上の Node.js と Pulumi CLI から AWS provider を使用し EC2 を管理する例。state は Pulumi Cloud に保存する選択で、AWS の外側にある。継続的ドリフト検知は別のサービスや設定に依存する。
+Linux 上の Node.js と Pulumi CLI から AWS provider を使用し EC2 を管理する例。この構成の state は、管理対象の AWS アカウント内ではなく、バックエンドに選んだ Pulumi Cloud に保存する。継続的なドリフト検知には別のサービスや設定が必要。
 
 公式資料を組み合わせた説明用構成であり、特定の導入事例や動作検証済み構成を示すものではありません。
 

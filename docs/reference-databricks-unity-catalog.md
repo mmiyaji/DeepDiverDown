@@ -14,7 +14,7 @@
 
 ## 外部エンジンからの接続
 
-Spark や Trino などの外部エンジンは、Unity Catalog の Iceberg REST カタログ API を通してテーブルにアクセスできる。権限があるテーブルには、Unity Catalog が一時的なストレージ認証情報を発行する。詳細な経路は図 databricks-unity-vended-credentials で扱う。
+対応する外部エンジンは、Unity Catalog の Iceberg REST カタログで Iceberg テーブルにアクセスできる。クライアント・テーブル形式・操作ごとに対応範囲と必要権限が異なり、ストレージに直接アクセスするための一時認証情報は、発行条件を満たす場合に限る。行フィルターや列マスクをサーバー側で適用する cross-engine ABAC の読み取りは別の経路であり、詳細は図 databricks-unity-vended-credentials で扱う。
 
 ## 4. リネージと可視性
 
@@ -53,3 +53,6 @@ Spark や Trino などの外部エンジンは、Unity Catalog の Iceberg REST 
 出典 [Unity Catalog のアクセス制御](https://docs.databricks.com/aws/en/data-governance/unity-catalog/access-control)、[ワークスペース・バインディング](https://docs.databricks.com/aws/en/data-governance/unity-catalog/access-control/workspace-catalog-binding)、[管理／外部テーブルの指針](https://docs.databricks.com/aws/en/data-governance/unity-catalog/best-practices)、[オブジェクトストレージのライフサイクル](https://docs.databricks.com/aws/en/data-governance/unity-catalog/object-storage-lifecycle)、[Unity Catalog のリネージ](https://docs.databricks.com/aws/en/data-governance/unity-catalog/data-lineage)、[Databricks の S3 外部ロケーション](https://docs.databricks.com/aws/en/connect/unity-catalog/cloud-storage/s3)、[Databricks のリネージシステムテーブル](https://docs.databricks.com/aws/en/admin/system-tables/lineage)
 
 この例の SQL Warehouse は Databricks 管理のサーバーレス計算プレーンで動く。利用者はワークスペースのバインディング、テーブル、外部ロケーション、資格情報、マスキングと権限を設定できるが、サーバーレス内部ノードを直接操作しない。管理テーブルと外部表は論理オブジェクトで、実ファイルは顧客 AWS の別々の S3 領域にある。AWS は S3 基盤を管理し、利用者はアクセス権と外部ファイルのライフサイクルを管理する。公式資料を組み合わせた例で、構成の実動作は未検証。[Databricks architecture](https://docs.databricks.com/aws/en/security/network/deployment-architecture/)、[Managed storage](https://docs.databricks.com/aws/en/connect/unity-catalog/cloud-storage/managed-storage)
+
+- [External data access](https://docs.databricks.com/aws/en/external-access)
+- [Databricks cross-engine ABAC](https://docs.databricks.com/aws/en/external-access/cross-engine-abac)

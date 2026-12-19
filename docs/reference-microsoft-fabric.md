@@ -10,7 +10,7 @@ Fabric は、取り込み、Spark、SQL ウェアハウス、リアルタイム�
 
 ## 2. OneLake と取り込み
 
-OneLake はテナントに一つの論理データレイクで、Fabric の各項目のデータを Delta Parquet で保持する。Lakehouse と Warehouse のデータはどちらも OneLake にある。取込パイプラインは外部データを Lakehouse の Files か Warehouse にコピーする。外部ストレージのデータをコピーせずに見せる仕組みは「OneLake とショートカット」の図で追う。
+OneLake はテナントに一つの論理データレイクで、Lakehouse と Warehouse のネイティブな表データは Delta Parquet で保持される。Lakehouse の Files は CSV などの非 Delta ファイルも格納できる。取込パイプラインは外部データを Lakehouse の Files か Warehouse にコピーする。参照元のデータを一括コピーせずに見せる仕組みは「OneLake とショートカット」の図で追う。
 
 [OneLake](https://learn.microsoft.com/en-us/fabric/onelake/onelake-overview)
 
@@ -22,7 +22,7 @@ Lakehouse は Files（原本）と Tables（Delta テーブル）を持つ。Spa
 
 ## 4. Warehouse と SQL 分析エンドポイント
 
-Warehouse は T-SQL の書き込みとマルチテーブルのトランザクションを持つ。Lakehouse には読み取り専用の SQL 分析エンドポイントが自動で付く。どちらも同じ SQL エンジンで動く。違いと同期の仕組みは「Warehouse と SQL 分析エンドポイント」の図で追う。
+Warehouse は T-SQL の書き込みとマルチテーブルのトランザクションに対応する。Lakehouse に自動で付く SQL 分析エンドポイントは、基礎の Delta テーブルに対しては読み取り専用で、T-SQL の DML で行を追加・更新・削除できない。ただし SQL ビュー、関数、ストアドプロシージャなどの SQL オブジェクトは作成できる。どちらも同じ SQL エンジンで動く。違いと同期は「Warehouse と SQL 分析エンドポイント」の図で追う。
 
 [Fabric Data Warehouse](https://learn.microsoft.com/en-us/fabric/data-warehouse/data-warehousing)、[SQL analytics endpoint](https://learn.microsoft.com/en-us/fabric/data-engineering/lakehouse-sql-analytics-endpoint)
 
@@ -55,3 +55,6 @@ OneLake catalog で資産を探す。詳細は [OneLake catalog の図](referenc
 公式資料を組み合わせた代表構成であり、動作検証済みの導入事例ではない。Microsoft が Fabric と OneLake の基盤を運用し、利用者は容量、ワークスペース、接続、データ、モデル、権限を管理する。Spark や SQL の内部ホストは直接操作しない。Blob への接続方式、容量の大きさ、Direct Lake の制約は実環境で確認する。Azure と Fabric に AWS 用の管理区分は使わない。
 
 出典 [Microsoft Fabric](https://learn.microsoft.com/en-us/fabric/fundamentals/microsoft-fabric-overview)、[OneLake](https://learn.microsoft.com/en-us/fabric/onelake/onelake-overview)、[Fabric Lakehouse](https://learn.microsoft.com/en-us/fabric/data-engineering/lakehouse-overview)、[SQL analytics endpoint](https://learn.microsoft.com/en-us/fabric/data-engineering/lakehouse-sql-analytics-endpoint)、[Fabric Data Warehouse](https://learn.microsoft.com/en-us/fabric/data-warehouse/data-warehousing)、[Direct Lake overview](https://learn.microsoft.com/en-us/fabric/fundamentals/direct-lake-overview)、[Fabric licenses and capacity](https://learn.microsoft.com/en-us/fabric/enterprise/licenses)、[OneLake catalog](https://learn.microsoft.com/en-us/fabric/governance/onelake-catalog-overview)、[Copy activity](https://learn.microsoft.com/en-us/fabric/data-factory/copy-data-activity)
+
+- [OneLake data plane](https://learn.microsoft.com/en-us/fabric/workload-development-kit/fabric-data-plane)
+- [Lakehouse SQL analytics endpoint](https://learn.microsoft.com/en-us/fabric/data-engineering/lakehouse-sql-analytics-endpoint)

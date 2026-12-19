@@ -16,22 +16,22 @@ Apache Kafka 4.4 の公式ドキュメントを基準に、Consumer Group がパ
 
 - Consumer は次に読む offset を commit する。Group Coordinator の Broker が受けて、内部 Topic `__consumer_offsets` に保存する。
 - `enable.auto.commit` の既定は true（定期的にバックグラウンドでコミット）。保存された位置がないときの開始位置は `auto.offset.reset`（既定 `latest`）で決まる。
-- トランザクションを使う処理では、`enable.auto.commit=false` と `isolation.level=read_committed` にする。
+- コミット済みのトランザクションのレコードと非トランザクションのレコードを読むには、`isolation.level=read_committed` を設定する。Kafka の consume-transform-produce 処理で出力とオフセットを同じトランザクションに含める場合は、`enable.auto.commit=false` とし、Producer の `sendOffsetsToTransaction` を使う。
 
 ## 4. リバランスの契機
 
 - メンバーの参加・離脱、購読する Topic のパーティション数の変更などで、グループが担当を組み替える。
-- `classic` プロトコル（既定の `group.protocol`）では、ハートビートが `session.timeout.ms`（既定 45 秒）を超えて途絶える、または `poll()` の間隔が `max.poll.interval.ms`（既定 5 分）を超えると、離脱とみなす。ハートビートの既定間隔は 3 秒。
-- `group.protocol=consumer` を指定すると、タイムアウトとハートビート間隔はブローカー側の設定（`group.consumer.session.timeout.ms` など）になり、割り当てはサーバー側のアサイナー（`group.remote.assignor`）が行う。
+- `classic` プロトコル（既定の `group.protocol`）では、ハートビートが `session.timeout.ms`（既定 45 秒）を超えて途絶えると、メンバーの離脱とみなす。動的メンバーは `poll()` の間隔が `max.poll.interval.ms`（既定 5 分）を超えても再割り当ての対象になる。静的メンバーはポーリング期限を超えるとハートビートを停止し、パーティションの再割り当てはセッションタイムアウトを待つ。ハートビートの既定間隔は 3 秒。
+- `group.protocol=consumer` では、セッションタイムアウトとハートビート間隔をブローカー側の設定（`group.consumer.session.timeout.ms` など）が決める。割り当てを計算するのはサーバー側のアサイナーで、クライアントは任意で `group.remote.assignor` で使用するアサイナー名を指定できる。
 
 ## 5. 割り当て戦略
 
-- `partition.assignment.strategy` の既定は RangeAssignor と CooperativeStickyAssignor の並び。選べるのは Range、RoundRobin、Sticky、CooperativeSticky で、独自実装もできる。
+- `classic` プロトコルでは、クライアント側の `partition.assignment.strategy` の既定順は RangeAssignor、CooperativeStickyAssignor で、既定では先頭の RangeAssignor が使われる。選べるのは Range、RoundRobin、Sticky、CooperativeSticky で、独自実装もできる。
 - 協調的な戦略（CooperativeSticky）は、動かす必要のあるパーティションだけを移し、ほかは読み続ける。図では Consumer 3 が加わると P2 と P5 だけが移る。
 
 ## 6. 静的メンバーシップ
 
-- `group.instance.id` を設定すると静的メンバーになり、再起動のような短い停止でリバランスを起こさずに済む。セッションタイムアウトを長めにして使う。
+- `group.instance.id` を設定すると静的メンバーになる。セッションタイムアウトを長めにすることで、再起動などの一時的な停止によるリバランスを避けられる場合がある。
 - 担当が移ったパーティションは、新しい担当がコミット済み offset から読み始める。
 
 ## 7. 実装例：AWS（Amazon MSK と ECS on Fargate）

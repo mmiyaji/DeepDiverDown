@@ -8,7 +8,7 @@ Swarm mode ではサービス定義が望ましい状態になり、サービス
 
 ## 2. タスク割り当てと scheduler
 
-サービスをデプロイすると、オーケストレーターが task slot を作り、scheduler が各 task slot を埋めるノードを選ぶ。task は ASSIGNED、PREPARING、RUNNING などの状態を進み、container は task の実体である。これは service の desired state（レプリカ数）と、task をノードへ割り当てる scheduler を区別するモデルである。
+サービスをデプロイすると、オーケストレーターが必要な task を作り、scheduler が個々の task の実行ノードを選ぶ。replicated service の slot はレプリカの論理上の位置であり、task は ASSIGNED、PREPARING、RUNNING などの状態を一方向に進む。container はその task の実行実体で、失敗した task を同じまま別ノードへ移動するわけではない。
 
 出典 [How services work](https://docs.docker.com/engine/swarm/how-swarm-mode-works/services)
 
@@ -20,13 +20,13 @@ Swarm mode ではサービス定義が望ましい状態になり、サービス
 
 ## 4. 障害時の置き換え
 
-HTTP listener task が health check に失敗またはクラッシュすると、オーケストレーターは task と container を除き、desired state に従う新しい replica task を作る。ノードを drain すると scheduler は実行中 task を利用可能な worker へ再割り当てする。
+HTTP listener task が health check に失敗またはクラッシュすると、オーケストレーターは望ましい状態と再起動方針に従い、新しい task で置き換える。ノードを drain すると、そのノードの Swarm service task は停止し、配置可能な Active ノードで置き換えられる。通常の docker run や Docker Compose で起動したコンテナは drain の対象外。
 
 出典 [How services work](https://docs.docker.com/engine/swarm/how-swarm-mode-works/services)・[Administer and maintain a swarm](https://docs.docker.com/engine/swarm/admin_guide/)
 
 ## 5. ローリング更新
 
-service update の rolling update は scheduler が更新対象を指定された並列度で順に処理する。更新 task が RUNNING になれば次へ進み、失敗時は更新を一時停止できる。運用では replicas、placement constraints、UpdateConfig、障害時の再配置を確認する。
+rolling update は指定した並列度と遅延に従う。既定の例では更新 task が RUNNING になると次へ進み、失敗すると更新を一時停止する。実際の進め方は UpdateConfig に従い、RUNNING だけでアプリがリクエストを処理できるとは限らない。
 
 出典 [Apply rolling updates to a service](https://docs.docker.com/engine/swarm/swarm-tutorial/rolling-update)
 
@@ -59,3 +59,6 @@ manager VM 3台を用意し、各ノードの Docker データディレクトリ
 - [Swarm mode routing mesh](https://docs.docker.com/engine/swarm/ingress/)
 - [Rolling updates](https://docs.docker.com/engine/swarm/swarm-tutorial/rolling-update/)
 - [Docker Swarm manager の運用とバックアップ](https://docs.docker.com/engine/swarm/admin_guide/)
+
+- [Swarm task states](https://docs.docker.com/engine/swarm/how-swarm-mode-works/swarm-task-states/)
+- [Drain a node in a Docker swarm](https://docs.docker.com/engine/swarm/swarm-tutorial/drain-node/)

@@ -18,7 +18,7 @@ Iceberg が JSON や Avro のファイルでたどるメタデータ（メタデ
 | Quack | DuckDB のカタログをサーバーとして複数のクライアントへ公開する |
 | MySQL | 非推奨。DuckDB の MySQL コネクタに既知の問題がある |
 
-接続は `ATTACH 'ducklake:postgres:dbname=… host=…' AS lake (DATA_PATH 's3://…/')` の形で行い、`USE lake;` で既定にする。DATA_PATH はメタデータに保存されるため、再接続時は指定しなくてよい。DATA_PATH を省くと、カタログファイルの隣の `<名前>.files` フォルダになる。DuckLake の名前を付けずに文を実行すると、一時的なインメモリのデータベースに対して動く場合がある。出典 [Choosing a Catalog Database](https://ducklake.select/docs/stable/duckdb/usage/choosing_a_catalog_database)、[DuckLake Introduction](https://ducklake.select/docs/stable/duckdb/introduction)
+接続は `ATTACH 'ducklake:postgres:dbname=… host=…' AS lake (DATA_PATH 's3://…/')` の形で行い、`USE lake;` で既定にする。既存の DuckLake に再接続する場合は、保存済みの DATA_PATH を再利用する。新規作成時に DATA_PATH を省略できるのはローカルの DuckDB ファイルをカタログに使う場合で、拡張子も含むカタログファイル名に .files を付けた隣接フォルダが既定となる（例：`duckdb_database.ducklake.files`）。PostgreSQL など他のカタログで新規作成する場合は DATA_PATH を指定する。DuckLake の名前を付けずに文を実行すると、一時的なインメモリのデータベースに対して動く場合がある。出典 [Choosing a Catalog Database](https://ducklake.select/docs/stable/duckdb/usage/choosing_a_catalog_database)、[DuckLake Introduction](https://ducklake.select/docs/stable/duckdb/introduction)、[Connecting](https://ducklake.select/docs/stable/duckdb/usage/connecting)
 
 ## 3. スナップショットとファイル一覧
 
@@ -26,7 +26,7 @@ Iceberg が JSON や Avro のファイルでたどるメタデータ（メタデ
 
 ## 4. データファイルと削除ファイル
 
-表の行は Parquet のデータファイルに入る。資料は、このファイルが Iceberg と互換だとしている。削除は別の Parquet（削除ファイル）に記録し、更新は削除と新しいファイルへの挿入の組で表す。読むときは、統計で絞ったデータファイルに削除ファイルを適用する。インデックス、主キー、外部キー、UNIQUE・CHECK 制約はない。出典 [DuckLake Introduction](https://ducklake.select/docs/stable/duckdb/introduction)
+ファイルに保存する表の行は Parquet に入る。資料では Iceberg とのデータファイル互換性を説明しているが、カタログをそのまま交換できるという意味ではない。ファイル上の行の削除を別ファイルに書く場合、既定は行位置を記録する Parquet 削除ファイルである。DuckLake 1.1 向け拡張の実験的な `WRITE_DELETION_VECTORS` を有効にすると、代わりに Puffin の削除ベクトルを書ける。インライン化の設定によっては、削除をカタログに保持する場合もある。更新は削除と挿入の組で表す。読むときは、統計で絞ったデータファイルに該当する削除情報を適用する。インデックス、主キー、外部キー、UNIQUE・CHECK 制約はない。出典 [DuckLake Introduction](https://ducklake.select/docs/stable/duckdb/introduction)、[Connecting](https://ducklake.select/docs/stable/duckdb/usage/connecting)、[Data Inlining](https://ducklake.select/docs/stable/duckdb/advanced_features/data_inlining)
 
 ## 5. データのインライン化
 
@@ -34,7 +34,7 @@ Iceberg が JSON や Avro のファイルでたどるメタデータ（メタデ
 
 ## 6. 書き込みとコミット
 
-書き込みは 2 段で進む。クライアントが新しい Parquet をデータの保存先へ書き出し、そのあとファイルの登録とスナップショットの追加を 1 回の SQL トランザクションでコミットする。コミットが成功するまで、読み手は新しいファイルを見ない。公式は、この構成でコミットの処理が短くなり、競合を検出して解決しやすいと説明している。複数の表とスキーマにまたがる ACID トランザクションに対応する。出典 [DuckLake Manifesto](https://ducklake.select/manifesto/)
+インライン化せず新しいデータファイルを作る書き込みは 2 段で進む。クライアントが新しい Parquet をデータの保存先へ書き、その後でファイルの登録とスナップショットの追加を 1 回の SQL トランザクションでコミットする。コミットが成功するまで、そのファイルは新しいスナップショットの一部として読み手に見えない。インライン化する挿入では、その挿入のために新しい Parquet ファイルを先に作らず、行をカタログに格納する。公式は、この構成でファイル書き込み後のコミットを短くし、競合を検出しやすいと説明している。複数の表とスキーマにまたがる ACID トランザクションに対応する。出典 [DuckLake Manifesto](https://ducklake.select/manifesto/)、[Data Inlining](https://ducklake.select/docs/stable/duckdb/advanced_features/data_inlining)
 
 ## 7. メンテナンス
 
@@ -42,12 +42,12 @@ Iceberg が JSON や Avro のファイルでたどるメタデータ（メタデ
 
 - カタログ DB 自体の保守は DuckLake ではなく DB の側で行う（PostgreSQL なら `VACUUM` を時々行う程度）。
 - 小さな書き込みが続いてインライン化を使わない場合は、`ducklake_merge_adjacent_files` で小さな Parquet を結合する。
-- 古いスナップショットを失効させる。失効後は、その版へ時点読み取りできない。
-- DuckLake は古いデータファイルを自動では消さない。失効した版だけが参照していたファイル（削除した表のファイルを含む）は、明示的に掃除する。
-- 削除ファイルが多い表は、ファイルを書き直して読みの負荷を下げる。
-- `CHECKPOINT` で上の作業をまとめて実行できる。
+- 古いスナップショットは `ducklake_expire_snapshots` で失効させる。失効後はその版へ時点読み取りできないが、失効だけで不要なファイルがすぐに消えるわけではない。
+- 消去予定の古いファイルは `ducklake_cleanup_old_files` で掃除できる。長時間の読み取りが残っていないかと保持方針を確認し、失効と物理削除は別の操作として扱う。
+- 削除済みの行が多いデータファイルは、`ducklake_rewrite_data_files` で書き直して読みの負荷を下げられる。
+- `CHECKPOINT` は DuckLake 側の保守を設定に従ってまとめて行う。カタログ DB 自体の保守とは別である。
 
-失効・掃除・書き直しの関数名と引数は、取得した資料の範囲では確認できていない。出典 [Recommended Maintenance](https://ducklake.select/docs/stable/duckdb/maintenance/recommended_maintenance)
+オプションの詳細と実行前の確認は [Recommended Maintenance](https://ducklake.select/docs/stable/duckdb/maintenance/recommended_maintenance)、[Expire Snapshots](https://ducklake.select/docs/stable/duckdb/maintenance/expire_snapshots)、[Cleanup of Files](https://ducklake.select/docs/stable/duckdb/maintenance/cleanup_of_files)、[Checkpoint](https://ducklake.select/docs/stable/duckdb/maintenance/checkpoint) を参照する。この実装例での保守手順・保持期間は未検証。
 
 ## 8. 公式資料
 

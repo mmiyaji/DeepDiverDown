@@ -14,12 +14,12 @@
 |---|---|
 | 利用と問い合わせ | BI・分析アプリ、Semantic Layer API |
 | 指標の定義と SQL 生成 | dbt のセマンティックモデルと指標、MetricFlow |
-| SQL の実行 | dbt Gateway、接続先データプラットフォーム |
+| SQL の送信と実行 | dbt Gateway、接続先データプラットフォーム |
 | アクセス | 利用者・接続の認可設定 |
 
 dbt platform が Semantic Layer のサービス基盤を提供し、利用者が指標定義、接続資格情報とアクセス権を設定する。データプラットフォームは別の提供元・実行場所となり、この例では未選定。資料を組み合わせた未検証の例である。
 
-MetricFlow の定義・SQL 生成はローカルで利用できる。dbt が提供するサービス層と API はプラン条件が異なるため、最新の公式資料を確認する。
+MetricFlow の定義と SQL 生成はローカルでも利用できる。一方、この図の dbt 提供のサービス層・Gateway・API はホスト型の dbt Semantic Layer の部品で、利用条件はプランによって異なる。Gateway は接続先に SQL を送り、SQL 自体は接続先データプラットフォームが実行する。
 
 資料 [dbt Semantic Layer の構成](https://docs.getdbt.com/docs/use-dbt-semantic-layer/sl-architecture)、[MetricFlow](https://docs.getdbt.com/docs/build/about-metricflow)。
 

@@ -2,11 +2,11 @@
 
 ## 1. 対象と入力
 
-PostGIS の geometry は平面計算、geography は地理座標を使う。ST_DWithin の geometry は SRID の単位で距離を指定し、geography はメートルで、既定では楕円体を使う。ST_SetSRID と ST_Transform は異なる。
+PostGIS の geometry は平面計算、geography は地理座標を使う。geometry の ST_DWithin は、両入力を同じ SRID にそろえ、その座標参照系の単位で距離を指定する。例えば EPSG:4326 の geometry は度であり、geography はメートルで、既定では楕円体を使う。ST_SetSRID は識別子を設定し、ST_Transform は座標を変換する。
 
 ## 2. 保存と読み出し
 
-GiST 空間インデックスは対象形状の外接矩形を用いて候補を絞る。矩形が重なっても実際の形状が交差するとは限らない。ST_Intersects や ST_DWithin のようなインデックス対応の述語では候補について元の形状を確認する。
+GiST 空間インデックスは対象形状の外接矩形を用いて候補を絞る。矩形が重なっても実際の形状が交差するとは限らない。ST_Intersects や ST_DWithin のようなインデックス対応の述語では候補について元の形状を評価する。この後段の判定は矩形だけの比較とは異なるが、すべての関数が許容差なしで計算するという意味ではない。例えば geography の [ST_Intersects](https://postgis.net/docs/ST_Intersects.html) は球面を使い、約 0.00001 メートルの許容差がある。
 
 ## 3. 制約と運用
 

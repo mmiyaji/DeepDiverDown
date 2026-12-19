@@ -5,7 +5,7 @@ Trino 484 の公式ドキュメントを基準に、読むデータを減らす 
 ## 1. 対象と前提
 
 - 対象は、データソースから読む量と Split の数を減らす仕組み。
-- 前者は計画時に決まり、後者は結合のビルド側を処理してから実行時に決まる。
+- プッシュダウンは計画時に決まる。dynamic filter の計画上の割り当ては最適化時に決まり、条件の値は結合のビルド側の処理中に集める。
 - どちらも対応は Connector ごとに異なる。
 
 ## 2. プッシュダウンの種類
@@ -23,7 +23,7 @@ Trino は、クエリの一部をつないだデータソースに任せるこ�
 ## 3. Connector ごとの違い
 
 - 押し込めるかどうかは Connector が決める。Iceberg Connector には射影の押し込み（`iceberg.projection-pushdown-enabled`、既定 `true`）と、大きな述語リストを圧縮する `iceberg.domain-compaction-threshold`（既定 1000）の設定がある。
-- 結合の順序とビルド側の選択（`join_reordering_strategy`、`join_distribution_type`）は、Connector が返すテーブル統計を使うコストベース最適化で決まる。統計がないと、`AUTOMATIC` でも `ELIMINATE_CROSS_JOINS` に戻る。
+- 結合順序を選ぶ `join_reordering_strategy` と、ビルド側をどのノードへ送るかを選ぶ `join_distribution_type` は別の設定である。Connector のテーブル統計を使うが、コストを計算できない場合、順序の `AUTOMATIC` は `ELIMINATE_CROSS_JOINS` に戻り、分散方式の `AUTOMATIC` はハッシュ分散の結合を使う。
 
 ## 4. Dynamic Filtering の仕組み
 
@@ -36,12 +36,12 @@ Trino は、クエリの一部をつないだデータソースに任せるこ�
 
 - 適用先は、プローブ側のテーブルスキャン（ORC や Parquet の stripe・row group の除外など Connector 側の絞り込みを含む）と、Coordinator の Split 列挙。
 - 対応する結合は、`=`・`<`・`<=`・`>`・`>=`・`IS NOT DISTINCT FROM` の条件を持つ inner 結合と right 結合、および `IN` の semi-join。
-- 前提：プランナーが dynamic filter を作ること、Connector が対応していること、ビルド側が小さいテーブルであること（コストベース最適化が統計で選ぶ）。
+- プランナーが dynamic filter を作り、Connector が適用先に対応している場合に使える。統計を使って選択性の高い小さなビルド側を選べると有効になりやすいが、読み取り削減を保証するわけではない。
 
 ## 6. 設定と確認
 
 - `enable-dynamic-filtering`（セッションでは `enable_dynamic_filtering`）で有効・無効を切り替える。
-- 集める値の上限は `dynamic-filtering.max-distinct-values-per-driver`、`dynamic-filtering.max-size-per-driver`、`dynamic-filtering.range-row-limit-per-driver`。partitioned 結合は `dynamic-filtering.partitioned.*`。上限を超えると、列ごとの最小値と最大値の収集に切り替わり、精度は落ちるが絞り込みは続く。
+- 個別値の集合を保持する上限は `dynamic-filtering.max-distinct-values-per-driver` と `dynamic-filtering.max-size-per-driver`。これを超えると、対応する型で行数が `dynamic-filtering.range-row-limit-per-driver` の範囲内なら列の最小値・最大値を集める。範囲は個別値より粗く、型や行数の条件を満たさなければその範囲による絞り込みはできない。broadcast 結合やフォールトトレラント実行では、ビルド側の分割前に集めるため通常の `dynamic-filtering.*` を使う。フォールトトレラント実行を使わない partitioned 結合では、分割後に集めるので `dynamic-filtering.partitioned.*` を使う。
 - Iceberg Connector では、Split の生成が dynamic filter の完了を待つ時間を `iceberg.dynamic-filtering.wait-timeout`（既定 1s）で決める。
 - `EXPLAIN` が結合ノードの dynamic filter の割り当てとスキャンの条件を示す。`EXPLAIN ANALYZE` はスキャンの dynamic filter の統計を出す。
 - 制限：最小値・最大値の収集は `DOUBLE`・`REAL`・順序のない型に対応しない。`IS NOT DISTINCT FROM` は `DOUBLE`・`REAL` に対応しない。
@@ -72,5 +72,7 @@ AWS が EKS 制御プレーンと EC2・Glue・S3 の基盤を運用する。利
 
 - [Trino · Pushdown](https://trino.io/docs/current/optimizer/pushdown.html)
 - [Trino · Dynamic filtering](https://trino.io/docs/current/admin/dynamic-filtering.html)
+- [Trino 484 dynamic filter thresholds](https://github.com/trinodb/trino/blob/484/docs/src/main/sphinx/admin/dynamic-filtering.md#dynamic-filter-collection-thresholds)
+- [Trino 484 join distribution properties](https://github.com/trinodb/trino/blob/484/docs/src/main/sphinx/admin/properties-general.md)
 - [Trino · Cost-based optimizations](https://trino.io/docs/current/optimizer/cost-based-optimizations.html)
 - [Trino · Iceberg connector](https://trino.io/docs/current/connector/iceberg.html)

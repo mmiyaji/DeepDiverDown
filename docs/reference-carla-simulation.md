@@ -42,7 +42,7 @@ CARLA 0.9.15 のサーバーを NVIDIA GPU 付き Linux ホストの Docker で�
 
 利用者が両 Linux ホスト、GPU ランタイム、CARLA、クライアント、隔離 LAN と記録先を管理する。公式資料を組み合わせた代表構成であり、本リポジトリで動作検証していない。GPU・ドライバー、コンテナ、CARLA と Python API の互換性は実行時に確認する。
 
-Recorder の記録はシミュレーションの状態を再現するために使う。カメラ画像などのセンサー出力が必要なら、クライアントが別途保存する。実車・車載バスへの接続を含まず、結果は実車の性能や機能安全を保証しない。
+Recorder はアクターの状態などを再生するための記録で、カメラ画像などのセンサーペイロードを保存する仕組みではない。必要なセンサー出力はクライアントで別途記録する。同期モードで tick を送るクライアントは一つにし、Traffic Manager を使うなら同じ同期条件に合わせる。これらの設定は実車への接続や、物理車両の性能・機能安全を示すものではない。
 
 - [CARLA 0.9.15 Docker guide](https://carla.readthedocs.io/en/0.9.15/build_docker/)
 - [CARLA 0.9.15 quick start](https://carla.readthedocs.io/en/0.9.15/start_quickstart/)

@@ -6,7 +6,7 @@ RDB は時点のスナップショット、AOF は更新操作を記録して再
 
 ## 2. 内部構造と処理
 
-Redis 7.0 以降の AOF は base、複数の incremental、manifest に分かれる。書き直し時、親は新しい incremental を開いて更新を記録し、子が新しい base を作成する。完了後、Redis は新しい manifest に切り替える。base の形式は設定により RDB または AOF。
+Redis 7.0 以降のマルチパート AOF では、base は 0 または 1 個、incremental は 0 個以上で、manifest がファイル構成を管理する。書き直し時、親は新しい incremental を開いて更新を記録し、子が新しい base を作成する。完了後、Redis は新しい manifest に切り替える。base の形式は設定により RDB または AOF。
 
 ## 3. 運用と制約
 

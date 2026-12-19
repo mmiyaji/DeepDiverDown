@@ -36,14 +36,14 @@ Source 側はソースをどこまで読んだかを記録する。分散モー�
 
 - Connect には単独（standalone）と分散（distributed）のモードがある。分散モードは Worker を増減でき、仕事を自動で分担する。単独モードは耐障害性がない。
 - 分散モードは `config.storage.topic`（コネクターと Task の設定）、`offset.storage.topic`（Source のオフセット）、`status.storage.topic`（状態）を使う。公式資料は、複製とログ圧縮を設定して手動で作ることを勧める。
-- `group.id` は Connect クラスターの名前で、Consumer Group の ID と重ならないようにする。`tasks.max` はコネクターが作る Task の上限。
+- `group.id` は Connect ワーカーが協調するためのグループ ID。同じ Connect クラスターの全ワーカーでそろえ、別の Connect クラスターや Sink の購読用グループと重複させない。`tasks.max` はコネクターが作る Task の上限。
 - コネクターの作成・変更・停止などは REST API（既定ポート 8083）で行う。コネクターのプラグインは `plugin.path` で指す。
 
 ## 7. 変換とエラー処理
 
 - `key.converter` と `value.converter` が Kafka 上の形式（JSON、Avro など）を決める。コネクターとは独立なので、組み合わせは自由。
 - エラーは既定（`errors.tolerance=none`）では最初の失敗で止まる。`errors.tolerance=all` で許容し、`errors.deadletterqueue.topic.name` で失敗したレコードを別 Topic に送れる（Sink 側）。
-- 厳密に 1 回の扱いは、Sink は `consumer.isolation.level=read_committed` などコネクター側の作りに依存し、Source は 3.3.0 以降の分散モードで `exactly.once.source.support` を有効にする。
+- Source・Sink のいずれでも、厳密に 1 回の処理にはそれぞれ対応コネクターが必要。Sink は `consumer.isolation.level=read_committed` などで、中止された Kafka トランザクションのレコードを読み飛ばす。この設定だけでは保存先への重複書き込みを防げない。再試行時の重複防止は、コネクターと保存先が提供する冪等性や原子的なコミットの仕組みに依存する。Source は Kafka Connect 3.3.0 以降の分散モードで、全ワーカーの `exactly.once.source.support=enabled` が必要。
 
 ## 8. 実装例：Kafka Connect Distributed と S3
 

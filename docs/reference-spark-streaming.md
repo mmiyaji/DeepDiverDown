@@ -2,7 +2,7 @@
 
 ## 1. 読み方と範囲
 
-Kafka などから受け取ったイベントを StreamingContext が時間間隔ごとの RDD 列として処理し、集計結果を保存する旧 DStream API の例を示す。
+この図は Spark 3.4 以降で非推奨の DStream API を扱う。既存アプリの StreamingContext が Kafka などの入力を時間間隔ごとの RDD 列として処理し、集計結果を保存する例であり、Structured Streaming とは別である。
 
 出典 [Spark Streaming Programming Guide](https://spark.apache.org/docs/latest/streaming-programming-guide.html)
 
@@ -46,7 +46,7 @@ map や reduceByKey などの変換で各 RDD を処理し、状態を持つ変�
 
 | 機能 | 実装での担い手 | 配置・設定 |
 | --- | --- | --- |
-| Input Stream | HDFS 入力ディレクトリー | 新しいファイルを監視するファイル入力を使う。 |
+| Input Stream | HDFS 入力ディレクトリー | 同じ形式のファイルを同じ HDFS 内の監視対象外で書き終えて閉じ、検出対象の時間範囲内に入力ディレクトリーへ移す。取り込み済みファイルへの追記・更新は再読み取りされない。 |
 | ストリーミング処理の調整役、区間ごとのデータ集合 | Driver 内の StreamingContext と DStream | 処理間隔と変換グラフを持ち、バッチごとの RDD 処理を起動する。 |
 | 分散バッチの実行担当 | Spark Executor JVM | 分散 RDD の変換を実行する。 |
 | Batch Output、復旧用の状態保存先 | HDFS 内の出力とチェックポイント | 結果とメタデータ・状態は別ディレクトリーに書く。 |

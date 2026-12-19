@@ -18,15 +18,15 @@ Paimon 2.1 のテーブルで、スナップショットから manifest list、m
 
 ## 3. 読み取りでのたどり方
 
-読み取り側はテーブルのディレクトリを一覧せず、選んだスナップショットから base と delta の manifest list を読み、manifest のエントリで有効なデータファイルを決める。主キーテーブルでは、読み出した複数の行バージョンをキーごとに統合して最新の論理行を返す。
+読み取り側は、選んだスナップショットの base と delta の manifest から有効なデータファイルを決める。このファイル選択にディレクトリ一覧は不要。主キーテーブルでは設定した merge engine と削除の扱いに従って、キーごとの論理行を返す。
 
 ## 4. コミット
 
-書き込み側は、データファイルを書き、そのファイルを指す manifest と manifest list を作ってから、新しいスナップショットを公開する。参照される側が先に存在する順序を想定した説明で、書き込み順の詳細は未確認。同時書き込みの競合検出とスナップショット公開の原子性は、今回確認した資料に記載がなく未確認。
+書き込み側はデータファイルと manifest の変更を準備し、最新のコミット済みスナップショットに照らして検証する。別の書き込み側が先に公開した場合は、再試行の上限内で最新状態に対して再検証する。同じ入力ファイルを置換するなど、変更が競合する場合は拒否する。原子的な公開は対応するカタログ、またはファイルシステムの原子的書き込みを使う。選択した構成で既存スナップショットを上書きしない原子的な公開ができない場合は共有ロックが必要。オブジェクトストレージのリネームを HDFS と同等とは見なさない。書き込みとコンパクションは別のスナップショットになることがあり、空のコミットは省略されることがある。
 
 ## 5. 期限切れと削除
 
-保持は 保持時間と最小・最大の保持数で決まる。タグと追跡中のコンシューマーは、スナップショットとそのファイルを期限切れから守る。ファイルは、保持中のどのスナップショットからも参照されなくなってから回収される。失敗した書き込みの残りファイルは、別の孤立ファイル掃除の手順で扱う。期限切れの実行タイミングは未確認。
+保持は保持時間と最小・最大の保持数に従う。タグは対応するメタデータと参照ファイルを保持できる。未期限切れのコンシューマーは設定に応じて読み取り位置を保護するが、変更ログだけを保護する設定もある。別ブランチやタグに必要なファイルは、その参照が有効な間は残す。ブランチの削除はメタデータの削除であり、データファイルの即時削除ではない。失敗した書き込みの残りファイルは別の孤立ファイル掃除で扱う。具体的な実行タイミングは未検証。
 
 ## 6. シナリオの見方
 
@@ -47,3 +47,8 @@ Paimon 2.1 のテーブルで、スナップショットから manifest list、m
 - [Amazon EMR Release Guide — Apache Flink](https://docs.aws.amazon.com/emr/latest/ReleaseGuide/emr-flink.html)
 - [Paimon 2.1 — Filesystems](https://paimon.apache.org/docs/2.1/maintenance/filesystems/)
 - [AWS — Shared responsibility](https://docs.aws.amazon.com/wellarchitected/latest/security-pillar/shared-responsibility.html)
+
+- [Paimon 2.1 concurrency control](https://paimon.apache.org/docs/2.1/concepts/concurrency-control/)
+- [Paimon 2.1 snapshot storage specification](https://paimon.apache.org/docs/2.1/concepts/spec/snapshot/)
+- [Paimon 2.1 branch management](https://paimon.apache.org/docs/2.1/maintenance/manage-branches/)
+- [Paimon 2.1 configuration](https://paimon.apache.org/docs/2.1/maintenance/configurations/)

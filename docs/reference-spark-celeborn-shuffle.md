@@ -8,21 +8,21 @@ Celeborn は Spark の ShuffleManager を差し替え、計算側と別の Worke
 
 ## 2. 制御プレーンと配置
 
-Spark Driver 内の LifecycleManager は shuffle の登録、partition の場所、成功した map attempt、コミット状態を保持する。Executor ごとの ShuffleClient はデータの push と取得を担う。初回 push で ShuffleClient が登録を要求し、LifecycleManager は Celeborn Master にスロット割り当てを要求する。Master は Worker の資源を管理し、Worker にスロットを予約して PartitionLocation を作る。Master の HA には Raft を利用できる。Master は通常の shuffle データ経路の中継点ではない。
+Spark Driver 内の LifecycleManager は shuffle の登録、partition の場所、成功した map attempt、コミット状態を保持する。Executor ごとの ShuffleClient はデータの push と取得を担う。初回 push で ShuffleClient が登録を要求し、LifecycleManager は Celeborn Master にスロット割り当てを要求する。Master は Worker の資源を基に割り当て先を決める。その応答を受けた LifecycleManager が Worker に ReserveSlots を送り、Worker は各 PartitionLocation の保存先を準備する。Master の HA には Raft を利用できる。Master は通常の shuffle データ経路の中継点ではない。
 
 ## 3. 書き込み・物理構造
 
 map task はデータを partition 別に分け、ShuffleClient が圧縮・バッファリングして担当 Worker に push する。Worker は同じ reducer partition のバッチをマージしてファイルに書く。Spark 用 ReducePartition ファイルは複数 chunk から成り、メモリ上の index が chunk 開始位置を示す。chunk サイズの既定例は 8 MiB だが設定やバージョンで異なる。push の ACK はディスクへの flush 完了を意味しない。
 
-複製を有効にすると Worker は peer に送信し、peer の ACK を受けてからクライアントに ACK を返す。複製は設定依存であり、常に有効ではない。全 mapper 完了後に LifecycleManager が CommitFiles を送り、Worker はバッファを flush してファイルを閉じる。異なる到着順のため primary と replica の同じ chunk 番号は同一内容とは限らない。
+複製を有効にすると Worker は peer に送信し、peer の ACK を受けてからクライアントに ACK を返す。複製は設定依存であり、常に有効ではない。LifecycleManager が各 map ID の MapperEnd を受け取ると、Worker に CommitFiles を送る。Worker はバッファをファイルに書き出して結果を返し、LifecycleManager は各 PartitionLocation にコミット成功したコピーがあるか確認する。全コピーの成功や永続媒体への同期を意味するわけではない。異なる到着順のため primary と replica の同じ chunk 番号は同一内容とは限らない。
 
 ## 4. 読み取りと後片付け
 
-reduce task は LifecycleManager から reducer のファイル位置を取得し、Worker に OpenStream を送って index を取得し、ChunkFetchRequest でデータを読む。shuffle が不要になれば LifecycleManager が解放を依頼し、Worker の領域を後から回収する。保存された中間データは最終結果や恒久的なテーブルではない。
+reduce task は LifecycleManager から reducer のファイル位置を取得し、Worker に OpenStream を送ってストリームの識別子と chunk の情報を得て、ChunkFetchRequest でデータを読む。Worker はファイル内の読み取り位置を管理するが、クライアントがファイル全体のバイト位置の索引を取得するという意味ではない。shuffle が不要になれば LifecycleManager が解放を依頼し、Worker の領域を後から回収する。保存された中間データは最終結果や恒久的なテーブルではない。
 
 ## 5. 障害と重複
 
-push 失敗時は Revive で新しい epoch の PartitionLocation に切り替え、fetch 失敗時は設定された回数の再試行や利用可能な replica への切り替えを行う。ディスク不足・大きな partition では分割される場合がある。map ID・attempt ID・batch ID と成功 attempt の情報を使い、再試行や投機実行による重複を読み取り時に除外する。読み取り失敗や複製喪失など全障害を隠蔽する保証ではなく、復旧不能なら Spark 側の再試行・再計算が必要になる。
+push 失敗時は Revive で新しい epoch の PartitionLocation に切り替え、fetch 失敗時は設定された回数の再試行や利用可能な replica への切り替えを行う。ディスク不足・大きな partition では分割される場合がある。読み取りでは map ID ごとに LifecycleManager が MapperEnd で記録した attempt のバッチを選び、batch ID で再送の重複を除く。Spark が採用した attempt を問い合わせるわけではない。読み取り失敗や複製喪失など全障害を隠蔽する保証ではなく、復旧不能なら Spark 側の再試行・再計算が必要になる。
 
 ## 6. Spark 設定と運用
 

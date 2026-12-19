@@ -6,7 +6,7 @@ Deferrable オペレーターが待機を Triggerer に渡し、完了イベン�
 
 ## 2. defer() で Worker を手放す
 
-通常のオペレーターやセンサーは、待っている間も Worker スロットを占有する。Deferrable オペレーターは `self.defer(trigger, method_name, kwargs, timeout)` を呼ぶ。これは `TaskDeferred` 例外を送出し、オペレーターを Worker から外す。Task Instance は `deferred` になる。待機中は Worker スロットを占有せず、既定ではプールスロットも占有しない。再開時に引き継がれるのは、`method_name` と `kwargs` で渡した値だけである。
+通常のオペレーターやセンサーは、待っている間も Worker スロットを占有する。Deferrable オペレーターは `self.defer(trigger, method_name, kwargs, timeout)` を呼ぶ。これは `TaskDeferred` 例外を送出し、オペレーターを Worker から外す。Task Instance は `deferred` になる。待機中は Worker スロットを占有せず、既定ではプールスロットも占有しない。元のオペレーターのプロセス内の状態は引き継がない。再開先は `method_name`、引き継ぐ任意の追加引数は `kwargs` で指定する。
 
 ## 3. Triggerer と asyncio
 
@@ -14,7 +14,7 @@ Trigger は別プロセスの Triggerer で動く。Scheduler とは別に、最
 
 ## 4. イベントから再開まで
 
-TriggerEvent が出ると、Scheduler が Task Instance を再度キューに入れる。Worker は `method_name`（next_method）を `context` と `event` 付きで呼ぶ。そのメソッドから戻ると Task が完了する。`defer()` の `timeout` を超えると Task Instance は失敗する。`execution_timeout` は deferred の時間を含む総実行時間に掛かる。
+通常の再開イベントでは、Triggerer が渡した TriggerEvent のペイロードを Task Instance の next_kwargs に保存し、その状態を scheduled にする。Scheduler が再度キューに入れ、Worker は `method_name`（next_method）を `context` と `event` 付きで呼ぶ。再開メソッドが正常に終了すれば Task は完了するが、そのメソッドで再び defer することもできる。`defer()` の `timeout` を超えると Task Instance は失敗する。`execution_timeout` は deferred の時間を含む総実行時間に掛かる。
 
 ## 5. 制約と冗長化
 
@@ -32,7 +32,7 @@ TriggerEvent が出ると、Scheduler が Task Instance を再度キューに入
 
 ## 7. 実装例：自前の Celery Executor・Triggerer・PostgreSQL
 
-自前 Linux 上で Scheduler と CeleryExecutor、Celery Worker、Triggerer を別プロセスで動かす。PostgreSQL が deferred の状態、Trigger、TriggerEvent を保持する。Redis と API Server の経路は図 1（Scheduler と Executor）に任せ、本図では省く。
+自前 Linux 上で Scheduler（CeleryExecutor を内蔵）、Celery Worker、Triggerer を別プロセスで動かす。PostgreSQL メタデータ DB に deferred の Task Instance とシリアライズした Trigger を保存し、通常の再開ではイベントのペイロードを Task Instance の再開引数に保存する。TriggerEvent の独立した永続ログを表すものではない。Redis と API Server の経路は図 1（Scheduler と Executor）で扱い、本図では省く。
 
 | 機能 | 担い手 |
 | --- | --- |
@@ -49,3 +49,6 @@ Trigger の起動数、Triggerer の台数、実機の動作は未検証であ�
 - [Deferring Operators and Triggers](https://airflow.apache.org/docs/apache-airflow/stable/authoring-and-scheduling/deferring.html)
 - [Airflow Celery Executor](https://airflow.apache.org/docs/apache-airflow-providers-celery/stable/celery_executor.html)
 - [Airflow Architecture Overview](https://airflow.apache.org/docs/apache-airflow/stable/core-concepts/overview.html)
+
+- [Airflow 3.4.1 Deferrable Operators and Triggers](https://airflow.apache.org/docs/apache-airflow/3.4.1/authoring-and-scheduling/deferring.html)
+- [Airflow 3.4.1 trigger event handling](https://github.com/apache/airflow/blob/3.4.1/airflow-core/src/airflow/models/trigger.py)

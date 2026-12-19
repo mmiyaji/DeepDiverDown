@@ -6,7 +6,7 @@ RKE2 は Kubernetes のディストリビューションで、ノードの役割
 
 ## 2. 固定登録アドレスと制御プレーン
 
-Agent は固定アドレスを通じて Server に登録し、kubelet は Agent のクライアント側負荷分散を介して API に接続する。Server 側の Kubernetes API、コントローラー、スケジューラーが希望状態を扱い、etcd にクラスターの状態を保持する。図の Server と etcd は論理的な役割を表す。
+Agent は固定アドレスの登録用 TCP 9345 を通じて Server に参加し、kubelet は Agent のクライアント側負荷分散を介して Kubernetes API の TCP 6443 に接続する。この例では外部の Kubernetes API 利用にも固定アドレスの 6443 を使う。Server 側の API、コントローラー、スケジューラーが希望状態を扱い、etcd にクラスター状態を保持する。図の Server と etcd は論理的な役割を表す。
 
 ## 3. Agent で注文 API を起動
 
@@ -35,7 +35,7 @@ Deployment が注文 API の Pod を用意し、スケジューラーが配置�
 
 TLS の SAN に固定アドレスを含める。トークンは秘密情報として扱う。RKE2 の構成自体は Rancher Manager なしでも成立する。
 
-各 server のデータディレクトリを永続ディスクに置く。障害復旧に備え、クラスタ状態の etcd スナップショットと復元に必要な server トークンを保管する。
+各 server のデータディレクトリを永続ディスクに置く。障害復旧に備え、etcd スナップショットと、取得時に使用していた元の server トークンを安全に保管する。agent 参加専用のトークンを分けた場合は、それで server トークンを代用できない。
 
 利用者は VM と RKE2 server・agent、外部ロードバランサー、トークン、バックアップを運用する。kubectl で Kubernetes API のリソースを操作し、RKE2 の設定と更新を管理する。agent は固定アドレスで登録し、kubelet の API 接続は agent のクライアント側ロードバランサーを経由する。
 

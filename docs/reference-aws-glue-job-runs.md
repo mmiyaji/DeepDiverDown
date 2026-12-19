@@ -6,7 +6,7 @@ Glue の Spark ETL ジョブ 1 回分の実行を扱う。起動要求、ワー�
 
 ## 2. 起動と設定
 
-ジョブ定義はスクリプトの S3 パス、IAM ロール、AWS Glue バージョン、ワーカータイプ、ワーカー数、ブックマーク、リトライ回数（0〜10）、タイムアウトを持つ。実行はこの定義と、起動時に上書きしたパラメーターで始まる。同時実行数の既定は 1 で、上限に達すると実行はエラーになる。ジョブ実行のキューイングを有効にすると、リソース不足時に失敗せず待機する。タイムアウトに達した実行は再試行されない。出典 [Spark ジョブのプロパティ](https://docs.aws.amazon.com/glue/latest/dg/add-job.html)
+ジョブ定義はスクリプトの S3 パス、IAM ロール、AWS Glue バージョン、ワーカータイプ、ワーカー数、ブックマーク、リトライ回数（0〜10）、タイムアウトを持つ。実行はこの定義と、起動時に上書きしたパラメーターで始まる。ジョブごとの同時実行数の上限は既定で 1。キューイングが無効なら、上限に達した状態で起動するとエラーになる。キューイングを有効にすると、同時実行数の上限や一時的なリソース不足により、対象の実行が待機することがある。AWS の説明では、キューでの再試行は最大 15 分または 10 回のうち早い方までで、起動や成功を保証しない。この再試行は、実行開始後のタイムアウトとは別であり、タイムアウトに達した実行は再試行されない。出典 [Spark ジョブのプロパティ](https://docs.aws.amazon.com/glue/latest/dg/add-job.html)
 
 ## 3. ワーカーと DPU
 
@@ -20,15 +20,15 @@ Glue の Spark ETL ジョブ 1 回分の実行を扱う。起動要求、ワー�
 
 ## 5. 結果とログ
 
-Executor が出力先へ書く。CloudWatch への指標はジョブ設定の Job metrics で有効にする。継続的ログを有効にしないと、ログは完了後にしか見られない。Spark UI はログの出力先を指定して有効にする。出典 [Spark ジョブのプロパティ](https://docs.aws.amazon.com/glue/latest/dg/add-job.html)
+Executor が出力先へ書く。CloudWatch への指標はジョブ設定の Job metrics で有効にする。AWS Glue 5.0 のジョブはリアルタイムログに対応する。以前のバージョンでの実行中のログは、対応する継続的ログの設定に従う。Spark UI はログの出力先を指定して有効にする。出典 [Spark ジョブのプロパティ](https://docs.aws.amazon.com/glue/latest/dg/add-job.html)
 
 ## 6. シナリオ
 
-`run-and-bookmark` を順に選ぶ。起動要求と設定からワーカーが確保され、ドライバーがブックマークを取得し、Executor が未処理の入力を読んで出力する。成功時にブックマークが進み、次回の実行は新しい入力だけを読む。
+`run-and-bookmark` を順に選ぶ。起動要求と設定からワーカーが確保され、ドライバーがブックマークを取得し、Executor が未処理の入力を読んで出力する。成功時にブックマークが進み、次回の実行では、S3 の新規ファイルや前回から更新されたファイルが入力の対象になる。ブックマークは出力の重複排除を保証しない。
 
 ## 7. 実装例：AWS Glue の Spark ジョブ
 
-Glue の Spark ジョブを G.1X ワーカーで実行する代表例である。S3 の入力を読み、ブックマークを有効にして新しいファイルだけを処理し、別の S3 プレフィックスへ書く。公式資料を組み合わせた構成で、実動作は未検証である。
+Glue の Spark ジョブを G.1X ワーカーで実行する代表例である。S3 の入力を読み、ブックマークを有効にして新規または更新されたファイルを処理し、別の S3 プレフィックスへ書く。公式資料を組み合わせた構成で、実動作は未検証である。
 
 | 機能 | 担い手 |
 | --- | --- |
@@ -52,3 +52,5 @@ Glue の Spark ジョブを G.1X ワーカーで実行する代表例である�
 - [Tracking processed data using job bookmarks](https://docs.aws.amazon.com/glue/latest/dg/monitor-continuations.html)
 - [AWS Glue How it works](https://docs.aws.amazon.com/glue/latest/dg/how-it-works.html)
 - [Logging and monitoring in AWS Glue](https://docs.aws.amazon.com/glue/latest/dg/logging-and-monitoring.html)
+
+- [AWS Glue real-time logging by version](https://docs.aws.amazon.com/glue/latest/dg/monitor-continuous-logging.html)

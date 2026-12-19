@@ -8,7 +8,7 @@ TimescaleDB は PostgreSQL 拡張であり、SQL と hypertable を利用する�
 
 入力行は該当する時間範囲の chunk に保存される。Hypercore では rowstore と columnstore を利用し、ポリシーを設定して対象 chunk を列化する。segmentby と orderby は列化されたデータのグループと順序を決める。
 
-continuous aggregate は時間幅別の集計を増分更新する。更新ポリシーと遅延到着を設計する。real-time aggregate は 2.13 以降の既定で無効。列化は別ストレージへの移行とは限らない。
+continuous aggregate は時間幅別の集計を増分更新する。2.13 以降に既定で無効の real-time aggregate を有効にすると、実体化済みの範囲より新しい生データをクエリ時に足す。実体化済みの時間枠への遅延到着は、対象を含む更新が必要。列化は別ストレージへの移行を意味しない。
 
 ## 3. 運用上の注意
 
@@ -33,3 +33,5 @@ Linux 上に PostgreSQL と TimescaleDB 拡張を設定し、クライアント�
 - [Columnstore policy](https://www.tigerdata.com/docs/reference/timescaledb/hypercore/add_columnstore_policy)
 - [Continuous aggregates](https://www.tigerdata.com/docs/learn/continuous-aggregates)
 - [PostgreSQL WAL](https://www.postgresql.org/docs/current/wal-intro.html)
+
+- [Real-time aggregates and historical refresh](https://www.tigerdata.com/docs/learn/continuous-aggregates/real-time-aggregates)

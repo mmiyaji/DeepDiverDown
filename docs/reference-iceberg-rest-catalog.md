@@ -10,11 +10,11 @@ SQL エンジンは REST Catalog の共通 API で namespace やテーブルを�
 
 ## 3. ストレージ上のメタデータとデータ
 
-エンジンはカタログから得たメタデータの場所を使い、オブジェクトストレージの Iceberg メタデータ、Manifest、データファイルを読む。Catalog API はデータそのものを中継するものではない。出典 [REST Catalog](https://iceberg.apache.org/docs/latest/rest-catalog/)
+エンジンは loadTable の応答に含まれるテーブルメタデータを使う。Manifest とデータファイルはオブジェクトストレージから直接読む。Catalog API はデータそのものを中継するものではない。出典 [REST Catalog](https://iceberg.apache.org/docs/latest/rest-catalog/)
 
 ## 4. Change-based commit
 
-REST Catalog は変更ベースのコミットを使い、サーバー側で競合解消やリトライを扱える。ルートメタデータの更新をカタログサービスが管理することで、クライアント間の互換性と信頼性を高める。出典 [REST Catalog Spec](https://iceberg.apache.org/rest-catalog-spec/)
+REST クライアントは変更内容と、現行メタデータが満たすべき事前条件を送る。サーバーが条件を検証し、新しいルートメタデータを作成して公開する。条件不成立なら更新は拒否される。再試行可能な競合では最新状態を読み直して変更を再適用する。応答不明時は結果を照会するか、サーバーが対応する冪等性機構を使い、無条件には再送しない。出典 [REST Catalog Spec](https://iceberg.apache.org/rest-catalog-spec/)
 
 ## 5. セキュリティと拡張
 
@@ -47,7 +47,7 @@ Polaris の公式 Trino ガイドに沿って、Trino Iceberg コネクタから
 
 ## 8. 実装例：AWS の EMR on EC2・Glue Iceberg REST・S3
 
-EMR 7.5.0 以降でサポートされる Iceberg REST 接続を使い、同一アカウントの Glue Data Catalog に S3 上の Iceberg v2 テーブルを登録する例。Spark ジョブを EMR の EC2/YARN 上で実行し、`SparkCatalog` の接続方式に `rest` を指定する。接続先はリージョン固有の Glue の `/iceberg` エンドポイントで、カタログ ID と SigV4 の署名名 `glue` を設定する。
+EMR 7.5.0 以降でサポートされる Iceberg REST 接続を使い、同一アカウントの Glue Data Catalog を使い、Spark の CREATE TABLE で S3 上に Iceberg v2 テーブルを作る例。既存の Iceberg メタデータを取り込む操作の例ではない。Spark ジョブを EMR の EC2/YARN 上で実行し、`SparkCatalog` の接続方式に `rest` を指定する。接続先はリージョン固有の Glue の `/iceberg` エンドポイントで、カタログ ID と SigV4 の署名名 `glue` を設定する。
 
 | 機能配置 | AWS での担い手 |
 |---|---|

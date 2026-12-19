@@ -1,7 +1,7 @@
 # Slack のリアルタイムメッセージング（2023 年公開記事）
 
 ## 1. 対象と範囲
-Slack Engineering が 2023 年 4 月 11 日に公開した [Real-time Messaging](https://slack.engineering/real-time-messaging/) に記載された、オンラインのクライアントへメッセージやイベントを配信する構成。記事の公開時点の説明であり、現在の Slack の内部構成を保証するものではない。データベースの製品、永続化の詳細、配送保証や正確な再送方式は記事から特定しない。
+Slack Engineering が 2023 年 4 月 11 日に公開した [Real-time Messaging](https://slack.engineering/real-time-messaging/) に記載された、オンラインのクライアントへメッセージやイベントを配信する構成。記事の公開時点の説明であり、現在の Slack の内部構成を保証するものではない。Slack クライアント内部の通信経路であり、外部アプリ向けの公開 RTM API の説明ではない。データベースの製品、永続化の詳細、配送保証や正確な再送方式は記事から特定しない。
 
 ## 2. 構成部品と接続
 - **クライアント**は起動時に Webapp からトークンと接続情報を取得し、近いリージョンに WebSocket を確立する。

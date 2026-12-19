@@ -10,9 +10,9 @@
 
 ## 3. 同期、検索と権限
 
-Delta Sync Index は対応するソーステーブルの変更を同期する。Continuous は自動同期し、Triggered は明示的な同期を実行する。Direct Vector Access Index は利用者が API または SDK で更新する。埋め込みを Databricks が生成する方法と、事前生成した埋め込みを使う方法を選べる。[索引の作成](https://docs.databricks.com/aws/en/ai-search/create-ai-search)・[同期 API](https://docs.databricks.com/api/ai-search/v1/index)
+Delta Sync Index は対応するソーステーブルの変更を同期する。Continuous は自動同期し、Triggered は作成時と明示的な同期要求時に動く。Storage Optimized エンドポイントは Triggered のみ対応する。Direct Vector Access Index は利用者が API または SDK で更新する。埋め込みを Databricks が生成する方法と、事前生成した埋め込みを使う方法を選べる。[索引の作成](https://docs.databricks.com/aws/en/ai-search/create-ai-search)・[同期 API](https://docs.databricks.com/api/ai-search/v1/index)
 
-検索は ANN、ハイブリッド、全文検索の方式があり、利用条件を確認する。索引の利用者には Unity Catalog のカタログとスキーマの使用権限および索引の SELECT 権限が必要で、埋め込みエンドポイントにも権限が必要な場合がある。[検索方法と権限](https://docs.databricks.com/aws/en/ai-search/query-ai-search)
+検索方式は ANN、ハイブリッド、全文キーワード検索（Beta）があり、エンドポイントと索引構成ごとの利用条件を確認する。索引の利用者には Unity Catalog のカタログとスキーマの使用権限および索引の SELECT 権限が必要で、埋め込みエンドポイントにも権限が必要な場合がある。索引へのアクセス権を、元表の行・列レベル権限の継承とみなさない。[検索方法と権限](https://docs.databricks.com/aws/en/ai-search/query-ai-search)
 
 ## 4. 実装例：AWS 上のエージェントと Databricks Delta Sync
 
@@ -46,4 +46,4 @@ AWS 上の原本文書を S3 に保存し、Delta テーブルに取り込んだ
 
 ## 5. 点検
 
-検索結果の関連性、索引の同期遅延、埋め込みモデル、利用者の権限、出典の表示を評価する。MCP の AI Search 接続は公式資料上 Public Preview のため、利用時に提供状況と条件を確認する。[AI Search MCP](https://docs.databricks.com/aws/en/agents/mcp-tools/ai-search)
+検索結果の関連性、索引の同期遅延、埋め込みモデル、利用者の権限、出典の表示を評価する。AI Search MCP サーバーは公式資料上 Public Preview で、索引の照会には Databricks 管理の埋め込みが必要。図の Python エージェントはこの MCP 接続ではなく AI Bridge の検索ツールを使う。[AI Search MCP](https://docs.databricks.com/aws/en/agents/mcp-tools/ai-search)

@@ -4,7 +4,7 @@ reference:
   objectives:
     - メタデータを SQL データベースに置き、データを Parquet に置く分担を説明する。
     - スナップショットからデータファイルと削除ファイルを選んで読む流れを追う。
-    - 書き込みが Parquet の書き出しと 1 回の SQL トランザクションのコミットで成り立つことを理解する。
+    - インライン化しない書き込みでは、Parquet の書き出しと 1 回の SQL トランザクションのコミットに分かれることを理解する。
   sources:
     - {title: DuckLake 1.0, url: 'https://duckdb.org/2026/04/13/ducklake-10.html'}
     - {title: DuckLake, url: 'https://ducklake.select/'}
@@ -29,7 +29,7 @@ nodes:
   files: {label: ファイル一覧と統計, kind: db, tier: catalogdb, x: 7.5, y: 1.5, description: データファイルの位置と、表・ファイルごとの列統計を持つ。, evidence: [{type: doc, ref: docs/reference-ducklake.md#§3}]}
   inline: {label: インライン化した行, kind: db, tier: catalogdb, x: 10.5, y: 1.5, description: 小さな変更を Parquet にせず、メタデータ側に直接置いた行。, evidence: [{type: doc, ref: docs/reference-ducklake.md#§5}]}
   data: {label: Parquet データファイル, kind: file, drill: parquet-internals, tier: storage, x: 3, y: 1.5, description: 表の行を持つ Parquet。, evidence: [{type: doc, ref: docs/reference-ducklake.md#§4}]}
-  delete: {label: 削除ファイル, kind: file, tier: storage, x: 8, y: 1.5, description: 削除した行を記録する Parquet。更新は削除と挿入の組で表す。, evidence: [{type: doc, ref: docs/reference-ducklake.md#§4}]}
+  delete: {label: 削除ファイル, kind: file, tier: storage, x: 8, y: 1.5, description: 既定は行位置を記録する Parquet 削除ファイル。DuckLake 1.1 では実験的なオプションで Puffin の削除ベクトルも選べる。更新は削除と挿入の組で表す。, evidence: [{type: doc, ref: docs/reference-ducklake.md#§4}]}
 links:
   - {id: attach, from: client, to: catalog, label: ATTACH で接続, evidence: [{type: doc, ref: docs/reference-ducklake.md#§2}]}
   - {id: resolve, from: catalog, to: snapshot, label: 現行スナップショットを選択, evidence: [{type: doc, ref: docs/reference-ducklake.md#§3}]}
@@ -54,7 +54,7 @@ scenarios:
     label: 行を書き込む
     evidence: [{type: doc, ref: docs/reference-ducklake.md#§6}]
     steps:
-      - {links: [write], note: クライアントが新しい Parquet をデータの保存先へ書き出す。この時点ではどのスナップショットからも見えない。}
+      - {links: [write], note: この図はインライン化しない書き込みを示す。クライアントが新しい Parquet をデータの保存先へ書くが、まだ新しいスナップショットでは読めない。}
       - {links: [commit], note: ファイルの登録とスナップショットの追加を 1 つの SQL トランザクションでコミットする。成功した時点で読み手に見える。}
 unknowns:
   - id: UNK-01
@@ -64,7 +64,7 @@ unknowns:
     text: MotherDuck が管理するカタログ DB の実体（どの SQL データベースか）は公開資料で確認できていない。
     refs: [catalog]
   - id: UNK-03
-    text: スナップショットの失効とファイル削除に使う関数名と引数は、今回取得した資料の範囲では確認できていない。
+    text: スナップショットの失効とファイルの掃除には別の関数がある。この実装例での保持期間と保守手順は未検証。
     refs: [maint]
   - id: UNK-04
     text: MotherDuck の DuckLake でメンテナンス（結合・失効・掃除）を誰がいつ実行するかは、取得した資料で確認できていない。
@@ -110,7 +110,7 @@ implementations:
         x: 10
         y: 5
         realizes: [data, delete]
-        description: Parquet のデータファイルと削除ファイルを置く。クライアントと同じパスで参照できる必要がある。
+        description: Parquet のデータファイルと該当する削除ファイルを置く。クライアントから同じパスで参照できる必要がある。
         evidence: [{type: doc, ref: 'docs/reference-ducklake.md#§9'}]
     links:
       - {id: sh-meta, from: sh-duckdb, to: sh-pg, label: メタデータを読み書き, realizes: [attach, commit], replace: true}

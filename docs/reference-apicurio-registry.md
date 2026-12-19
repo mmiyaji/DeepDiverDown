@@ -13,7 +13,7 @@ Apicurio Registry は、イベントのスキーマと API 定義を共有する
 - **Core Registry API v3**：REST API。ベースパスは `/apis/registry/v3`。グループ、アーティファクト、バージョン、ルール、検索、管理（`/admin/export`・`/admin/import`）を扱う。API ドキュメントは `/apis` で見られる。
 - **Web コンソール**：スキーマの閲覧・検索・追加とルールの設定ができる。バックエンドとは別のコンポーネントで、コンテナイメージも別に配布される。
 - **ほかのクライアント**：コマンドライン、Maven プラグイン、各言語の SDK。
-- **Confluent 互換 API**：`/apis/ccompat/v7`（`/apis/ccompat/v8` も対応）に `schema.registry.url` を向ければ、Confluent のクライアントを使える。subject は既定グループのアーティファクト ID になり、スキーマ ID は既定では contentId になる。Schema Linking、Data Contract、KEK/DEK は未対応。
+- **Confluent 互換 API**：`/apis/ccompat/v7`（`/apis/ccompat/v8` も対応）に `schema.registry.url` を向ければ、Confluent のクライアントを使える。subject はグループを指定しなければ既定グループのアーティファクト ID に対応する。グループ指定やグループ名を含む subject の扱いは互換 API の設定に従う。互換 API のスキーマ ID は既定で contentId だが、`apicurio.ccompat.legacy-id-mode.enabled=true` では globalId になる。Schema Linking、Data Contract、KEK/DEK は未対応。
 - **Kafka クライアントの SerDes**：Java の Serializer / Deserializer が、Producer と Consumer の中から Registry の API を呼ぶ。Kafka Connect 用の Avro・JSON Schema コンバーターもある。
 
 ## 3. 情報モデル：グループ・アーティファクト・バージョン
@@ -35,7 +35,7 @@ Apicurio Registry は、イベントのスキーマと API 定義を共有する
 ルールは、新しいバージョンを受け入れる前に通すべき検査である。種類は `VALIDITY`（構文と意味）、`COMPATIBILITY`（過去のバージョンとの互換性）、`INTEGRITY`（参照の整合性）、`GOVERNANCE`（データコントラクトのメタデータ）。
 
 - 設定できる範囲は、グローバル、グループ、アーティファクトの 3 つ。アーティファクト、グループ、グローバルの順に優先する。優先は種類ごとに判定する。継承したルールを止めるには、下位の範囲で同じルールを `NONE` にする。
-- 既定のグローバルルールは `apicurio.rules.global.<ルール名>`（`compatibility`・`validity`・`integrity`・`governance`）で設定できる。
+- 既定のグローバルルールは `apicurio.rules.global.<rule-name>`（`compatibility`・`validity`・`integrity`・`governance`）で設定できる。
 - 新しいバージョンの追加、ドラフトの公開、`dryRun=true` の検査で適用される。違反は HTTP 400 と `ruleViolation` で返る。ルールを変えても、登録済みのバージョンは再検査されない。
 
 互換性の中身は「互換性ルールとバージョン管理」で扱う。

@@ -8,7 +8,7 @@ TiDB は SQL を解析・実行する計算層、TiKV は分散トランザク�
 
 行と索引を KV キーに変換し、連続するキー範囲を Region として分ける。各 Region のレプリカは Raft グループを構成し、複数 TiKV ノードに配置できる。Region の複製数と配置は設定による。
 
-TiFlash は任意の列指向ストレージで、対象テーブルへのレプリカ設定後に TiKV から Raft learner として複製される。配置しただけではすべての表に自動でレプリカができるわけではない。SQL プランが TiKV／TiFlash のいずれを使うかは設定・コスト・利用可否による。
+TiFlash は任意の列指向ストレージで、対象表を設定してから TiKV のデータを非投票の Raft learner として非同期に複製する。読み取りは要求されたスナップショットに必要な複製進捗を確認してから実行するため、非同期複製は古い結果を無条件に返すという意味ではない。TiDB は設定・コスト・レプリカの利用可否に応じて TiKV、TiFlash、または両方をプランに選べる。
 
 ## 3. 運用上の注意
 
@@ -34,3 +34,5 @@ TiUP playground は TiDB、PD、TiKV、TiFlash を同一ホストで試す開発
 - [TiKV RocksDB overview](https://docs.pingcap.com/tidb/stable/rocksdb-overview/)
 - [TiFlash replicas](https://docs.pingcap.com/tidb/stable/create-tiflash-replicas/)
 - [TiUP playground](https://docs.pingcap.com/tidb/stable/tiup-playground/)
+
+- [TiFlash consistency and replica placement](https://docs.pingcap.com/tidb/stable/tiflash-overview/)

@@ -25,7 +25,7 @@ Trino 484 の公式ドキュメントを基準に、1 つの SQL が Stage・Tas
 - Coordinator が Connector に対象テーブルの Split 一覧を問い合わせ、どの Task がどの Split を処理するかを管理する。
 - Iceberg Connector では、`iceberg.max-split-size` が Split の目標最大サイズ（厳密な上限ではない）、`iceberg.split-manager-threads` が Split 生成のスレッド数を決める。
 
-## 5. Task・Driver・Operator
+## 5. Tasks, Drivers, and Operators
 
 - **Task**：Stage の実行単位。Worker に分散され、Split を処理し、複数の Driver を並列に走らせる。
 - **Driver**：メモリ上で動く Operator の並び。入力と出力を 1 つずつ持ち、Trino で最も小さい並列の単位。
@@ -42,7 +42,7 @@ Trino 484 の公式ドキュメントを基準に、1 つの SQL が Stage・Tas
 ## 7. スケジューリング
 
 - `query.execution-policy` は Stage の起動順を決める。`phased`（既定）は Stage 間の依存で詰まらないよう順に起動し、`all-at-once` は全 Stage を同時に起動する。
-- 結合の方式（`join_distribution_type`）は、broadcast（ビルド側全体を各ノードへ）と partitioned（結合キーで両側を再分配）から、既定では結合ごとに自動で選ぶ。これが Exchange の形を変える。
+- 結合の方式（`join_distribution_type`）は、broadcast（ビルド側全体を各ノードへ）と partitioned（結合キーで両側を再分配）から選ぶ。既定の `AUTOMATIC` では結合ごとにコストで選び、コストを計算できない場合はハッシュ分散の結合を使う。選んだ方式が Exchange の形を変える。
 
 ## 8. 実装例：EKS 上の Trino・Glue Catalog・S3
 
@@ -56,7 +56,7 @@ Trino 484 の公式ドキュメントを基準に、1 つの SQL が Stage・Tas
 | 末端・中間・ルート Stage の Task、Driver、Exchange | Trino Worker Pods |
 | データソース | Amazon S3 上の Iceberg テーブル |
 
-Split の一覧は Coordinator の Iceberg Connector が S3 上のメタデータから作り、Worker Pod の Task に割り当てる。Worker 間の Exchange は Pod 間の通信で行われる。Pod 間の通信経路の詳細は資料で確認していない。
+Coordinator は Iceberg Connector を使って S3 上のメタデータから Split を列挙し、Worker Pod の Task に割り当てる。Worker 間の Exchange は Pod 間の通信で行われる。Pod 間の通信経路の詳細は資料で確認していない。
 
 AWS が EKS 制御プレーンと EC2・Glue・S3 の基盤を運用する。利用者は Kubernetes API、ノードグループ、Trino の配置・設定・更新、カタログ、S3 データ、IAM 権限を管理する。図は公式資料を組み合わせた代表例で、実動作は未検証。バージョン互換性、ネットワーク経路、クライアントの公開方式は未確認。
 
@@ -73,4 +73,5 @@ AWS が EKS 制御プレーンと EC2・Glue・S3 の基盤を運用する。利
 - [Trino · Task properties](https://trino.io/docs/current/admin/properties-task.html)
 - [Trino · Query management properties](https://trino.io/docs/current/admin/properties-query-management.html)
 - [Trino · Cost-based optimizations](https://trino.io/docs/current/optimizer/cost-based-optimizations.html)
+- [Trino 484 join distribution properties](https://github.com/trinodb/trino/blob/484/docs/src/main/sphinx/admin/properties-general.md)
 - [Trino · Iceberg connector](https://trino.io/docs/current/connector/iceberg.html)

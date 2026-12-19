@@ -31,19 +31,19 @@ DocDB はテーブルをタブレットという複数のシャードとして�
 
 ## 5. トランザクション
 
-DocDB の更新は、単一行も複数ノードにまたがるものも、すべてトランザクションとして扱う。自動コミットでは 1 文が 1 トランザクションになる。各ノードのハイブリッド論理クロック（HLC）は物理時刻と論理部分の組で、RPC のたびに値を交換して高いほうへ合わせる。トランザクションは HLC から決めた時刻の版を MVCC で読み、行ロックを取らない。未コミットの値は通常の値とは別の領域に暫定レコードとして置き、部分的に適用された状態を他のノードから見せない。トランザクションステータステーブルと分離レベルの扱いは未確認。
+DocDB は単一行の更新にも ACID のセマンティクスを提供する。条件を満たす単一行・単一タブレットの更新は、分散トランザクションのステータスタブレットを使わない高速経路を通る。分散トランザクションでは暫定レコードを置き、ステータスタブレットでコミット状態を Raft により確定する。各タブレットへの適用は後から進んでも、読み取りには部分的なコミットを見せない。MVCC はハイブリッド論理クロック（HLC）に基づく版を使う。YSQL は明示的な行ロックにも対応し、分離レベルや READ COMMITTED の有効化はバージョン・配備設定に依存する。
 
 - [Distributed transactions overview](https://docs.yugabyte.com/preview/architecture/transactions/transactions-overview/)
 
 ## 6. Raft による複製と耐久性
 
-タブレットごとに Raft グループがあり、リーダー 1 つがユーザーの書き込みを受けてフォロワーに複製する。フォロワーはホットスタンバイになる。多数のタブレットピアが Raft ログに永続化した時点で、書き込みが適用され読めるようになる。ログは、データがディスクに載った後にバックグラウンドで削除される。障害を f 個のフォールトドメインまで許容するには RF を 2f+1 以上にする（RF 3〜4 で 1 件、RF 5〜6 で 2 件）。強い一貫性の読み取りはリーダーを通り、フォロワーは緩い保証で読み取りを返せる。公式資料はゾーン障害時に RPO 0、RTO 約 3 秒としている（公式の記載であり、本資料では測定していない）。リーダーリースの詳細は未確認。
+タブレットごとに Raft グループがあり、リーダーが書き込みをフォロワーへ複製する。ログの過半数への永続化はタブレット単位であり、DocDB への適用や複数タブレットの取引全体の可視化は別の段階である。f 個の障害に耐えるには最低 2f+1 個の投票レプリカが必要で、フォールトドメインへの配置と残存クォーラムも条件になる。リーダーが強い一貫性で応答する経路と、フォロワーが許容される古い時点で応答する経路を区別する。公式資料のゾーン障害時の RPO 0 と RTO 約 3 秒は適切に配置した同期構成の説明で、本例の測定値、一般的な SLA、xCluster の保証ではない。
 
 - [Replication in DocDB](https://docs.yugabyte.com/preview/architecture/docdb-replication/replication/)
 
 ## 7. xCluster（ユニバース間の非同期複製）
 
-2 つのユニバース間で DocDB 層の WAL レコードを非同期に複製する。1 本の流れは送信元から送信先への一方向で、逆向きにもう 1 本張ると双方向になる。YSQL と YCQL の両方に対応する。非トランザクションモードは送信先でも書き込めるが、直近の複製データの読み取りが不整合になりうる（YCQL はこのモードのみ）。YSQL 限定のトランザクションモードは送信先を読み取り専用にし、通常は 1〜2 秒に複製遅延を足した遅れの安全時刻で読む。リードレプリカとの違いは未確認。
+DocDB の WAL をユニバース間で非同期に複製する。各ストリームは一方向で、逆方向のストリームを作る場合も同じ行への競合する書き込みが自動で解決されるとは限らない。非トランザクションモードは YSQL と YCQL に対応し、送信先でも書き込めるが、複数タブレットのコミットの一部が先に見える場合がある。YSQL のトランザクションモードでは、対象データの送信先を読み取り専用とし、複製が揃った安全時刻のスナップショットを返す。遅れは複製進捗によって変わり、非同期フェイルオーバーの RPO はゼロと限らない。設定・対応バージョンは採用時に確認する。
 
 - [xCluster replication](https://docs.yugabyte.com/preview/architecture/docdb-replication/async-replication/)
 
@@ -58,3 +58,8 @@ DocDB の更新は、単一行も複数ノードにまたがるものも、す�
 | ユニバース間の複製 | 別ユニバースへの xCluster |
 
 利用者が自前のサーバーで YB-Master、YB-TServer、OS、ディスクを運用する構成。公式資料に基づく代表例であり、導入事例や動作検証済みの構成ではない。YB-Master と YB-TServer を 3 台とする台数は RF 3 を前提にした例示で、ゾーン配置、TLS・認証、バージョンは未確認。マネージド版（YugabyteDB Aeon）は取得した資料で確認していないため、実装例にしていない。
+
+- [YugabyteDB single-row transactions](https://docs.yugabyte.com/stable/architecture/transactions/single-row-transactions/)
+- [YugabyteDB transaction I/O path](https://docs.yugabyte.com/stable/architecture/transactions/transactional-io-path/)
+- [YugabyteDB isolation levels](https://docs.yugabyte.com/stable/architecture/transactions/isolation-levels/)
+- [YugabyteDB transactional xCluster](https://docs.yugabyte.com/stable/deploy/multi-dc/async-replication/async-replication-transactional/)

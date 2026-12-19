@@ -19,12 +19,12 @@ nodes:
   client: {label: クライアント, kind: client, tier: flow, x: 1, y: 5, description: YSQL は PostgreSQL 互換、YCQL は Cassandra 系の API で接続する。, evidence: [{type: doc, ref: docs/reference-yugabytedb.md#§2}]}
   ysql: {label: YSQL（PostgreSQL 互換 API）, kind: service, tier: flow, x: 7, y: 3, description: PostgreSQL のクエリ層を再利用するリレーショナル API。, evidence: [{type: doc, ref: docs/reference-yugabytedb.md#§2}]}
   ycql: {label: YCQL（Cassandra 系 API）, kind: service, tier: flow, x: 7, y: 7, description: Cassandra QL を起源にもつ準リレーショナル API。ハッシュシャーディングのみ。, evidence: [{type: doc, ref: docs/reference-yugabytedb.md#§2}]}
-  txn: {label: トランザクション（ハイブリッド時刻・MVCC）, kind: service, tier: flow, x: 13, y: 5, description: 更新は単一行も含めてすべてトランザクションとして扱う。HLC で決めた時刻で MVCC の版を読む。, evidence: [{type: doc, ref: docs/reference-yugabytedb.md#§5}]}
+  txn: {label: トランザクション（ハイブリッド時刻・MVCC）, kind: service, tier: flow, x: 13, y: 5, description: 単一行は条件により高速経路を使う。分散トランザクションは暫定レコードとステータスタブレットを使う。HLC に基づく MVCC 版を読み、明示的な行ロックにも対応する。, evidence: [{type: doc, ref: docs/reference-yugabytedb.md#§5}]}
   master: {label: YB-Master, kind: service, tier: flow, x: 19, y: 1.5, description: カタログ管理とクラスタの調整を担い、バックグラウンド処理を実行する。, evidence: [{type: doc, ref: docs/reference-yugabytedb.md#§3}]}
   tserver: {label: YB-TServer, kind: service, tier: flow, x: 19, y: 5, description: ノード上のタブレットを保持・管理する。, evidence: [{type: doc, ref: docs/reference-yugabytedb.md#§3}]}
   tablet: {label: タブレット, kind: db, tier: flow, x: 25, y: 5, description: テーブルを分けたシャード。主キーから所属が決まる。ハッシュ（2 バイト空間、最大 64K）またはレンジで分ける。事前・手動・自動（2.18.0 から既定）で分割でき、コロケーションしたテーブルは分割できない。, evidence: [{type: doc, ref: docs/reference-yugabytedb.md#§4}]}
   raft: {label: Raft グループ（リーダー・フォロワー）, kind: service, tier: flow, x: 31, y: 5, description: タブレットごとに 1 リーダーを選び、書き込みをフォロワーへ複製する。RF は障害許容数 f に対して 2f+1 以上。, evidence: [{type: doc, ref: docs/reference-yugabytedb.md#§6}]}
-  wal: {label: Raft ログ（WAL）, kind: db, tier: flow, x: 37, y: 3, description: 多数のタブレットピアが永続化した時点で書き込みが確定する。, evidence: [{type: doc, ref: docs/reference-yugabytedb.md#§6}]}
+  wal: {label: Raft ログ（WAL）, kind: db, tier: flow, x: 37, y: 3, description: タブレットのログは投票レプリカの過半数へ永続化される。これはタブレット単位の耐久性であり、分散トランザクションのコミットや DocDB への適用とは別。, evidence: [{type: doc, ref: docs/reference-yugabytedb.md#§6}]}
   docdb: {label: DocDB（RocksDB ベース）, kind: db, tier: flow, x: 37, y: 7, description: タブレットのデータを保持するドキュメントストア。RocksDB を土台にする。, evidence: [{type: doc, ref: docs/reference-yugabytedb.md#§2}]}
   xcluster: {label: xCluster（ユニバース間の非同期複製）, kind: service, tier: flow, x: 43, y: 3, description: WAL のレコードを別のユニバースへ非同期に複製する。, evidence: [{type: doc, ref: docs/reference-yugabytedb.md#§7}]}
 links:
@@ -47,7 +47,7 @@ scenarios:
     steps:
       - {links: [c-ysql, ysql-txn], note: YSQL がトランザクションを開始する。}
       - {links: [txn-ts, ts-tablet], note: 主キーから決まるタブレットへ振り分ける。}
-      - {links: [tablet-raft, raft-wal], note: リーダーがフォロワーへ複製し、多数が永続化すると確定する。}
+      - {links: [tablet-raft, raft-wal], note: リーダーがタブレットのログを投票レプリカの過半数へ複製する。分散取引全体のコミットは別に確定する。}
       - {links: [raft-docdb, wal-xc], note: DocDB に適用し、設定があれば別ユニバースへ非同期に送る。}
   - id: read
     label: 強い一貫性で読む
@@ -59,7 +59,7 @@ requirements:
   - {id: YB-01, kind: usecase, title: PostgreSQL 互換の分散 SQL で水平に拡張する, text: YSQL は PostgreSQL のクエリ層を再利用し、テーブルはタブレットに分かれて複数ノードへ配置される。, links: [c-ysql, ts-tablet], evidence: [{type: doc, ref: docs/reference-yugabytedb.md#§2}]}
 unknowns:
   - {id: UNK-01, text: YB-Master のメタデータの保存方式（システムカタログの複製など）は取得した資料に記載がなく未確認。, refs: [master]}
-  - {id: UNK-02, text: トランザクションステータステーブルと分離レベルの扱いは取得した資料に記載がなく未確認。, refs: [txn]}
+  - {id: UNK-02, text: 分散トランザクションはステータスタブレットを使う。分離レベルの既定と READ COMMITTED の有効化は採用バージョンと配備設定で確認する。, refs: [txn]}
   - {id: UNK-03, text: リーダーリースとリードレプリカの詳細、コロケーションタブレット内の内部配置は未確認。, refs: [raft, tablet]}
   - {id: UNK-04, text: 実運用の台数、ゾーン配置、TLS・認証の設定は未確認。, refs: [tserver]}
 gates: {maxDrift: 0, maxHigh: 0}

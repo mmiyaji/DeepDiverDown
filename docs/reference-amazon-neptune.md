@@ -14,13 +14,13 @@ Amazon Neptune は AWS のフルマネージドなグラフデータベースで
 
 ## 3. ライターとリーダー
 
-クラスターはプライマリ DB インスタンス（ライター）1 台と、読み取り専用のリードレプリカ（リーダー）最大 15 台で構成する。書き込みはすべてライターが調整し、ライターは読み取りも受ける。全インスタンスが同じボリュームを共有するため、リーダーの結果はレプリケーション遅延が小さく、通常は 100 ミリ秒よりかなり短い。ライターが落ちるとリーダーの 1 台へ自動フェイルオーバーする。リーダーがない場合は、ライターの再作成までクラスターが使えない。クエリスレッド数は vCPU の 2 倍で、待ち行列は約 8000 件。
+クラスターはプライマリ DB インスタンス（ライター）1 台と、読み取り専用のリードレプリカ（リーダー）最大 15 台で構成する。書き込みはすべてライターが調整し、ライターは読み取りも受ける。全インスタンスが同じボリュームを共有するため、リーダーの複製遅延は通常 100 ミリ秒よりかなり短いが、書き込み量が多いと長くなることがある。保証値ではない。ライターが落ちるとリーダーの 1 台へ自動フェイルオーバーする。リーダーがない場合は、ライターの再作成までクラスターが使えない。クエリスレッド数は vCPU の 2 倍で、待ち行列は DB インスタンスあたり最大 8,192 件と資料に記載される。
 
 [DB Clusters and Instances](https://docs.aws.amazon.com/neptune/latest/userguide/feature-overview-db-clusters.html)
 
 ## 4. エンドポイント
 
-クラスターエンドポイントは現在のライターへ接続し、書き込みに使う。リーダーエンドポイントはリーダーへラウンドロビンで接続する。DNS の向き先を切り替える方式で、接続後は同じホストに固定される。インスタンスごとのエンドポイントと、最大 5 つのカスタムエンドポイントもある。ポートの例は 8182。Neptune はクエリ単位の負荷分散をしないため、必要ならアプリ側で行う。
+クラスターエンドポイントは現在のライターに接続する。複数のリーダーがある場合、リーダーエンドポイントは DNS で接続先を切り替える。確立済みの接続のクエリは同じホストに送られる。リードレプリカがない単一インスタンス構成ではリーダーエンドポイントもライターに接続する。インスタンス別エンドポイントのほか、プロビジョンドクラスターでは最大 5 つのカスタムエンドポイントを作れる。ポートの例は 8182。
 
 [Neptune endpoints](https://docs.aws.amazon.com/neptune/latest/userguide/feature-overview-endpoints.html)
 
@@ -32,7 +32,7 @@ Amazon Neptune は AWS のフルマネージドなグラフデータベースで
 
 ## 6. Neptune Analytics との違い
 
-Neptune Database はクラスターボリュームに永続化し、クエリ数の多い OLTP 向けで、Multi-AZ とリードレプリカで可用性を確保する。Neptune Analytics はメモリ最適化の分析エンジンで、グラフをメモリに載せてグラフアルゴリズムとベクトル検索を実行する。データは S3 または Neptune Database から読み込む。Analytics は openCypher を使う。計算資源はグラフの大きさに応じて自動で確保される。別サービスのため、本図の Analytics は Database のクラスターの外に置く。Analytics が SPARQL や Gremlin に対応するか、課金単位（m-NCU）の詳細は今回の資料で未確認。
+Neptune Database はクラスターボリュームに永続化し、プロパティグラフは openCypher または Gremlin、RDF は SPARQL のみで参照する。Neptune Analytics は別サービスで、S3 または Neptune Database からデータを読み込み、グラフアルゴリズムやベクトル検索を実行する。クエリ言語は openCypher のみ。プロビジョンドグラフのメモリ容量は作成・更新時に m-NCU で指定する。一時利用向けの Graph Sessions の計算料金は稼働中の s-NCU 時間で計算する。この図の構成と性能は未検証。
 
 [Neptune Analytics vs Neptune Database](https://docs.aws.amazon.com/neptune-analytics/latest/userguide/neptune-analytics-vs-neptune-database.html)
 
@@ -40,9 +40,13 @@ Neptune Database はクラスターボリュームに永続化し、クエリ数
 
 ## 7. 提供状況
 
-Neptune Database は米国 4 リージョン、アフリカ 1、アジア太平洋 11、カナダ 2、欧州 7、イスラエル 1、中東 2、南米 1、GovCloud 2 の 31 リージョンのサービスエンドポイントが公開されている（東京 ap-northeast-1、大阪 ap-northeast-3 を含む）。Neptune Analytics の提供リージョンは今回の資料で未確認。Serverless と Global Database は今回の取得範囲になく未確認。
+調査時点の AWS 公式一覧では、Neptune Database のサービスエンドポイントに東京（ap-northeast-1）と大阪（ap-northeast-3）がある。Neptune Analytics のプロビジョンドグラフは東京・大阪の両方に掲載され、Graph Sessions の一覧に掲載されるのはこの 2 リージョンでは東京のみ。機能ごとの提供範囲は異なるため、配備時に各公式一覧を確認する。Serverless と Global Database の提供範囲はこの例では検証していない。
 
 [Amazon Neptune endpoints and quotas](https://docs.aws.amazon.com/general/latest/gr/neptune.html)
+
+[Neptune Analytics regional availability](https://docs.aws.amazon.com/neptune-analytics/latest/userguide/analytics-limits.html)
+
+[Neptune Database query queue limits](https://docs.aws.amazon.com/neptune/latest/userguide/access-graph-queuing.html)
 
 ## 8. 実装例：AWS 上の Neptune Database クラスター
 
@@ -56,3 +60,6 @@ Neptune Database は米国 4 リージョン、アフリカ 1、アジア太平�
 | 分析 | Neptune Analytics のグラフ |
 
 代表的な構成であり、導入事例や動作検証済みの構成ではない。ノード数、インスタンスクラス、VPC・サブネットの構成は未確認。
+
+- [Neptune Analytics graph types](https://docs.aws.amazon.com/neptune-analytics/latest/userguide/gettingStarted-graph-types.html)
+- [Neptune Analytics query languages](https://docs.aws.amazon.com/neptune-analytics/latest/userguide/query.html)

@@ -6,7 +6,7 @@ Android Automotive OS の車両向け API と Vehicle HAL の構成を、参照�
 
 ## 2. 機能配置と処理
 
-車載アプリは Car API と Car Service を介して車両プロパティにアクセスする。AIDL VHAL の参照実装は FakeVehicleHardware を使い、模擬値を保持する。
+車載アプリは Car API と Car Service を介し、対象の実装が対応し、呼び出し元の権限で許される車両プロパティを扱う。この例の AIDL VHAL は FakeVehicleHardware 内の模擬値を使う。模擬設定は実車でのプロパティの有無やアプリへのアクセス許可を示さない。
 
 ## 3. 設計と利用上の注意
 
@@ -41,10 +41,12 @@ AOSP の `android-15.0.0_r7` の x86-64 Automotive 用 Cuttlefish 構成例。�
 
 利用者が Linux ホスト、Cuttlefish、ゲストイメージとアプリ・権限を管理する。ホストとゲストの接続は仮想 vsock であり、実車 ECU や物理車載ネットワークは含まない。複数の公式資料を組み合わせた構成で、本リポジトリでは動作検証していない。Android 15 の参照ソースと実行環境の互換性は導入時に確認する。
 
-アプリに必要な Car API の権限を与える。ホスト側の FakeVehicleHardware は模擬値を扱い、試験対象は仮想デバイス内の API である。実車の CAN や OEM のアクチュエーター接続とは別の構成になる。
+この構成が示すのは、既に許可されたテストアプリと仮想デバイスの模擬プロパティだけである。ホスト側の FakeVehicleHardware は実車のネットワークや OEM の実装につながらず、実車へのアクセス権限や動作を検証する例ではない。
 
 - [Cuttlefish host requirements](https://source.android.com/docs/devices/cuttlefish/get-started)
 - [AOSP Android 15 automotive product](https://android.googlesource.com/device/google/cuttlefish/+/refs/tags/android-15.0.0_r7/vsoc_x86_64_only/auto/aosp_cf.mk)
 - [Cuttlefish guest VehicleService](https://android.googlesource.com/device/google/cuttlefish/+/refs/tags/android-15.0.0_r7/guest/hals/vehicle/VehicleService.cpp)
 - [Cuttlefish host VHAL proxy](https://android.googlesource.com/device/google/cuttlefish/+/refs/tags/android-15.0.0_r7/host/commands/vhal_proxy_server/VhalProxyServer.cpp)
 - [VHAL reference implementation](https://source.android.com/docs/automotive/vhal/reference-implementation)
+
+- [Android CarPropertyManager reference](https://developer.android.com/reference/android/car/hardware/property/CarPropertyManager)

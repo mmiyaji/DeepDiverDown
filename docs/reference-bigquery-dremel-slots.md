@@ -6,7 +6,7 @@
 クエリジョブがステージに分解され、スロットで並列実行され、予約とスケジューラーでスロットが配分される流れを示す。ストレージの形式は [BigQuery：Capacitor とストレージの最適化](reference-bigquery-storage-optimization.md) で扱う。
 
 ## 2. ジョブとクエリ計画
-クエリ計画はステージの一覧で、各ステージは READ・FILTER・AGGREGATE・JOIN などのステップを持つ。ステージの状態は PENDING・RUNNING・COMPLETE・FAILED・CANCELLED で示される。実行中に計画が修正されることがあり、その場合は REPARTITION・COALESCE ステージが加わる。
+クエリ計画はステージの一覧で、各ステージは READ・FILTER・AGGREGATE・JOIN などのステップを持つ。ステージの状態は PENDING・RUNNING・COMPLETE・FAILED・CANCELLED で示される。BigQuery は実行中に計画を変えることがあり、シャッフル済みデータの偏りや小さなバケットの数に応じて REPARTITION や COALESCE のステップが現れることがある。
 
 出典 [Query plan and timeline](https://docs.cloud.google.com/bigquery/docs/query-plan-explanation)
 
@@ -16,12 +16,12 @@
 出典 [Understand slots](https://docs.cloud.google.com/bigquery/docs/slots)
 
 ## 4. 予約とオートスケール
-予約のスロットは、常に確保され課金されるベースラインと、必要時に確保されるオートスケールからなる。オートスケールは 50 スロット単位で増減し、スケールダウンまで 1 分以上かかる。1 分の最小課金を外す「fluid scaling」は予約ごとの選択である。エディションは Standard・Enterprise・Enterprise Plus で、容量が競合したときは Enterprise Plus と Enterprise のベースライン、Enterprise Plus のオートスケール、Enterprise のオートスケール、Standard とオンデマンドの順に優先される。
+ベースラインは予約に常に割り当てられ課金される容量であり、個別クエリに割り当てる固定枠ではない。必要に応じて、利用可能なベースラインと共有が有効な場合のアイドルスロットを使った後、50 スロットの倍数でオートスケールする。課金は実際に使ったスロット数ではなく、増やした容量に対して行われる。標準のオートスケールは秒単位課金で、増加した容量には最短 1 分の保持・課金がある。予約ごとに fluid scaling を有効にすると 50 スロット刻みのまま秒単位で容量を調整し、最短 1 分の制限はなくなる。同一リージョンで容量が競合したときは、Enterprise Plus と Enterprise のベースライン・コミット済み容量、Enterprise Plus のオートスケール、Enterprise のオートスケール、Standard とオンデマンドの順に優先される。
 
 出典 [Understand slots](https://docs.cloud.google.com/bigquery/docs/slots)
 
 ## 5. 公平なスケジューリング
-スロットはまずプロジェクト間で均等に分け、次にプロジェクト内のジョブ間で分ける（結果的に公平になる方式）。予約間でアイドルのスロットを共有する公平性は Enterprise と Enterprise Plus のみが対象で、エディションをまたいだ共有はできない。管理プロジェクトの既定値は資料に日付つきで記載されており、導入時に公式ページで確認する。
+同じ予約の中では、実行中のクエリがあるプロジェクト間と、次に各プロジェクト内のジョブ間で、公平になるようにスロットを再配分する。短時間では偏りうる。これは予約間で同じエディション・リージョンのアイドルスロットを設定に従って共有する仕組みとは別である。共有分を予約ごとに公平配分する機能は Enterprise と Enterprise Plus のみが対象で、管理プロジェクトの既定値は導入時に公式資料で確認する。
 
 出典 [Understand slots](https://docs.cloud.google.com/bigquery/docs/slots)
 
@@ -45,10 +45,11 @@
 利用者が操作するのは予約、割り当て、ジョブ、IAM である。スロットのワーカーとシャッフル層は Google が運用し、利用者は直接操作できない。実行時間とコストは未検証で、公式資料を組み合わせた構成例である。
 
 ## 9. 未確認
-- 実行エンジンの内部名（Dremel）と分散ツリー構造の詳細は、今回取得した資料に記述がなく未確認。
+- Google は 2016 年の公式解説で BigQuery の分散クエリ実行基盤を Dremel と説明している。現行実装の正確なツリー構成や内部ワーカーの台数は、公開資料からは確認していない。
 - スロット数ごとの実行時間、オートスケールの反応時間、シャッフルの容量上限は未確認。
 
 ## 10. 参考資料
 - [Understand slots](https://docs.cloud.google.com/bigquery/docs/slots)
 - [Query plan and timeline](https://docs.cloud.google.com/bigquery/docs/query-plan-explanation)
 - [BigQuery のワークロード管理](https://docs.cloud.google.com/bigquery/docs/reservations-intro)
+- [BigQuery under the hood (January 28, 2016)](https://cloud.google.com/blog/products/bigquery/bigquery-under-the-hood)

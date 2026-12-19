@@ -8,7 +8,7 @@ Unity Catalog OSS は、カタログ、スキーマ、テーブル、ボリュ�
 
 ## 2. REST API
 
-公式資料は、Unity Catalog REST API（カタログ・テーブル・ボリュームなど）、Unity Control API（ユーザーとトークン）、UC Delta API、Iceberg REST Catalog API を挙げる。Iceberg REST クライアントから接続する手順がある。書き込みの対応範囲は未確認。
+公式資料は、Unity Catalog REST API（カタログ・テーブル・ボリュームなど）、Unity Control API（ユーザーとトークン）、UC Delta API、Iceberg REST Catalog API を挙げる。OSS 0.7.0 は管理 Iceberg 表の作成とコミットを既定で有効化し、同版の公式実演に読み書きが含まれる。0.8.0 の手順も S3 に置く管理 Iceberg の作成・読み書きを説明する。対応操作はクライアント・版・表の種類で確認する。
 
 [Unity Catalog OSS Docs](https://unitycatalog.io/docs/)
 
@@ -47,10 +47,17 @@ Spark コネクタはテーブルの読み書き時に、サーバーへ短期�
 | ストレージ | Amazon S3 | ファイルを置く。 |
 | 実装で追加 | AWS STS | S3 用の短期認証情報の発行元。 |
 
-STS を発行元とする点は想定で、公式資料では確認していない。設定の詳細と実動作は未検証。
+AWS S3 の場合は Unity Catalog OSS が AWS STS でストレージ用 IAM ロールを引き受け、要求された S3 パスと操作に絞った一時認証情報を発行する。公式資料に記載のある経路だが、この構成の設定と実動作は未検証。
 
 ## 前提と未確認
 
-- 2026 年 11 月時点の資料に基づく。コネクタの版は Spark 4.1 向けに `0.7.0` が例示されている。サーバー本体の最新版は未確認。
-- Iceberg REST のエンドポイント、書き込み範囲、認証情報の発行に対応するクラウドの範囲は、該当ページを取得できず未確認。
-- Databricks 版との機能差は未確認。OSS 側にはグループ、サービスプリンシパル、`ALL PRIVILEGES`、`MANAGE`、`BROWSE` がないと公式資料にある。
+- 2026 年 11 月時点の例では Spark 4.1 用コネクタに `0.7.0` を使う。2026 年 12 月 10 日の OSS `0.8.0` リリースと同版の Spark 対応表を追加確認した。新しい版に読み替える場合は対応するコネクタ・Spark・Delta Spark の組み合わせを確認する。
+- 0.8.0 の公式手順は S3 に置く管理 Iceberg の REST 接続を例示する。AWS S3 以外の S3 互換ストレージや GCS の認証情報発行にも同版で追加された構成があるが、エンジン、操作、資格情報の種類ごとの対応範囲と相互運用性はこの資料では網羅していない。
+- OSS の組み込み主体にはグループやサービスプリンシパルはない。権限一覧に `ALL PRIVILEGES` は記載されていない。`MANAGE` と `BROWSE` は 0.8.0 で追加されたため、以前の非対応を現行版に適用しない。Databricks のマネージド版との完全な機能一致は前提にしない。
+
+- [Unity Catalog OSS 0.7.0 release](https://github.com/unitycatalog/unitycatalog/releases/tag/v0.7.0)
+- [Unity Catalog OSS 0.8.0 release](https://github.com/unitycatalog/unitycatalog/releases/tag/v0.8.0)
+- [OSS managed Iceberg REST client guide](https://unitycatalog.io/docs/how-to/iceberg-rest/)
+- [OSS credential vending](https://unitycatalog.io/docs/explanation/credential-vending/)
+- [OSS Spark compatibility](https://unitycatalog.io/docs/how-to/configure-spark/)
+- [OSS privileges reference](https://unitycatalog.io/docs/explanation/uc-basics/)

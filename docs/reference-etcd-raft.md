@@ -20,13 +20,13 @@
 
 ## 4. ネットワーク分断と過半数
 
-A と B・C の間が切れると A は書き込みをコミットできず、リーダーから降りる。B・C の側は選挙で新しいリーダーを選べる。この例では B が当選し、選挙後は B・C の 2 台で書き込みをコミットできる。二つの側が同時に過半数を得ることはない。
+A と B・C の間が分断されると、A は過半数を失い書き込みをコミットできない。etcd では少数側のリーダーは選挙タイムアウトを経て退き、B・C 側は選挙を行える。この例では B が当選し、その後 B・C の 2 台で書き込みをコミットする。両方の側が同時に過半数を得ることはない。
 
 出典 [etcd Failure modes](https://etcd.io/docs/v3.6/op-guide/failures/)、[In Search of an Understandable Consensus Algorithm (Raft)](https://raft.github.io/raft.pdf)
 
 ## 5. 分断が解消した後
 
-通信が戻ると A は多数派のリーダーを認識し、状態を回復する。分断前後に応答を受け取れなかったクライアントは、応答待ちの終了だけで更新が未実行だったと判断できない。
+通信が戻った A は新しい任期のリーダーに従い、コミット済みの状態に追随する。旧リーダーにしかなかった未コミットのログは新リーダーのログとの照合で置き換わり得る。クライアントは応答が途絶えただけでは処理の成否を判定できない。
 
 出典 [etcd Failure modes](https://etcd.io/docs/v3.6/op-guide/failures/)、[etcd API guarantees](https://etcd.io/docs/v3.6/learning/api_guarantees/)
 
@@ -56,3 +56,4 @@ A と B・C の間が切れると A は書き込みをコミットできず、�
 - [Amazon EBS ボリュームのアタッチ](https://docs.aws.amazon.com/ebs/latest/userguide/ebs-attaching-volume.html)
 
 AWS は EC2・EBS の基盤を運用し、利用者は各ホストの OS、etcd プロセス、TLS、メンバー、ディスクとバックアップ・復旧を管理する。これは公式資料を組み合わせた代表例で、各 AZ のサブネットやセキュリティグループ、ディスク性能と実際の耐障害性は未検証である。
+- [etcd v3.6 failure modes](https://etcd.io/docs/v3.6/op-guide/failures/)

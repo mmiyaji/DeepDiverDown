@@ -6,15 +6,15 @@
 
 ## 2. クローラーの実行
 
-1 回の実行で複数のデータストアを走査できる。実行後にテーブルを作成または更新する。再実行では新規・変更されたファイルやテーブルを探し、前回以降に見つかったテーブルとパーティションを出力する。出典 [Using crawlers to populate the Data Catalog](https://docs.aws.amazon.com/glue/latest/dg/add-crawler.html)
+1 回の実行で複数のデータストアを走査できる。実行後にテーブルを作成または更新する。再クロールの範囲は設定で変わる。S3 の増分クロールを選ぶと初回は全体を読み、次回以降は新しいパーティションだけを追加する。既存パーティションの変更や削除はこのモードでは検出しない。出典 [Using crawlers to populate the Data Catalog](https://docs.aws.amazon.com/glue/latest/dg/add-crawler.html)
 
 ## 3. 分類とスキーマ推論
 
-クローラーは指定した順にカスタム分類器を試し、最初に形式を認識した分類器でスキーマを作る。どれも一致しなければ JSON などの組み込み分類器を試す。その後データストアに接続してスキーマを作る。圧縮ファイルは、形式を調べるためにクローラーがダウンロードする。出典 [Using crawlers to populate the Data Catalog](https://docs.aws.amazon.com/glue/latest/dg/add-crawler.html)
+クローラーは指定順にカスタム分類器を試し、確信度が 1.0 の最初の結果を使う。カスタム分類器が 1.0 を返さなければ組み込み分類器を試し、全体で 1.0 がなければ最も高い正の確信度を採用する。正の結果がなければ UNKNOWN になる。圧縮ファイルは形式を調べるためにクローラーがダウンロードする。出典 [Using crawlers to populate the Data Catalog](https://docs.aws.amazon.com/glue/latest/dg/add-crawler.html)
 
 ## 4. テーブルとパーティション
 
-テーブル定義は、クローラー定義で指定したデータベースに書かれる。指定しなければ default データベースに入る。各テーブルは、最初に認識した分類器が付ける classification を持つ。テーブル名は S3 プレフィックスやフォルダー名から作り、重複するとハッシュの接尾辞が付く。
+テーブル定義は、クローラー定義で指定したデータベースに書かれる。指定しなければ default データベースに入る。各テーブルは、採用された分類器の結果に基づく classification を持つ。テーブル名は S3 プレフィックスやフォルダー名から作り、重複するとハッシュの接尾辞が付く。
 
 Include path が指すフォルダー階層で、複数のフォルダーのスキーマがおおむね似ていれば、クローラーは別テーブルではなくパーティションを作る。例として `sales/year=2019/month=Jan/day=1` の階層は、キー year・month・day を持つ 1 つのテーブルになる。別テーブルにしたい場合は、各テーブルのルートフォルダーを別のデータストアとして指定する。出典 [Using crawlers to populate the Data Catalog](https://docs.aws.amazon.com/glue/latest/dg/add-crawler.html)
 
@@ -22,7 +22,7 @@ Include path が指すフォルダー階層で、複数のフォルダーのス�
 
 ETL ジョブは Data Catalog のテーブルをソースとターゲットに使う。ジョブブックマークの資料は、Data Catalog のテーブルとクローラーを使うとパーティションの追加を追跡でき、プッシュダウン述語で対象パーティションを選べると説明する。[ジョブブックマーク](https://docs.aws.amazon.com/glue/latest/dg/monitor-continuations.html)
 
-Athena ではテーブルが S3 プレフィックスに対応し、同じプレフィックスにスキーマの異なるオブジェクトがあると別テーブルとして認識されない。クローラーが 1 つのプレフィックスから複数テーブルを作ると、クエリ結果が空になることがある。回避策は、スキーマごとに Include path を分けることである。出典 [Using crawlers to populate the Data Catalog](https://docs.aws.amazon.com/glue/latest/dg/add-crawler.html)EMR からの参照方式はこの資料では確認していない。
+Athena ではテーブルが S3 プレフィックスに対応し、同じプレフィックスにスキーマの異なるオブジェクトがあると別テーブルとして認識されない。クローラーが 1 つのプレフィックスから複数テーブルを作ると、クエリ結果が空になることがある。回避策は、スキーマごとに Include path を分けることである。出典 [Using crawlers to populate the Data Catalog](https://docs.aws.amazon.com/glue/latest/dg/add-crawler.html) EMR からの参照方式はこの資料では確認していない。
 
 ## 6. シナリオ
 
@@ -59,3 +59,6 @@ EMR から Data Catalog を参照する設定と権限、スキーマ変更時�
 - [Crawler prerequisites](https://docs.aws.amazon.com/glue/latest/dg/crawler-prereqs.html)
 - [Tracking processed data using job bookmarks](https://docs.aws.amazon.com/glue/latest/dg/monitor-continuations.html)
 - [AWS 共有責任](https://docs.aws.amazon.com/wellarchitected/latest/security-pillar/shared-responsibility.html)
+
+- [Incremental crawls for new partitions](https://docs.aws.amazon.com/glue/latest/dg/incremental-crawls.html)
+- [AWS Glue classifier selection and certainty](https://docs.aws.amazon.com/glue/latest/dg/add-classifier.html)

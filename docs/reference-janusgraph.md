@@ -20,7 +20,7 @@ JanusGraph Server は Gremlin Server を土台にした JanusGraph のサーバ�
 
 ## 4. 索引バックエンド
 
-全文・数値範囲・地理検索には、混合索引（mixed index）用の索引バックエンドを使う。公式資料が挙げるのは Elasticsearch、Apache Solr、Apache Lucene。`index.<名前>.backend` で名前を付け、混合索引の作成時に同じ名前を `buildMixedIndex` に渡す。Elasticsearch は `index.search.hostname` に接続先を指定し、既定の HTTP ポートは 9200。OpenSearch 2 と 3 も `elasticsearch` バックエンドで使える。Solr と Lucene の設定項目は未確認。
+全文・数値範囲・地理検索には混合索引のバックエンドを使う。公式資料は Elasticsearch、Apache Solr、Apache Lucene を挙げる。`index.<backend-name>.backend` の名前を索引作成時に `buildMixedIndex` に渡す。Elasticsearch の接続先は `index.search.hostname` に指定する（既定 HTTP ポートは 9200）。OpenSearch 2 と 3 は JanusGraph 1.2.0 以降で `elasticsearch` バックエンドが正式対応する。1.1 以前の互換設定を同等の対応とみなさない。
 
 [Elasticsearch](https://docs.janusgraph.org/index-backend/elasticsearch/)
 
@@ -34,11 +34,11 @@ JanusGraph Server は Gremlin Server を土台にした JanusGraph のサーバ�
 
 | 種類 | 保存先 | 検索条件 |
 | --- | --- | --- |
-| 複合索引（composite） | 保存バックエンド | 等価のみ。`unique()` で一意性を指定できる |
+| 複合索引（composite） | 保存バックエンド | 等価のみ。`unique()` で一意性を指定できるが、結果整合のバックエンドや Berkeley DB JE で同時更新にも適用するには索引にロックを設定する |
 | 混合索引（mixed） | 索引バックエンド | 全文（`textContains`）、範囲、地理。一意性は不可 |
 | 頂点中心インデックス | 保存バックエンド（`edgeStore`） | 頂点ごとのエッジの等価・範囲 |
 
-頂点中心インデックスは `buildEdgeIndex(ラベル, 名前, 方向, 順序, キー...)` で作る。1 つの頂点に多数のエッジがあるとき、条件に合うエッジだけを読む。キーの順序が重要で、先頭のキーを等価で絞ってから次のキーが効く。索引の作成後は有効になるまで待ち、既存データには REINDEX が必要になる。本番では `force-index` で全体走査を防げる。
+頂点中心インデックスは `buildEdgeIndex(label, name, direction, order, keys...)` で作る。頂点に多数のエッジがある場合、索引が対応する条件で対象を絞れる。キー順が重要で、先頭キーの等価条件で絞ると次のキーを使える。新しい索引が REGISTERED になるのを待つ。既存データも索引対象にするなら REINDEX を実行し、既存データを対象にしない場合は ENABLE_INDEX で有効化できる。問い合わせで使う前に ENABLED を確認する。本番では `force-index` が索引のないグラフ全体検索を拒否するが、走査全般の効率を保証する設定ではない。
 
 [Index Management](https://docs.janusgraph.org/schema/index-management/index-performance/)
 
@@ -52,3 +52,6 @@ JanusGraph Server は Gremlin Server を土台にした JanusGraph のサーバ�
 | 索引バックエンド | Elasticsearch |
 
 公式資料の組み合わせによる代表的な構成であり、導入事例や動作検証済みの構成ではない。ノード台数、レプリケーション、認証、バージョンの組み合わせは未確認。
+
+- [JanusGraph release notes](https://docs.janusgraph.org/changelog/)
+- [JanusGraph graph and vertex-centric indexes](https://docs.janusgraph.org/index-management/index-performance/)

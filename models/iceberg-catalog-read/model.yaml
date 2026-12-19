@@ -72,7 +72,7 @@ nodes:
     tier: catalog
     x: 4
     'y': 1.5
-    description: テーブル名 → 現在の metadata.json の場所を返す。コミットはこのポインタの原子的な差し替え。
+    description: テーブル名を解決し、loadTable でメタデータ本体と、コミット済みの場合はその場所を返す。カタログは新しいメタデータを原子的に公開する。
     evidence:
       - type: doc
         ref: docs/reference-iceberg-catalog-read.md#§2
@@ -114,7 +114,7 @@ nodes:
     x: 7
     'y': 1.5
     partitions: 3
-    description: データファイルの完全パス・サイズ・split_offsets・パーティション値・列統計と、Delete ファイル。
+    description: データファイルのパス・サイズ・パーティション値、利用可能な列統計と split_offsets、および Delete ファイル。
     evidence:
       - type: doc
         ref: docs/reference-iceberg-catalog-read.md#§3
@@ -127,7 +127,7 @@ nodes:
     'y': 1.5
     partitions: 4
     drill: parquet-internals
-    description: フッター→Row Group→列チャンク→ページの順に範囲 GET する。ダブルクリックで内部構造へ。
+    description: 対象の範囲をまとめて読み取れる。対応するページ索引があれば候補を絞る。ダブルクリックで内部構造へ。
     evidence:
       - type: doc
         ref: docs/reference-iceberg-catalog-read.md#§3
@@ -230,21 +230,21 @@ scenarios:
       - links:
           - load-table
           - pointer
-        note: loadTable で現在の metadata.json の場所（とメタデータ本体）を得る。
+        note: loadTable の応答に含まれるテーブルメタデータを使う。コミット済みメタデータの場所も返る。
       - links:
           - read-meta
         note: current-snapshot-id（時点指定ならその版）、スキーマ、パーティション仕様を得る。
       - links:
           - read-mlist
           - read-manifest
-        note: Avro の Manifest List・Manifest を読み、読むデータファイルと Delete ファイルを決める。LIST は使わない。
+        note: Avro の Manifest List・Manifest から読むデータファイルと Delete ファイルを決める。スキャン対象の探索にストレージの LIST は不要。
       - links:
           - dispatch
-        note: 完全パス・サイズ・split_offsets から Split を作り Worker に配る。
+        note: 完全パスとサイズ、取得できる場合は split_offsets などを使って Split を作り、Worker に配る。
       - links:
           - read-parquet
           - read-deletes
-        note: Worker が Parquet の末尾→フッター→Row Group→ページを範囲 GET し、削除行を除く。Data Files をダブルクリックするとこの内部を追える。
+        note: Worker が Parquet の必要範囲を読み、行フィルタと削除を適用する。ページ索引は対応する場合に候補を絞る。Data Files をダブルクリックすると内部構造を確認できる。
   - id: vended-credentials
     label: 一時資格情報で読む
     evidence:
@@ -254,7 +254,7 @@ scenarios:
       - links:
           - load-table
           - vend
-        note: アクセス委任のヘッダーを付けて loadTable し、そのテーブルの場所だけに使える一時資格情報を受け取る。
+        note: この構成ではアクセス委任を要求し、対応するカタログからテーブルのストレージプレフィックスに限定された一時資格情報を得る。
       - links:
           - use-creds
           - read-parquet
@@ -271,11 +271,11 @@ scenarios:
         note: 読み手はこの時点のスナップショットを選ぶ。
       - links:
           - commit
-        note: 書き手が新しい metadata.json を書き、カタログのポインタを原子的に差し替える。
+        note: REST クライアントが事前条件と更新を送り、カタログサーバーが検証後に新しいルートメタデータを書いて原子的に公開する。
       - links:
           - read-manifest
           - read-parquet
-        note: 読み手は選んだスナップショットのファイルを読み続ける。ファイルは不変なので結果は混ざらない。
+        note: 必要なファイルが保持されている限り、読み手は選んだスナップショットを読み続ける。
 requirements:
   - id: CR-01
     kind: rule

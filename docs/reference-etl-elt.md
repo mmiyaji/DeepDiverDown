@@ -14,7 +14,7 @@ ELT はまず raw データを分析基盤へ Load し、その後、基盤上�
 
 ## 4. 変換の置き場所
 
-ETL の変換は転送・取り込み処理と同じパイプラインに置かれ、ターゲットには整形済みデータを渡す。ELT では raw 層を保持し、staging や mart などのモデルをターゲット側で派生させる。実際の分割、更新方式、品質チェックは製品と設計に依存する。
+ETL では分析ターゲットへロードする前に変換し、整形済みデータをターゲットへ渡す。変換をソース上で行う必要はなく、転送と別の処理でもよい。ELT では raw 層を保持し、staging や mart などのモデルをターゲット側で派生させる。実際の分割、更新方式、品質チェックは製品と設計に依存する。
 
 ## 5. 選択の観点
 
@@ -33,17 +33,17 @@ S3 上の同じ注文入力を使い、Glue で先に変換してロードする
 | 注文データソース | Amazon S3 の入力バケット | 同じ注文ファイルを両経路の原本として保持する。 |
 | ロード前の変換処理 | AWS Glue ETL ジョブ | 抽出と変換を行い、Redshift へロードする。 |
 | Curated Table | Redshift の ETL 整形済みテーブル | Glue で変換した結果を保持する。 |
-| Raw Landing | Redshift の raw スキーマ | COPY でロードした無変換の入力を保持する。 |
+| Raw Landing | Redshift の raw スキーマ | 分析用の変換前に、COPY でターゲット表の型に読み込んだ行を保持する。 |
 | ロード後の SQL 変換 | Redshift 内の SQL 変換 | dbt モデルの SQL を Redshift 内で実行する。 |
 | 実装で追加 | ECS on Fargate の dbt Core と dbt-redshift | ECR のイメージを起動し、変換 SQL を Redshift に送る。 |
-| 実装で追加 | Step Functions Standard | Glue の ETL を起動する。ELT では Redshift Data API の COPY 完了後に ECS タスクを開始する。 |
+| 実装で追加 | Step Functions Standard | Glue の ETL を起動する。ELT では Redshift Data API で COPY の成功を確認してから ECS タスクを開始する。 |
 | Analytics Mart | Redshift の分析マート | 比較用に経路ごとにスキーマを分離する。 |
 | BI / Consumer | Redshift 対応の BI クライアント | 注文売上の集計を参照する。 |
 | 実装で追加 | Amazon S3 の Glue 一時領域 | Glue と Redshift の転送時に一時データを置く。 |
 
 ETL は Glue が変換結果を Redshift に書く際に一時 S3 領域を使う。ELT は Redshift の `COPY` で無変換の入力を `raw` スキーマにロードし、`dbt-redshift` が後から SQL を実行する。二経路のマートは別スキーマへ作り、同じマートに二重に投入しない。
 
-Step Functions は Glue と ECS の実行をサービス統合で開始し、Redshift Data API はステートメント ID で完了を確認する。Glue と Redshift の IAM ロールは対象の S3 領域に限定する。dbt コンテナの起動ロールと Redshift の変換用ログインを分け、BI の利用者には対象マートの参照だけを付与する。
+Step Functions は Glue と ECS の実行をサービス統合で開始する。ELT は COPY のステートメント ID で状態を照会し、成功状態 FINISHED を確認してから dbt を起動する。FAILED や ABORTED では後段を開始しない。Glue と Redshift の IAM ロールは対象の S3 領域に限定する。dbt コンテナの起動ロールと Redshift の変換用ログインを分け、BI の利用者には対象マートの参照だけを付与する。
 
 - [Step Functions の Glue ジョブ統合](https://docs.aws.amazon.com/step-functions/latest/dg/connect-glue.html)
 - [Step Functions の ECS タスク統合](https://docs.aws.amazon.com/step-functions/latest/dg/connect-ecs.html)

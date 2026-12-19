@@ -10,7 +10,7 @@ S3 互換 API からオブジェクトを保存し、分散配置されたディ
 
 ## 3. 設計上の注意
 
-S3 互換はすべての API や暗号化形式が互換である保証ではない。単一ノード・単一ディスクは冗長化されない。
+RustFS の S3 互換性は、公式の互換表にある対応操作を版ごとに確認する。全 API や暗号化形式が互換とは限らない。単一ノード・単一ディスクには冗長性がない。
 
 ## 4. 実装例
 
@@ -50,3 +50,4 @@ EKS の制御プレーンは AWS 管理 VPC にあり、利用者は Kubernetes 
 - [RustFS S3 compatibility](https://docs.rustfs.com/en/reference/s3-compatibility)
 - [Amazon EKS managed node groups](https://docs.aws.amazon.com/eks/latest/userguide/managed-node-groups.html)
 - [Amazon EKS EBS CSI driver](https://docs.aws.amazon.com/eks/latest/userguide/ebs-csi.html)
+- [RustFS supported S3 operations](https://docs.rustfs.com/en/reference/s3-compatibility)

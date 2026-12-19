@@ -6,7 +6,7 @@ KubeEdge の管理側とエッジ側のコンポーネント、およびワー�
 
 ## 2. 機能配置と処理
 
-Kubernetes API と CloudCore の CloudHub が管理側で動作し、EdgeCore の EdgeHub が接続する。edged がエッジワークロードを実行する。
+管理側では Kubernetes API と CloudCore が動作する。EdgeCore の EdgeHub は CloudCore の CloudHub に接続し、CloudCore のコントローラーが Kubernetes API と連携する。edged がエッジワークロードを実行する。
 
 ## 3. 設計と利用上の注意
 
@@ -40,7 +40,7 @@ Kubernetes API と CloudCore の CloudHub が管理側で動作し、EdgeCore �
 | 端末メタデータ | MetaManager がローカルディスクの SQLite に保存 |
 | 現場の観測処理 | 端末に配置する Pod と現場 LAN のデバイス |
 
-この例は TLS WebSocket を選び、端末から管理側の CloudHub に接続する。Keadm の既定では CloudCore の TCP 10000 と証明書取得用の TCP 10002 を端末から到達できるようにし、参加認証を設定する。SQLite が持つ端末メタデータと、アプリが保存・再送すべき観測データは用途が異なる。切断中の実行は、同期済みの設定、ローカルのイメージや依存先が利用できることを前提とする。
+この例は TLS WebSocket を選び、端末から管理側の CloudHub に接続する。参加認証と CloudHub・証明書サービスへの到達性は、採用するリリースと設定で確認する。SQLite は同期済みの端末メタデータ用であり、アプリの観測データを保存・再送する仕組みではない。切断中に継続できる処理は、同期済み設定、ローカルのイメージや依存先が利用できる範囲に限られる。
 
 管理側と現場側は別の物理区画で、CloudCore と API は管理側の Kubernetes、EdgeCore と containerd は現場端末上にある。利用者がホスト、Kubernetes、KubeEdge、接続認証とワークロードを管理する。Keadm 自体は Kubernetes やコンテナランタイムを導入しない。複数の公式資料を組み合わせた未検証の代表構成であり、実在の導入例ではない。ネットワーク、認証、機器プロトコルと対応バージョンは導入時に検証する。
 

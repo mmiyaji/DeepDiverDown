@@ -6,23 +6,23 @@ Hudi の表で、書き込みのコミットが `.hoodie` 配下のタイムラ�
 
 ## 2. instant の 3 つの状態
 
-タイムラインは instant の列である。instant は、操作の種類（commit、deltacommit、compaction、clean、rollback など）、時刻、状態の組で表す。状態は requested、inflight、completed の 3 つで、書き込みは requested から inflight、completed の順に進む。requested は操作の計画、inflight は実行中、completed は完了を示す。
+タイムラインは、コミットなどのアクションを instant として記録する。要求時刻（requested instant time）はアクションの識別に使い、完了時刻（completion time）はそのアクションが終わった時点を示す。図では、書き込みが requested（計画）、inflight（実行中）、completed（完了）へ進む様子を示す。完了時にタイムライン上のアクション種別が変わる場合があり、全状態のファイルが同時に残ることを示す図ではない。
 
 ## 3. 書き込みのコミット
 
-書き込みジョブは instant 時刻を 1 つ決め、requested の instant を作る。実行を始めると inflight に進み、データファイルを書く。ファイル名には書いた instant 時刻が入る。すべて書き終えて、inflight を completed にした時点がコミットである。コミットまでは、書いたファイルは読み取りの対象にならない。
+書き込みジョブは要求時刻をアクションの識別に使い、requested の instant を作る。実行を始めると inflight に進み、データファイルを書く。図の書き込みでは、ファイル名に書き込みの instant 時刻を使う。書き終えた後、アクションが completed としてタイムラインに記録されたときにコミットが見える。完了時刻は要求時刻と区別する。
 
 ## 4. 読み取りのスナップショット
 
-Snapshot query は、読み取りの開始時点で completed の instant を基準にし、その時点までに完了したコミットのファイルを読む。inflight や requested の instant が書いたファイルは含めない。Incremental query は、指定した instant より後の completed の instant を読む。MVCC により、書き込み中でも読み取りは完了済みのスナップショットを使える。
+Snapshot query は、読み取り開始時点の完了済みコミットに基づくスナップショットを読む。inflight や requested の書き込みは含めない。Hudi 1.0 では、Incremental query と CDC query のコミット範囲の判定に、要求時刻ではなく完了時刻を使うようになった。これは増分範囲の規則であり、time travel の指定とは区別する。MVCC により、書き込み中でも読み取りは完了済みのスナップショットを使える。
 
 ## 5. 並行書き込み
 
-複数の書き込みジョブが同じ表へコミットするときは、ロックプロバイダーで競合を確認する。ロックプロバイダーには ZooKeeper、Hive メタストア、DynamoDB、ファイルシステムを使うものがある。単一ライターの場合は、この設定を使わない。ライターとコンパクションなどの保守は、ロックを使わず MVCC で並行して動かせる場合がある。条件と制約は Hudi のバージョンに依存し、未確認である。
+図の複数ライター構成では、楽観的並行性制御（OCC）の例として、ロックプロバイダーでコミットの区間を調整し、その間に書き込みの競合を確認する。ロックプロバイダーには ZooKeeper、Hive メタストア、DynamoDB、ファイルシステムを使うものがある。図の単一ライターではこの複数ライター設定を使わない。コンパクションなどのテーブルサービスとの並行実行は、Hudi の版と設定に依存する。図の構成の実動作は未検証である。
 
 ## 6. 失敗した書き込み
 
-書き込みジョブが止まると、inflight の instant が残る。次の書き込みはそれを失敗とみなして巻き戻し、巻き戻しも instant としてタイムラインに記録する。読み取りは completed だけを見るため、残った inflight は影響しない。巻き戻しの時機や設定は未確認である。
+書き込みジョブが止まると、inflight の instant が残る場合がある。単一ライターで即時の失敗書き込み回収を使う例では、次の書き込みが未完了の操作をロールバックする。複数ライターでは別のライターが書き込み中かもしれないので、遅延回収ではハートビートが期限切れになってから失敗と判定して回収する。ロールバックはタイムラインに記録される。未完了の書き込みは完了済みスナップショットには含まれない。
 
 ## 7. 未確認
 
@@ -59,6 +59,8 @@ AWS は EMR、EC2、S3、DynamoDB の基盤を運用し、利用者はクラス�
 ## 公式資料
 
 - [Apache Hudi Timeline](https://hudi.apache.org/docs/timeline/)
+- [Apache Hudi SQL Queries](https://hudi.apache.org/docs/sql_queries/)
+- [Apache Hudi Rollbacks](https://hudi.apache.org/docs/rollbacks/)
 - [Apache Hudi Concurrency Control](https://hudi.apache.org/docs/concurrency_control/)
 - [Apache Hudi Docker Demo](https://hudi.apache.org/docs/docker_demo/)
 - [Amazon EMR Release Guide：How Hudi works](https://docs.aws.amazon.com/emr/latest/ReleaseGuide/emr-hudi-how-it-works.html)

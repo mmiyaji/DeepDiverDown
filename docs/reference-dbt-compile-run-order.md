@@ -6,7 +6,7 @@ dbt Core が `dbt run` でプロジェクトを解析し、依存順にモデル
 
 ## 2. 解析と manifest
 
-dbt はモデルの SQL、YAML の source・テスト・設定を読み、Jinja の `ref()` と `source()` から参照関係を集める。結果は `target/manifest.json` に、ノードと依存関係を含む成果物として書き出される。ref はモデル同士、source は dbt の外でロードされた表への参照である。
+dbt はモデルの SQL、YAML の source・テスト・設定を読み、Jinja の `ref()` と `source()` から参照関係を集める。結果は `target/manifest.json` に、ノードと依存関係を含む成果物として書き出される。ref はモデル・seed・snapshot を参照して依存関係を作る。source はプロジェクトで宣言されたソースへの参照で、そのデータをロードした処理までは指定しない。
 
 ## 3. 実行順
 
@@ -14,7 +14,7 @@ manifest の参照から有向グラフ（DAG）を作り、選択したノー�
 
 ## 4. materialization ごとの SQL
 
-コンパイルでは Jinja を展開し、`ref` を実際のスキーマ付きの名前に置き換える。モデルの SQL は SELECT 文であり、materialization がそれを包む文を決める。
+コンパイルでは Jinja を展開し、`ref` を実際のスキーマ付きの名前に置き換える。この例の SQL モデルでは、SELECT をどう実行・保存するかを materialization が決める。
 
 | materialization | dbt が送る文（概要） |
 | --- | --- |
@@ -25,7 +25,7 @@ manifest の参照から有向グラフ（DAG）を作り、選択したノー�
 
 ## 5. ウェアハウス側の処理
 
-アダプターが接続を開き、組み立てた文を送る。ウェアハウスが上流の表を読み、結合や集計を実行し、view や table を作る。dbt に戻るのは成功・失敗、影響行数などの実行結果である。`dbt compile` はコンパイルまでを行い、ウェアハウスへモデルの作成文を送らない。
+アダプターが接続を開き、組み立てた文を送る。ウェアハウスが上流の表を読み、結合や集計を実行し、view や table を作る。dbt に戻るのは成功・失敗、影響行数などの実行結果である。`dbt compile` はモデルを作成しないが、メタデータ取得やマクロのイントロスペクションでウェアハウスに接続して SQL を実行することがある。接続なしでプロジェクトのコードを解析するには dbt parse を使う。
 
 ## 6. シナリオ
 
@@ -57,3 +57,6 @@ CI の提供製品、ホストの設置先、バージョンと接続経路は�
 - [Materializations](https://docs.getdbt.com/docs/build/materializations)
 - [ref function](https://docs.getdbt.com/reference/dbt-jinja-functions/ref)
 - [Connect Postgres to dbt](https://docs.getdbt.com/docs/local/connect-data-platform/postgres-setup)
+
+- [dbt parse command](https://docs.getdbt.com/reference/commands/parse)
+- [source function](https://docs.getdbt.com/reference/dbt-jinja-functions/source)

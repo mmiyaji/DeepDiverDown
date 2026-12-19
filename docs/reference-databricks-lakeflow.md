@@ -56,7 +56,7 @@ Amazon RDS for PostgreSQL の変更を Lakeflow Connect で取り込み、ファ
 
 ### AWS と Databricks の配置と前提
 
-注文 DB は Amazon RDS for PostgreSQL、到着ファイルは Amazon S3 に置き、Lakeflow Connect のゲートウェイ、取り込みパイプラインと後続の変換は Databricks 側で実行する。RDS のパラメーターグループで rds.logical_replication を有効にし、publication、pgoutput のレプリケーションスロット、専用ユーザーと権限、ゲートウェイからのネットワーク経路を構成する。スロットの WAL 保持と削除後の後片付けは運用側で管理する。
+注文 DB は Amazon RDS for PostgreSQL、到着ファイルは Amazon S3 に置き、Lakeflow Connect のゲートウェイ、取り込みパイプラインと後続の変換は Databricks 側で実行する。コネクタの対応は PostgreSQL 13 以降。RDS DB パラメーターグループで rds.logical_replication を有効にしてインスタンスを再起動する。管理者または対象表の所有者が publication を用意し、専用レプリケーションユーザーで pgoutput スロットを作成・利用する。利用者は必要な表の読み取り権限とゲートウェイからの経路を設定し、スロットによる WAL の保持と使用終了後の後片付けを管理する。
 
 Databricks の参照資料では PostgreSQL コネクターを Public Preview と案内しており、利用には対象ワークスペースでの登録・利用可能性の確認が必要。プレビュー状態や制約は変わりうるため、導入時に確認する。
 

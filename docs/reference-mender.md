@@ -2,7 +2,7 @@
 
 ## 1. 概要
 
-Mender は大量のデバイスへソフトウェアを無線（OTA）で配る更新システムである。クライアントとサーバーの構成で、Mender Server がデプロイを一元管理し、各デバイスのクライアントが更新を確認しに行く（取得日 2026 年 11 月 28 日）。更新の種類は、OS の全体イメージ、アプリケーション（Update Module の枠組みでファイル・ディレクトリ・コンテナイメージを置き換える）、両者の組み合わせ、Enterprise のみのオーケストレーション（複数 ECU を全体で成功か全体ロールバックにする）がある。差分更新は転送量を減らす手段として言及されるが、詳細は未確認。クライアントは C++ 製で Apache License 2.0。サーバーのライセンス種別は確認できず未確認。Eclipse hawkBit と同様に、デバイスへの更新配布を管理するサーバーの位置づけである。
+Mender は大量のデバイスへソフトウェアを無線（OTA）で配る更新システムである。クライアントとサーバーの構成で、Mender Server がデプロイを一元管理し、各デバイスのクライアントが更新を確認しに行く（取得日 2026 年 11 月 28 日）。更新の種類は、OS の全体イメージ、アプリケーション（Update Module の枠組みでファイル・ディレクトリ・コンテナイメージを置き換える）、両者の組み合わせ、Enterprise のオーケストレーションがある。後者では Manifest がコンポーネント別の成果物と更新方針を定める。複数端末の更新とロールバックを調整する機能であり、任意の障害で一括確定や復旧を保証するものではない。差分更新は転送量を減らす手段として言及されるが、詳細は未確認。クライアントは C++ 製で Apache License 2.0。公開 mender-server リポジトリは、別記がない限り Apache License 2.0 と明記する。Enterprise の配布構成・イメージの利用条件は別に確認する。Eclipse hawkBit と同様に、デバイスへの更新配布を管理するサーバーの位置づけである。
 
 - [Mender overview](https://docs.mender.io/overview/introduction)
 - [mendersoftware/mender](https://github.com/mendersoftware/mender)
@@ -25,7 +25,7 @@ Mender は大量のデバイスへソフトウェアを無線（OTA）で配る�
 
 ## 5. A/B パーティションの更新とロールバック
 
-OS の全体イメージ更新は、非アクティブ側のパーティションに新しいイメージを書き込み、再起動して新しい側から起動する。起動に成功すればデバイスが更新を確定し、失敗すればロールバックする。全体イメージ更新は再起動を要し、差分更新を使わない場合は転送量が多い。ステートスクリプトとブートローダー連携の詳細は未確認。
+OS の全体イメージ更新は、非アクティブ側のパーティションに新しいイメージを書き込み、再起動して新しい側から起動する。新しい側は試験起動であり、構成済みの検査を通過した場合に更新を確定する。ロールバックの実行には対応するクライアントとブートローダーの統合が必要で、障害の種類によって復旧条件は異なる。全体イメージ更新は再起動を要し、差分更新を使わない場合は転送量が多い。ステートスクリプトとブートローダー連携の詳細は未確認。
 
 - [Mender overview](https://docs.mender.io/overview/introduction)
 
@@ -45,3 +45,7 @@ Hosted Mender と Enterprise が存在する。Open Source・Professional との
 | 更新先とロールバック | A/B の 2 つの OS パーティション |
 
 利用者が自前のサーバーで Mender Server を運用し、Linux 系の組み込みデバイスにクライアントを入れる構成。公式資料に基づく代表例であり、導入事例や動作検証済みの構成ではない。ブートローダー連携、ネットワーク構成、TLS、台数規模は未確認。
+
+- [Mender Server repository license](https://github.com/mendersoftware/mender-server/blob/main/LICENSE)
+- [Mender update checks and rollback](https://docs.mender.io/overview/customize-the-update-process)
+- [Mender orchestrated updates](https://docs.mender.io/orchestrate-updates/overview)

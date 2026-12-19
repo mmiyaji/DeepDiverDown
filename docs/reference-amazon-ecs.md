@@ -8,19 +8,19 @@ Amazon ECS はクラスター状態を使ってコンテナの配置を決める
 
 ## 2. タスク配置とサービススケジューラー
 
-REPLICA スケジューリングは指定した desired count のタスクを維持する。Fargate ではサービススケジューラーが Availability Zone 間の均衡を試み、EC2 では利用可能な CPU・メモリ・ポートなどを満たすインスタンスを絞り込み、配置戦略・制約を適用して選ぶ。これは「タスクをどの実行基盤へ置くか」という配置メカニズムであり、サービスの desired state を維持するスケジューラーの仕組みとは区別する。
+REPLICA スケジューリングは指定した desired count を維持する。EC2 の配置では CPU・メモリなどの条件を満たす候補に、対応する配置戦略・制約を適用する。Fargate は EC2 向けの配置戦略・制約に対応せず、選んだネットワークの Availability Zone 間で均衡を試みる。配置先の選択と、サービスの desired state を維持する処理は別である。
 
 出典 [Amazon ECS service deployment controllers and strategies](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/ecs_service-options.html)
 
 ## 3. 注文 API のデプロイ
 
-注文 API を ECS Service として登録し、タスク定義、ネットワーク、desired count、ロードバランサー連携を指定する。Fargate なら Fargate capacity provider、EC2 なら登録済みコンテナインスタンスを含む capacity provider を選ぶ。capacity provider strategy は、base と weight により起動先の割合を定める。
+注文 API を ECS Service として登録し、タスク定義、ネットワーク、desired count、ロードバランサー連携を指定する。Fargate と EC2 では、サービスごとに対応する capacity provider strategy を使う。base は一つの provider で満たす最低タスク数、weight は base を満たした後の相対的な配置比率を定める。
 
 出典 [Schedule your containers on Amazon ECS](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/scheduling_tasks.html)・[Amazon ECS service deployment controllers and strategies](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/ecs_service-options.html)
 
 ## 4. 障害時の置き換え
 
-サービススケジューラーは desired count を保つため、停止・失敗したタスクを置き換える。タスク配置の対象は実行方式と制約に従って再評価される。EC2 の場合は配置戦略がなければ Availability Zone の分散が既定で考慮され、Fargate でも AZ 間の均衡を試みる。
+サービススケジューラーは desired count を保つため、停止・失敗したタスクを置き換える。配置先は起動方式と対応する条件で再評価する。EC2 のサービスでは、独自の配置戦略がなければ Availability Zone への分散が既定の配置戦略。Fargate も AZ 間で均衡を試みるが、均等配置を保証しない。稼働中の偏りを自動で整える Availability Zone rebalancing は、対応するサービス設定と条件に従う別の動作である。
 
 出典 [Amazon ECS service deployment controllers and strategies](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/ecs_service-options.html)
 
@@ -46,7 +46,7 @@ REPLICA スケジューリングは指定した desired count のタスクを維
 
 Fargate と Auto Scaling group の capacity provider は、同一の capacity provider strategy に混在させない。例では経路を切り替えて両方式を比較する。
 
-共通タスク定義は Fargate と EC2 の両方に対応する `awsvpc` を使う。タスクごとに ENI が割り当てられ、ALB はそれぞれのサービスに対応する IP 型ターゲットグループを通じてタスクに転送する。EC2 側はコンテナインスタンスと、その上で実行される注文 API タスクを区別する。利用者はインスタンスの容量・OS 更新、タスク定義、アプリ、ネットワークと権限を管理する。Fargate のサーバー基盤は AWS が運用し、利用者はタスク定義やアプリを制御する。ECS のスケジューラーは AWS が運用し、利用者はサービスの desired count や容量戦略を設定する。ALB と ECR は独立したサービスであり、利用者がルール、イメージと権限を設定する。複数の公式資料を組み合わせた例であり、実在の導入例や動作検証済み構成ではない。
+共通タスク定義は Fargate と EC2 の両方に対応する `awsvpc` を使う。共有には、CPU・メモリや実行プラットフォームなど Fargate 側の要件と EC2 側の要件をともに満たす必要がある。タスクごとに ENI が割り当てられ、ALB はそれぞれのサービスに対応する IP 型ターゲットグループを通じてタスクに転送する。EC2 側はコンテナインスタンスと、その上で実行される注文 API タスクを区別する。利用者はインスタンスの容量・OS 更新、タスク定義、アプリ、ネットワークと権限を管理する。Fargate のサーバー基盤は AWS が運用し、利用者はタスク定義やアプリを制御する。ECS のスケジューラーは AWS が運用し、利用者はサービスの desired count や容量戦略を設定する。ALB と ECR は独立したサービスであり、利用者がルール、イメージと権限を設定する。複数の公式資料を組み合わせた例であり、実在の導入例や動作検証済み構成ではない。
 
 Fargate の基盤ホストには利用者は接続できない。タスクの設定やアプリは利用者が管理する。
 
@@ -57,3 +57,7 @@ Fargate の基盤ホストには利用者は接続できない。タスクの設
 - [Amazon ECS capacity providers for EC2 workloads](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/asg-capacity-providers.html)
 - [Use an Application Load Balancer for Amazon ECS](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/alb.html)
 - [ECS タスクの awsvpc ネットワーク](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/task-networking-awsvpc.html)
+
+- [Amazon ECS task placement](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/task-placement.html)
+- [Amazon ECS Availability Zone rebalancing](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/service-rebalancing.html)
+- [Amazon ECS task definition parameters](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/task_definition_parameters.html)

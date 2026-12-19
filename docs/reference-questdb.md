@@ -8,13 +8,13 @@ QuestDB は時系列データ向けの列指向データベースである。書
 
 ## 2. 取り込み経路
 
-クライアントライブラリ（QWP）が推奨の経路である。ILP は InfluxDB、Telegraf、Kafka・Flink など既存の ILP 出力を使う場合の互換用で、HTTP（既定ポート 9000）を推奨し、TCP（9009）は互換目的で残る。PGWire は Postgres 互換のドライバーや BI ツール向け。REST の `/imp` は CSV の一括取り込みに使う。PGWire のポートは未確認。ILP では存在しないテーブルや列を最初の行から自動作成し、自動作成のテーブルはパーティションが DAY になる。
+クライアントライブラリ（QWP）が推奨の経路である。ILP は InfluxDB、Telegraf、Kafka・Flink など既存の ILP 出力を使う場合の互換用で、HTTP（既定ポート 9000）を推奨し、TCP（9009）は互換目的で残る。PGWire は Postgres 互換のドライバーや BI ツール向け。REST の `/imp` は CSV の一括取り込みに使う。PGWire の既定ポートは 8812。ILP では存在しないテーブルや列を最初の行から自動作成し、自動作成のテーブルはパーティションが DAY になる。
 
 [Ingestion overview](https://questdb.com/docs/ingestion-overview/) / [ILP overview](https://questdb.com/docs/ingestion/ilp/overview/)
 
 ## 3. WAL とアプライジョブ
 
-WAL は既定で有効である。書き込みは WAL のセグメントへ順次書かれ、トランザクションが確定する。シーケンサーがトランザクション番号を時系列順に割り当てる。アプライジョブが複数のトランザクションをまとめてソートし、テーブルへ非同期に反映する。遅れて届いた行（out-of-order）もこの段階でマージする。WAL には `PARTITION BY` が必須で、重複排除（`DEDUP UPSERT KEYS`）も WAL が前提になる。既定の `nosync` では OS クラッシュや停電で確定済みのトランザクションを失うことがある。Enterprise ではセグメントがコミット時にオブジェクトストレージへ複製される。
+WAL は既定で有効である。書き込みは WAL のセグメントへ順次書かれ、トランザクションが確定する。シーケンサーはトランザクションの適用順序を決める一意な番号を割り当てる。行のイベント時刻で番号を並べ替えるわけではない。アプライジョブが複数のトランザクションをまとめてソートし、テーブルへ非同期に反映する。遅れて届いた行（out-of-order）もこの段階でマージする。WAL には `PARTITION BY` が必須で、重複排除（`DEDUP UPSERT KEYS`）も WAL が前提になる。既定の `nosync` では OS クラッシュや停電で確定済みのトランザクションを失うことがある。Enterprise ではセグメントがコミット時にオブジェクトストレージへ複製される。
 
 [Write-Ahead Log](https://questdb.com/docs/concept/write-ahead-log/)
 
@@ -35,7 +35,7 @@ WAL は既定で有効である。書き込みは WAL のセグメントへ順�
 
 ## 6. 階層ストレージと Parquet
 
-ストレージは 3 層である。層 1 が WAL、層 2 がローカルのテーブルストレージ、層 3 が Parquet 形式のローカルまたはリモートのストレージ。過去のパーティションは作成時、パーティション単位の変換、またはストレージポリシー（Enterprise）で Parquet にできる。Parquet のパーティションも SQL で検索できる。層 3 として S3、Azure Blob、GCS、NFS へ移す機能（コールドストレージ）は Enterprise に含まれる。OSS 版での提供範囲は未確認。Parquet からの取り込みは今回の資料では確認できず、`/exp` による問い合わせ結果の Parquet 書き出しのみ確認した。
+ストレージは 3 層である。層 1 が WAL、層 2 がローカルのテーブルストレージ、層 3 が Parquet 形式のローカルまたはリモートのストレージ。過去のパーティションは作成時、パーティション単位の変換、またはストレージポリシー（Enterprise）で Parquet にできる。Parquet のパーティションも SQL で検索できる。層 3 として S3、Azure Blob、GCS、NFS へ移す機能（コールドストレージ）は Enterprise に含まれる。ローカルの Parquet 化と Enterprise のリモート・コールドストレージは別の機能である。外部 Parquet の参照には read_parquet を使え、SELECT 結果の取り込みとは既存パーティションの変換を区別する。また、`/exp` で問い合わせ結果を Parquet に書き出せる。
 
 [Storage engine](https://questdb.com/docs/architecture/storage-engine/)
 

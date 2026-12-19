@@ -11,26 +11,26 @@
 REST カタログの主な呼び出し：
 
 - `GET /v1/config`：クライアント設定（既定値・上書き値、使えるエンドポイント）を得る。
-- `GET /v1/{prefix}/namespaces/{ns}/tables/{table}`（loadTable）：`metadata-location` と、テーブルメタデータ本体、ストレージ用の設定を返す。
+- `GET /v1/{prefix}/namespaces/{ns}/tables/{table}`（loadTable）：テーブルメタデータ本体を返す。コミット済みなら `metadata-location` を返し、ストレージ用の設定や資格情報は対応状況と設定による。
 - 認証は OAuth2 などのトークン。`X-Iceberg-Access-Delegation: vended-credentials` を付けると、カタログがそのテーブルの場所だけに使える**一時的なストレージ資格情報**を返せる（credential vending）。エンジンに広いバケット権限を持たせずに済む。
 
 出典 [Iceberg REST Catalog Spec](https://iceberg.apache.org/rest-catalog-spec/)、[Iceberg Catalogs](https://iceberg.apache.org/docs/latest/catalogs/)
 
 ## 3. 読み取りの全経路
 
-1. **テーブル解決**：エンジンが loadTable を呼び、metadata.json の場所（とメタデータ本体、一時資格情報）を受け取る。
+1. **テーブル解決**：loadTable の応答に含まれるメタデータ本体を使う。この場合、metadata.json を取得するための別リクエストは不要。一時資格情報は対応時のみ受け取る。
 2. **スナップショット選択**：metadata.json の `current-snapshot-id`（時点指定なら `snapshots` と `snapshot-log` から選ぶ）、スキーマ、パーティション仕様、ソート順を得る。
 3. **Manifest List**：スナップショットの `manifest-list` が指す Avro を読み、パーティション要約で Manifest を除外する。
-4. **Manifest**：残った Manifest（Avro）を読み、ファイルごとのパーティション値・列統計でデータファイルを除外し、適用すべき Delete ファイルを対応づける。各エントリにデータファイルの**完全パス・ファイルサイズ・split_offsets** がある。
+4. **Manifest**：残った Manifest（Avro）を読み、ファイルごとのパーティション値・利用可能な列統計でデータファイルを除外し、適用すべき Delete ファイルを対応づける。各エントリに**完全パスとファイルサイズ**があり、split_offsets は任意項目。
 5. **Split 化と配布**：残ったファイルを Split にして Worker に配る（[Iceberg の分散スキャン](reference-iceberg-distributed-scan.md) 参照）。
-6. **Parquet の読み取り**：Worker は Manifest にあるファイルサイズから末尾を範囲 GET してフッターを読み、Row Group・ページを選んで列チャンクを取り、解凍・デコードする（[Parquet ファイルの内部](reference-parquet-internals.md) 参照）。
-7. **Delete の適用**：位置削除・削除ベクトルは行位置で、等値削除は列値で突き合わせて行を除く。
+6. **Parquet の読み取り**：Worker は必要に応じて末尾を範囲 GET してフッターを読み、Row Group や必要な列を選ぶ。互換性のあるページ索引があれば候補ページを絞れるが、実際に一致する行は読み取り時に判定する。取得したページを解凍・デコードする（[Parquet ファイルの内部](reference-parquet-internals.md) 参照）。
+7. **Delete の適用**：位置削除・削除ベクトルは行位置で、等値削除は列値で突き合わせて行を除く。削除ベクトルは Iceberg v3 で導入された。v2 の例では位置削除ファイルを使う。
 
-ストレージへの**ディレクトリ一覧（LIST）は一度も使わない**。ファイルの存在と場所はすべてメタデータの木から得る。
+スキャン対象ファイルの探索に**ストレージの一覧取得（LIST）は不要**。ファイルの場所はメタデータから得る。カタログ外の探索やメンテナンス処理まで LIST を使わないという意味ではない。
 
 ## 4. キャッシュと往復回数
 
-1 クエリの往復は、カタログ 1〜2 回、metadata.json 1 回、Manifest List 1 回、Manifest 数回〜数百回、データファイルはファイル数 ×（フッター 1 回＋列チャンク数回）が目安になる。エンジンはこれを減らすため、
+往復回数は実装とクエリ次第。クライアント側の計画ではカタログ、Manifest List、Manifest、必要なデータ範囲の取得が主で、メタデータ本体が応答に含まれる場合は metadata.json の追加取得は不要。読み取りの削減・高速化のため、たとえば
 
 - metadata.json と Manifest をメモリやローカルにキャッシュする（Manifest は不変なので安全にキャッシュできる）
 - Manifest の読み込みを並列化する
@@ -40,7 +40,7 @@ REST カタログの主な呼び出し：
 
 ## 5. 書き込み側との関係
 
-書き手は新しいデータファイルと Manifest・Manifest List・metadata.json を書いてから、カタログで「今のポインタが自分の読んだ版なら新しい版に差し替える」コミットを行う。失敗したら最新を読み直して再試行する。読み手は loadTable の時点のスナップショットを読み続けるので、読み取り中のコミットで結果が混ざらない。
+REST の例では、書き手がデータファイルや必要な Manifest を作成し、事前条件と更新をカタログへ送る。サーバーが条件を検証し、新しいルートメタデータを書いて原子的に公開する。再試行可能な競合では最新を読み直し、変更を再適用する。応答不明時は結果を確認し、盲目的に再送しない。クライアント側でコミットする別種のカタログでは、メタデータを書いてポインタを条件付きで更新する構成もある。読み手は必要なファイルが保持される限り、選択したスナップショットを読み続ける。
 
 ## 6. シナリオの見方
 

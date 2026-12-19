@@ -1,9 +1,9 @@
 name: Flink：イベント時刻とウォーターマーク・ウィンドウ
-description: イベントの時刻を基準に Watermark が進み、ウィンドウが確定して結果が出る流れと、遅れて届いたデータの扱い。
+description: イベントの時刻を基準に Watermark が進み、ウィンドウの初回結果と遅延発火の更新結果を出す流れ。
 reference:
   objectives:
     - イベント時刻と処理時刻を区別する。
-    - Watermark がウィンドウを確定させる条件と、並列入力での進み方（最小値）を説明する。
+    - Watermark による初回発火の条件と、アイドルでない並列入力の最小値で進む仕組みを説明する。
     - 許容遅延と side output の役割を区別する。
   sources:
     - title: Flink · Timely Stream Processing
@@ -49,7 +49,7 @@ nodes:
     x: 6
     "y": 1.5
     replicas: 2
-    description: タイムスタンプ抽出と Watermark の生成を組にする。forBoundedOutOfOrderness で順序の乱れを許容し、withIdleness で止まった入力を除く。
+    description: タイムスタンプ抽出と Watermark の生成を組にする。forBoundedOutOfOrderness で想定する順序の乱れを指定し、withIdleness はアイドルと判定した入力を Watermark の最小値の計算から外す。
     evidence:
       - type: doc
         ref: docs/reference-flink-event-time-windows.md#§3
@@ -71,7 +71,7 @@ nodes:
     x: 12
     "y": 4.5
     partitions: 4
-    description: ReduceFunction・AggregateFunction なら増分で集計し、ProcessWindowFunction は要素を保持する。ウィンドウは最初の要素で作られ、終端と許容遅延を過ぎると消える。
+    description: ReduceFunction・AggregateFunction なら増分で集計し、ProcessWindowFunction 単体では要素を保持する。この時刻ウィンドウは最初に受理した要素で作られ、Watermark が最大タイムスタンプと許容遅延の合計に達すると状態を削除する。
     evidence:
       - type: doc
         ref: docs/reference-flink-event-time-windows.md#§4
@@ -82,7 +82,7 @@ nodes:
     x: 18
     "y": 1.5
     replicas: 2
-    description: Watermark がウィンドウの終端を越えたときにウィンドウを確定して結果を出す。既定の Trigger を trigger() で置き換えられる。
+    description: 既定の EventTimeTrigger は Watermark が最大タイムスタンプに達したときに初回の結果を出し、許容遅延内の要素では遅延発火する。trigger() で既定の Trigger を置き換えられる。
     evidence:
       - type: doc
         ref: docs/reference-flink-event-time-windows.md#§5
@@ -93,7 +93,7 @@ nodes:
     x: 18
     "y": 4.5
     replicas: 2
-    description: 許容遅延（既定 0）を過ぎたデータは捨てられる。sideOutputLateData で別ストリームに回せる。
+    description: 許容遅延（既定 0）を過ぎてどの対象ウィンドウにも追加できなかった要素は、sideOutputLateData の指定時だけ別ストリームに回し、それ以外は破棄する。
     evidence:
       - type: doc
         ref: docs/reference-flink-event-time-windows.md#§6
@@ -104,7 +104,7 @@ nodes:
     x: 24
     "y": 1.5
     replicas: 2
-    description: 確定したウィンドウの結果を Kafka などへ書く。
+    description: ウィンドウの初回結果や、遅延発火による更新結果を Kafka などへ書く。
     evidence:
       - type: doc
         ref: docs/reference-flink-event-time-windows.md#§5
@@ -140,7 +140,7 @@ links:
   - id: fire
     from: trigger
     to: sink
-    label: 確定したウィンドウの結果を出力
+    label: 初回結果や更新結果を出力
     evidence:
       - type: doc
         ref: docs/reference-flink-event-time-windows.md#§5
@@ -153,7 +153,7 @@ links:
         ref: docs/reference-flink-event-time-windows.md#§6
 scenarios:
   - id: window-fire
-    label: Watermark でウィンドウが確定する
+    label: Watermark でウィンドウが初回発火する
     evidence:
       - type: doc
         ref: docs/reference-flink-event-time-windows.md#§7
@@ -161,14 +161,14 @@ scenarios:
       - links:
           - ingest
           - advance
-        note: Source が時刻付きのイベントを渡し、Watermark がイベントと一緒に流れる。複数の入力があるときは最小の Watermark で進む。
+        note: Source が時刻付きのイベントを渡し、Watermark がイベントと一緒に流れる。複数入力ではアイドルでない入力の Watermark の最小値で進む。
       - links:
           - accumulate
         note: Window Operator がウィンドウごとの状態を更新する。
       - links:
           - check
           - fire
-        note: Watermark がウィンドウの終端（最大タイムスタンプ）を越えたウィンドウを確定し、結果を出す。
+        note: Watermark がウィンドウの最大タイムスタンプ（終端の 1 ms 前）に達すると、既定の Trigger が初回結果を出す。
       - links:
           - late-out
         note: 許容遅延を過ぎて届いたデータは、side output に回さなければ捨てられる。

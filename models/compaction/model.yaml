@@ -25,7 +25,7 @@ nodes:
   orders: {label: orders / order_date, kind: db, shape3D: crate, tier: table, x: 9, y: 1.5, description: マイクロバッチの小ファイルと rewrite 後のデータファイルを保持する。, evidence: [{type: doc, ref: docs/reference-compaction.md#§1}, {type: doc, ref: docs/reference-compaction.md#§5}]}
   reader: {label: クエリエンジン, kind: service, tier: table, x: 14, y: 1.5, description: 現行または選択したスナップショットを読み取る。, evidence: [{type: doc, ref: docs/reference-compaction.md#§5}]}
   snapshot: {label: 公開された新しい読取時点, kind: db, tier: lifecycle, x: 2, 'y': 1.5, description: 新ファイル追加と旧ファイル除外を表すコミット済みの表状態。, evidence: [{type: doc, ref: docs/reference-compaction.md#§5}]}
-  cleanup: {label: 保持期限後の古いデータの整理, kind: worker, tier: lifecycle, x: 6, 'y': 1.5, description: 期限切れスナップショットや不要ファイルを運用ポリシーに従って物理削除する。, evidence: [{type: doc, ref: docs/reference-compaction.md#§6}]}
+  cleanup: {label: 保持期限後の古いデータの整理, kind: worker, tier: lifecycle, x: 6, 'y': 1.5, description: 保持ポリシーに従ってスナップショットを期限切れにし、保持対象から参照されなくなったファイルのみを削除候補にする。, evidence: [{type: doc, ref: docs/reference-compaction.md#§6}]}
 links:
   - {id: ingest, from: stream_writer, to: orders, label: 小ファイルを書き込む, evidence: [{type: doc, ref: docs/reference-compaction.md#§1}]}
   - {id: inspect, from: orders, to: planner, label: ファイル情報を調べる, evidence: [{type: doc, ref: docs/reference-compaction.md#§3}]}
@@ -43,10 +43,10 @@ scenarios:
       - {highlight: [f1, f3, f5, f7, f9, f12, f14, f16, f18, f22, f24, f26, f29, f31], links: [ingest, inspect], note: マイクロバッチで増えた order_date パーティションの小ファイルを観測し、対象を選ぶ。}
       - {bars: [{id: c0, label: "まとめた後のファイル 1", short: "新1", value: 127, node: orders, from: [f0, f1, f2, f3, f4, f5, f6, f7, f8, f9, f10], description: "11 個の小さなファイルの行を読み、1 つのファイルに書き直した。"}, {id: c1, label: "まとめた後のファイル 2", short: "新2", value: 127, node: orders, from: [f11, f12, f13, f14, f15, f16, f17, f18, f19, f20, f21], description: "11 個の小さなファイルの行を読み、1 つのファイルに書き直した。"}, {id: c2, label: "まとめた後のファイル 3", short: "新3", value: 106, node: orders, from: [f22, f23, f24, f25, f26, f27, f28, f29, f30, f31], description: "10 個の小さなファイルの行を読み、1 つのファイルに書き直した。"}], highlight: [c0, c1, c2], links: [plan, rewrite-files], note: 既定は bin-packing とし、検索局所性が必要な場合だけ sort rewrite を実行する。}
       - {links: [commit, publish, read], note: 新ファイルと旧ファイルの参照をメタデータへコミットし、読み取りは新しい一貫したスナップショットを使う。}
-      - {links: [expire], note: 過去の読み取りに必要な保持期間を過ぎてから旧ファイルを掃除する。}
+      - {links: [expire], note: 必要な読み取り期間を確保した上で、保持対象スナップショットが参照しなくなった旧ファイルを掃除する。}
 requirements:
   - {id: BR-01, kind: rule, title: データを失わずに再構成する, text: コンパクションは論理的な注文データを変えず、メタデータのコミットで現行ファイル集合を切り替える。, links: [rewrite-files, commit, publish], evidence: [{type: doc, ref: docs/reference-compaction.md#§2}, {type: doc, ref: docs/reference-compaction.md#§5}]}
-  - {id: BR-02, kind: rule, title: 旧ファイルを保持期間前に削除しない, text: 時点読み取りと同時実行中の読み取りを壊さないため、物理削除は保持ポリシー後に行う。, links: [read, expire], evidence: [{type: doc, ref: docs/reference-compaction.md#§6}]}
+  - {id: BR-02, kind: rule, title: 旧ファイルを保持期間前に削除しない, text: 時点読み取りや長時間クエリが使うファイルを保持し、保持対象スナップショットが参照するファイルは削除しない。, links: [read, expire], evidence: [{type: doc, ref: docs/reference-compaction.md#§6}]}
   - {id: NFR-01, kind: nfr, title: 読み取りコストを下げる, text: 小ファイル数とメタデータ・ファイルオープン負荷を減らしつつ、rewrite の計算費用と遅延を許容範囲に収める。, links: [inspect, rewrite-files, read], evidence: [{type: doc, ref: docs/reference-compaction.md#§1}, {type: doc, ref: docs/reference-compaction.md#§7}]}
 unknowns:
   - {id: UNK-01, text: 実際の target file size、閾値、保持日数、実行スケジュールは利用環境ごとに決める。, refs: [planner, cleanup]}

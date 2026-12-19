@@ -17,9 +17,9 @@ tiers:
   - {id: run, label: 実行とデータ, z: 0, size: [12, 3]}
 nodes:
   client: {label: ジョブを送る利用者, kind: external, tier: submit, x: 0, y: 1.5, description: コンソール、CLI、API からクエリジョブを送る。, evidence: &q [{type: doc, ref: "docs/reference-bigquery-dremel-slots.md#§2"}]}
-  planner: {label: クエリ計画（ステージ）, kind: worker, tier: submit, x: 6, y: 1.5, description: SQL をステージの実行グラフにする。実行中に計画を修正することがある（REPARTITION・COALESCE ステージ）。, evidence: *q}
-  reservation: {label: 予約と割り当て, kind: policy, tier: capacity, x: 1, y: 1.5, description: ベースラインとオートスケールのスロット容量を持ち、プロジェクトに割り当てる。オンデマンドでは既定の共有プールを使う。, evidence: [{type: doc, ref: "docs/reference-bigquery-dremel-slots.md#§4"}]}
-  scheduler: {label: スロットの配分（公平なスケジューリング）, kind: scheduler, tier: capacity, x: 7, y: 1.5, description: プロジェクト間、続いてプロジェクト内のジョブ間でスロットを均等に分ける。, evidence: [{type: doc, ref: "docs/reference-bigquery-dremel-slots.md#§5"}]}
+  planner: {label: クエリ計画（ステージ）, kind: worker, tier: submit, x: 6, y: 1.5, description: SQL をステージの実行グラフにする。実行中に計画が変わることがあり、必要に応じて REPARTITION や COALESCE のステップが現れる。, evidence: *q}
+  reservation: {label: 予約と割り当て, kind: policy, tier: capacity, x: 1, y: 1.5, description: プロジェクトのジョブは割り当てに従って予約の容量を共有する。ベースラインと増加したオートスケール容量は予約単位で課金され、個別クエリの固定枠ではない。オンデマンドでは既定の共有プールを使う。, evidence: [{type: doc, ref: "docs/reference-bigquery-dremel-slots.md#§4"}]}
+  scheduler: {label: スロットの配分（公平なスケジューリング）, kind: scheduler, tier: capacity, x: 7, y: 1.5, description: 同じ予約で実行中のクエリがあるプロジェクト間、次に各プロジェクト内のジョブ間で、時間とともに公平になるようにスロットを配分する。予約間のアイドルスロット共有とは別。, evidence: [{type: doc, ref: "docs/reference-bigquery-dremel-slots.md#§5"}]}
   slots: {label: スロット（並列実行）, kind: worker, tier: run, x: 2, y: 1.5, slots: 8, description: ステージの作業単位を並列に処理する仮想的な計算単位。利用者が 1 クエリのスロット数を直接指定することはできない。, evidence: [{type: doc, ref: "docs/reference-bigquery-dremel-slots.md#§3"}]}
   storage: {label: 管理ストレージ, kind: db, tier: run, x: 6, y: 0.5, description: 列指向のテーブルデータ。, evidence: *q}
   shuffle: {label: シャッフル（分散メモリ）, kind: queue, tier: run, x: 6, y: 2.5, description: ステージ間の中間データを渡す。メモリからあふれた量は shuffleOutputBytesSpilled に出る。, evidence: [{type: doc, ref: "docs/reference-bigquery-dremel-slots.md#§6"}]}
@@ -45,7 +45,7 @@ scenarios:
       - {links: [reply], note: 最終ステージの結果を返す。}
 unknowns:
   - {id: unverified, text: スロット数ごとの実行時間、オートスケールの反応時間、シャッフルの容量上限は未確認。, refs: [slots, shuffle]}
-  - {id: dremel, text: 実行エンジンの内部名（Dremel）と分散ツリー構造の詳細は、今回取得した資料に記述がなく未確認。, refs: [planner]}
+  - {id: dremel, text: Google の公式解説には Dremel の名称があるが、現行実装の正確な分散ツリー構成は未確認。, refs: [planner]}
 implementations:
   - id: gcp-reservation
     label: BigQuery Enterprise 予約とオートスケール
@@ -58,7 +58,7 @@ implementations:
     nodes:
       bq-client: {label: bq CLI の投入端末, kind: external, tier: diagram, x: 1, y: 5, realizes: [client], description: クエリジョブを送る。, evidence: &i [{type: doc, ref: "docs/reference-bigquery-dremel-slots.md#§8"}]}
       bq-plan: {label: BigQuery ジョブとクエリ計画, svc: gcp:bigquery, kind: worker, tier: diagram, x: 7, y: 5, realizes: [planner], description: ステージを作る。計画の詳細は INFORMATION_SCHEMA とクエリ計画で確認する。, evidence: *i}
-      bq-reservation: {label: Enterprise edition の予約（ベースライン＋オートスケール）, svc: gcp:bigquery, kind: policy, tier: diagram, x: 7, y: 1, realizes: [reservation], description: 利用者が作成し、プロジェクトに割り当てる。オートスケールは 50 スロット単位。, evidence: *i}
+      bq-reservation: {label: Enterprise edition の予約（ベースライン＋オートスケール）, svc: gcp:bigquery, kind: policy, tier: diagram, x: 7, y: 1, realizes: [reservation], description: 利用者が予約を作成し、プロジェクトに割り当てる。オートスケールは 50 スロットの倍数で、標準方式では最短 1 分、fluid scaling を有効にした予約ではその最短時間なしで秒単位に課金する。, evidence: *i}
       bq-scheduler: {label: BigQuery のスロット配分, svc: gcp:bigquery, kind: scheduler, tier: diagram, x: 13, y: 1, realizes: [scheduler], description: Google が運用する。利用者は予約と割り当てで影響する。, evidence: *i}
       bq-slots: {label: BigQuery のスロット, svc: gcp:bigquery, kind: worker, tier: diagram, x: 13, y: 5, realizes: [slots], description: Google が運用する実行基盤。ワーカーへ直接アクセスできない。, evidence: *i}
       bq-shuffle: {label: BigQuery のシャッフル層, svc: gcp:bigquery, kind: queue, tier: diagram, x: 18, y: 8.5, realizes: [shuffle], description: ステージ間の中間データを保持する。, evidence: *i}

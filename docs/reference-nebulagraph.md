@@ -8,7 +8,7 @@ NebulaGraph は分散グラフ DB である。Graph Service（nebula-graphd）�
 
 ## 2. Graph Service（graphd）
 
-問い合わせを担当する。Parser（Flex・Bison で構文解析して AST を作る）、Validator（スキーマとの照合）、Planner（実行計画の作成。`enable_optimizer` が true ならルールベースの最適化）、Executor の順に処理する。コストベース最適化は開発中。状態を持たないかは資料に記載がなく未確認。既定のポート 9669 は今回取得できず未確認。
+問い合わせは Parser（Flex・Bison で AST を作る）、Validator（スキーマとの照合）、Planner（実行計画を作り、`enable_optimizer` が true ならルールで最適化）、Executor の順に処理する。3.8.0 の公式構成例では graphd のクライアントポートは 9669。グラフの永続データを保持する Storage Service とは別で、接続やセッションは graphd が扱う。
 
 [Graph Service](https://docs.nebula-graph.io/3.8.0/1.introduction/3.nebula-graph-architecture/3.graph-service/)
 
@@ -20,13 +20,13 @@ NebulaGraph は分散グラフ DB である。Graph Service（nebula-graphd）�
 
 ## 4. スペースとパーティション
 
-スペース（graph space）は互いに分離されたデータの単位で、`CREATE SPACE` で `partition_num`（既定 100）、`replica_factor`（既定 1、本番は 3 を推奨、奇数のみ）、`vid_type`（`FIXED_STRING(N)` か `INT64`）を指定する。3 つとも作成後に変更できない。データは頂点 ID の剰余による静的ハッシュでパーティションに分かれる。頂点の out-key、in-key、タグのデータは同じパーティションに入る。エッジは out-key と in-key の 2 つで保存するため、エッジの保存量は 2 倍になる。
+スペースは互いに分離されたデータの単位で、`CREATE SPACE` で `partition_num`（既定 100）、`replica_factor`（既定 1、本番は 3 を推奨、奇数のみ）、`vid_type`（`FIXED_STRING(N)` または `INT64`）を指定する。3 項目とも作成後に変更できない。3.8.0 の説明では頂点 ID が 8 バイトなら数値として読み、それ以外はハッシュ化してからパーティション数で剰余を取る。頂点自身に関連する out-key、in-key、タグデータは同じパーティションに入る。エッジは両端に対応する 2 つの論理キーを持つが、全体のストレージ使用量が厳密に 2 倍になるわけではない。
 
 [CREATE SPACE](https://docs.nebula-graph.io/3.8.0/3.ngql-guide/9.space-statements/1.create-space/)、[Storage Service](https://docs.nebula-graph.io/3.8.0/1.introduction/3.nebula-graph-architecture/4.storage-service/)
 
 ## 5. Raft とレプリカ
 
-パーティションごとに Raft グループを持つ（Multi Group Raft）。書き込みと読み取りはリーダーが受け、書き込みは過半数のレプリカが Raft-wal を受け取った時点で成功とする。3 レプリカなら 1 台の停止に耐える。グループ間で通信層とスレッドプールを共有する。ディスクが遅いとハートビートが途切れて再選出が起き、長期間リーダー不在になることがある。Learner の扱いは今回取得した資料になく未確認。
+パーティションごとに Raft グループを持つ（Multi Group Raft）。リーダーの書き込みをそのグループの投票レプリカの過半数が複製するとコミットできる。3 レプリカならそのグループは 1 台の停止に耐えられる。この合意はパーティション単位で、複数の nGQL 文を一括コミットする仕組みではない。グループは通信層とスレッドプールを共有する。ディスク I/O が遅いとハートビートを妨げ、再選出が起きることがある。Learner はこの例では未検証。
 
 [Storage Service](https://docs.nebula-graph.io/3.8.0/1.introduction/3.nebula-graph-architecture/4.storage-service/)
 
@@ -51,4 +51,7 @@ NebulaGraph は分散グラフ DB である。Graph Service（nebula-graphd）�
 | メタデータ・Raft クラスター | nebula-metad（3 台推奨） |
 | データの保持 | nebula-storaged と各 RocksDB |
 
-代表的な構成であり、導入事例や動作検証済みの構成ではない。Kubernetes の NebulaGraph Operator の StatefulSet 構成、台数、ネットワーク、認証、graphd の既定ポートは未確認。
+代表的な構成であり、導入事例や動作検証済みの構成ではない。Kubernetes の NebulaGraph Operator の StatefulSet 構成、台数、ネットワーク、認証は未検証。
+
+- [NebulaGraph 3.8.0 client setup](https://docs.nebula-graph.io/3.8.0/2.quick-start/1.quick-start-workflow/)
+- [NebulaGraph 3.8.0 storage and replication](https://docs.nebula-graph.io/3.8.0/1.introduction/3.nebula-graph-architecture/4.storage-service/)

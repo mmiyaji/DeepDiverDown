@@ -18,14 +18,14 @@ Flink は、無限（unbounded）と有限（bounded）のデータストリー�
 
 ## 3. データの流れ：Source・Task・Sink
 
-Source が外部システム（Kafka など）からイベントを読み、Operator をチェーンした Task が TaskManager のスロットで並列に動き、Sink が結果を外部へ書く。Operator chaining は複数の Operator を 1 つの Task（1 スレッド）にまとめ、スレッド間の受け渡しとバッファを減らす。スロット共有により、同じジョブの異なる Task の Subtask が同じスロットを使え、必要なスロット数はジョブの最大並列度で足りる。
+Source が外部システム（Kafka など）からイベントを読み、Operator をチェーンした Task が TaskManager のスロットで並列に動き、Sink が結果を外部へ書く。Operator chaining は複数の Operator を 1 つの Task（1 スレッド）にまとめ、スレッド間の受け渡しとバッファを減らす。既定のスロット共有グループを共通で使う場合、必要なスロット数は Operator が実際に使う最も高い並列度で足りる。状態の最大並列度（max parallelism）とは別である。
 
 ## 4. 状態バックエンドとチェックポイント保存先
 
 - **状態バックエンド**は、キー付き状態を動作中に持つ場所を決める。`state.backend.type` は `hashmap`（既定、JVM ヒープ）、`rocksdb`（TaskManager のローカルディスク）、`forst`（実験的）。
 - **チェックポイント保存先**は、完了したチェックポイントを置く場所。`execution.checkpointing.dir` を指定するとファイルシステム型になり、指定しないと JobManager のメモリに置く型になる。この 2 つは独立に選ぶ。
 - チェックポイントは、バリアを Source から流して、入力位置と各 Operator の状態の一貫したスナップショットを取る。障害時は最新の完了したチェックポイントから状態を戻し、Source を保存した位置に巻き戻す。
-- 増分チェックポイントは RocksDB だけが対応する（公式の状態バックエンドのページ）。詳細は「Flink：状態バックエンドとチェックポイント」。
+- EmbeddedRocksDBStateBackend は増分チェックポイントに対応する。実験的な ForStStateBackend は常に非同期の増分スナップショットを取り、完全スナップショット、標準形式のセーブポイント、changelog、ファイル結合チェックポイントには対応しない。詳細は「Flink：状態バックエンドとチェックポイント」。
 
 ## 5. 動かし方
 

@@ -9,9 +9,9 @@ SQL の解析、名前解決、ルール最適化、物理計画、Stage と Tas
 - **SQL / DataFrame**：利用者がクエリを組み立て、action により実行を要求する。
 - **未解決の論理計画**：SQL パーサーなどが解析した時点では表名・列名は未解決。
 - **名前と型の解決**：Analyzer がカタログを用いて表・列・型を解決する。
-- **論理最適化**：Catalyst のルールが論理計画を変換する。選択可能な計画は統計の品質に影響される。
+- **論理最適化**：Catalyst のルールが論理計画を変換する。統計はサイズやコストの見積もりに使われ、統計が利用できて該当するコストベースの最適化が有効なら、候補の選択にも影響する。
 - **物理計画と codegen**：Scan、Exchange、Join などを選び、対応箇所で生成コードを使う。すべての演算が codegen 対象とは限らない。
-- **Stage / Task**：shuffle などの境界に従って実行段階を作り Executor が task を処理する。
+- **Stage / Task**：スケジューラーは shuffle の依存関係などで実行を区切り、Executor が Stage 内の task を処理する。
 - **入力データ**：データソースやカタログが実データとメタデータを提供する。
 
 ## 3. 処理と注意点
@@ -31,7 +31,7 @@ SQL の解析、名前解決、ルール最適化、物理計画、Stage と Tas
 
 解析時は未解決の属性をカタログと照合して型を与える。論理最適化は意味を保つルール変換を適用し、物理計画は Scan・Join・Exchange などの実行方法を選ぶ。
 
-Exchange は必要な分布にデータを移動する演算であり、shuffle と関連する。物理演算子の区切り、DAG の Stage 境界、Task は同義ではない。
+ShuffleExchange による再分配は DAG に shuffle の依存関係を作り、スケジューラーが Stage を分ける境界になる。BroadcastExchange は入力を集めて配布する別の経路で、同じ種類の shuffle 境界ではない。物理演算子や AQE の query stage、スケジューラーの Stage、Task は同義ではない。
 
 EXPLAIN EXTENDED、FORMATTED、COST、CODEGEN はそれぞれ異なる観点を表示する。実行時の AQE 変更は SQL UI の最終計画と合わせて確認する。
 

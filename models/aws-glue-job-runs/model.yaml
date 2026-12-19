@@ -39,14 +39,14 @@ scenarios:
     steps:
       - {links: [start, config, launch], note: 起動要求と設定からジョブ実行が始まり、ワーカーが確保される。}
       - {links: [bm-load, dispatch, read, write], note: 前回のブックマークを取得し、Executor が未処理の入力を読んで出力先へ書く。}
-      - {links: [bm-commit, log-driver, log-exec], note: 成功時にブックマークが進み、ログと指標が出力される。次回は新しい入力だけを読む。}
+      - {links: [bm-commit, log-driver, log-exec], note: 成功時にブックマークが進み、ログと指標が出力される。次回の入力には、S3 の新規ファイルだけでなく更新されたファイルも含まれる。}
 unknowns:
   - {id: driver-placement, text: ドライバーが載るワーカーの割り当て方と起動時間は未確認。, refs: [launch]}
   - {id: bookmark-store, text: ブックマークの保存場所は Glue のサービス内で、利用者が直接参照する場所は未確認。, refs: [bm-load, bm-commit]}
 implementations:
   - id: aws
     label: AWS Glue の Spark ジョブ（S3 入力・S3 出力）
-    description: Glue の Spark ジョブを G.1X ワーカー N 台で実行する例。ブックマークを有効にして S3 の新しいファイルだけを読み、Parquet を別のプレフィックスへ書く。ワーカーは Glue がサービス側で確保する。
+    description: Glue の Spark ジョブを G.1X ワーカー N 台で実行する例。ブックマークを有効にして S3 の新規または更新されたファイルを読み、Parquet を別のプレフィックスへ書く。ワーカーは Glue がサービス側で確保する。
     sources:
       - {title: Configuring job properties for Spark jobs in AWS Glue, url: https://docs.aws.amazon.com/glue/latest/dg/add-job.html}
       - {title: Tracking processed data using job bookmarks, url: https://docs.aws.amazon.com/glue/latest/dg/monitor-continuations.html}
@@ -62,7 +62,7 @@ implementations:
       aws-runmgr: {label: Glue ジョブ実行（Job Run）, svc: glue, kind: service, tier: diagram, x: 22, y: 2, realizes: [runmgr], description: ジョブ定義に従って実行を開始し、状態を保持する。リトライ回数とタイムアウトはジョブ定義で指定する。, management: {type: shared, scope: "AWS operates job run management; customer defines job settings."}, evidence: *impl}
       aws-source: {label: Amazon S3（入力）, svc: s3, kind: db, tier: diagram, x: 2, y: 6, realizes: [source], management: {type: shared, scope: "AWS operates S3; customer manages data and access."}, evidence: *impl}
       aws-target: {label: Amazon S3（出力）, svc: s3, kind: db, tier: diagram, x: 7, y: 6, realizes: [target], management: {type: shared, scope: "AWS operates S3; customer manages data and access."}, evidence: *impl}
-      aws-logs: {label: Amazon CloudWatch Logs と指標, svc: cloudwatch, kind: monitor, tier: diagram, x: 12, y: 6, realizes: [logs], description: 継続的ログを有効にすると実行中にログが出る。無効なら完了後に確認できる。ジョブ指標はジョブ設定で有効にする。, management: {type: shared, scope: "AWS operates CloudWatch; customer manages logging settings and access."}, evidence: *impl}
+      aws-logs: {label: Amazon CloudWatch Logs と指標, svc: cloudwatch, kind: monitor, tier: diagram, x: 12, y: 6, realizes: [logs], description: AWS Glue 5.0 のジョブはリアルタイムログに対応する。以前のバージョンでは実行中のログは継続的ログの設定に従う。ジョブ指標はジョブ設定で有効にする。, management: {type: shared, scope: "AWS operates CloudWatch; customer manages logging settings and access."}, evidence: *impl}
       aws-driver: {label: Spark ドライバー, svc: glue, kind: worker, tier: diagram, x: 17, y: 6, realizes: [driver], description: Glue が確保する実行環境で Spark スクリプトを実行する。載るワーカーの詳細は未確認。, management: {type: aws, scope: "AWS provisions and operates the job infrastructure; customer cannot access it directly."}, evidence: *impl}
       aws-executors: {label: Glue ワーカー（G.1X）上の Executor, svc: glue, kind: worker, tier: diagram, x: 22, y: 6, realizes: [executors], description: G.1X は 1 DPU（4 vCPU・16 GB）で Executor 1 個。台数はジョブ設定の Number of workers で指定する。, management: {type: aws, scope: "AWS provisions workers; customer selects worker type and number."}, evidence: *impl}
     links:

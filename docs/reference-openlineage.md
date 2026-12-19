@@ -20,7 +20,7 @@ Dataset は処理の入力または出力となるデータを表し、Job は D
 
 ## 4. RunEvent
 
-RunEvent は Job の実行時に送る状態更新で、通常は START と COMPLETE などを含む。各イベントには Job、Run、入力 Dataset、出力 Dataset を含められる。
+RunEvent は Job の実行時に送る観測イベントで、Job と Run は必須、入力・出力 Dataset は任意。実行ライフサイクルでは START と終了状態（成功は COMPLETE、異常終了は FAIL または ABORT）を通知する。
 
 出典 [OpenLineage Object Model](https://openlineage.io/docs/1.47.0/spec/object-model/)
 
@@ -59,7 +59,7 @@ AWS Glue のマネージド Spark ジョブで S3 上の受注データを変換
 | 機能 | 担い手 |
 | --- | --- |
 | Dataset | Amazon S3 の原本、明細、日次売上のプレフィックス。 |
-| 変換 Job | AWS Glue 5.0 以降の Spark ETL ジョブ。ジョブの分散実行基盤を AWS Glue が管理する。 |
+| 変換 Job | この例では AWS Glue 5.0 の Spark ETL ジョブで DataZone への送信を明示的に有効にする。分散実行基盤は AWS Glue が管理する。 |
 | RunEvent 収集 | Glue の OpenLineage Spark リスナーから DataZone ドメインの `PostLineageEvent` API に送る。 |
 
 Glue Studio のジョブ詳細でリネージイベント生成を有効にし、送信先の DataZone ドメイン ID を指定する。各実行ロールに、スクリプトとデータの S3 アクセスおよび `datazone:PostLineageEvent` を付与する。2本のジョブは受注明細を同じ Dataset 名と名前空間で報告し、DataZone で上下流をつなげる。DataZone が履歴として保持するのは RunEvent から得たメタデータで、受注データ自体は S3 に保持する。
@@ -71,4 +71,4 @@ Glue Studio のジョブ詳細でリネージイベント生成を有効にし�
 - [AWS Glue の ETL ジョブ実行権限](https://docs.aws.amazon.com/glue/latest/dg/getting-started-min-privs-job.html)
 - [Amazon DataZone PostLineageEvent API](https://docs.aws.amazon.com/datazone/latest/APIReference/API_PostLineageEvent.html)
 
-自前例は Linux 上の Spark local モードと、Docker Compose 上の Marquez API・UI・PostgreSQL を想定する。入力・中間・出力ファイルは Spark ホストからアクセス可能なパスとする。ホスト間接続やストレージの冗長化は未指定。AWS 例は Glue 5.0 の OpenLineage リスナーで `amazon_datazone_api` transport を設定する公式資料の組み合わせで、動作検証済みの導入事例ではない。AWS は Glue・DataZone・S3 の基盤を運用し、利用者はジョブコード、IAM 権限、ドメイン設定とデータを管理する。内部実行ホストは直接操作しない。各ジョブが同じ Dataset 識別子を報告するかは未検証。
+自前例は Linux 上の Spark local モードと、Docker Compose 上の Marquez API・UI・PostgreSQL を想定する。入力・中間・出力ファイルは Spark ホストからアクセス可能なパスとする。ホスト間接続やストレージの冗長化は未指定。AWS 例は Glue 5.0 の OpenLineage リスナーで `amazon_datazone_api` を有効にする構成で、導入やイベント到達は未検証。Glue 6.1 以降の対応ジョブで既定の AWS Glue Data Catalog 向けリネージ（amazon_glue_api）とは別の経路である。Glue 6.1 の細粒度アクセス制御を使うジョブでは、Data Catalog 向けの transport のみがサポートされる。AWS は Glue・DataZone・S3 の基盤を運用し、利用者はジョブコード、IAM 権限、ドメイン設定とデータを管理する。内部実行ホストは直接操作しない。各ジョブが同じ Dataset 識別子を報告するかは未検証。

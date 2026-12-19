@@ -8,7 +8,7 @@ Spark とテーブルコネクターが pushdown、入力分割、書き込み�
 
 - **SQL / DataFrame**：列・条件・テーブルを指定する。
 - **Catalog / Table**：テーブルを解決し connector の capability を Spark に公開する。
-- **ScanBuilder の交渉**：connector が受理した filter と必要列を計画し、残りは Spark が評価する。
+- **ScanBuilder の交渉**：connector とフィルターや必要列を調整する。ファイルの絞り込みだけに使った条件も含め、完全には処理しなかった条件は Spark がスキャン後に評価する。
 - **Iceberg メタデータ**：snapshot と manifest から対象ファイルの候補を計画する。
 - **InputPartition と Reader**：入力分割ごとに task が Parquet 等を読む。
 - **Task の DataWriter**：各 task がデータファイルを書き、commit message を Driver に返す。
@@ -33,11 +33,11 @@ Spark とテーブルコネクターが pushdown、入力分割、書き込み�
 
 ### 内部の仕組み
 
-ScanBuilder が filter や required columns の受理を交渉し、Scan、Batch、InputPartition、PartitionReaderFactory に進む。connector が処理できない残りの filter は Spark で評価する。
+ScanBuilder が filter や required columns の受理を交渉し、Scan、Batch、InputPartition、PartitionReaderFactory に進む。connector が完全に処理しない条件は Spark に返す。ファイルや row group の候補を絞った条件でも、行を完全に絞ったとは限らない。
 
 Iceberg は snapshot と manifest を用いて読むべきファイルを絞り、Parquet reader で列や row group を読み取る。manifest の pruning と Parquet の読み取り最適化は別段階。
 
-write では DataWriter が task 単位でファイルと commit message を作り、Driver の BatchWrite がコミットをまとめる。失敗時の abort と未参照ファイルの扱いは connector の仕様を確認する。
+write では DataWriter が task 単位でファイルと commit message を作り、Driver の BatchWrite がコミットをまとめる。ここで示す Iceberg のバッチ書き込みでは task の成功だけで表の更新は公開されず、表のメタデータのコミットで公開される。失敗時の abort は書き出し済みファイルを必ずすべて除去するという保証ではなく、connector の仕様と安全な孤児ファイル管理を確認する。
 
 ## 4. 実装例：Spark Standalone
 

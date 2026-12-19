@@ -22,13 +22,13 @@ Warehouse は DDL・DML とマルチテーブルの ACID トランザクショ�
 
 ## 4. SQL 分析エンドポイントとメタデータ同期
 
-SQL 分析エンドポイントは、Lakehouse の Tables にある Delta テーブルを検出して T-SQL のテーブルにする。データは変更できない。Spark が Delta テーブルを書くと、変更を検出して SQL 側の定義を更新する。更新を手動で起動する方法もある。Tables の外に置いたテーブルは出ない。Spark で作った外部 Delta テーブルは、ショートカットで Tables に置くと見える。一つのワークスペースに置けるのは Warehouse と SQL 分析エンドポイントを合わせて 150 項目まで。同期の遅延は未確認。
+SQL 分析エンドポイントは Lakehouse の Tables にある対応する Delta テーブルを検出し、T-SQL から参照できるようにする。エンドポイントからテーブルデータは変更できない。Spark が Delta を更新すると、SQL 側の定義をバックグラウンドで同期する。手動更新も可能。Tables の外のデータは直接公開されず、外部 Delta テーブルは Tables にショートカットを置いて見せられる。Warehouse と SQL 分析エンドポイントは合わせてワークスペースあたり最大 150 項目。Microsoft は通常時の同期遅延を 1 分未満の目安として示すが、実際は数秒から数分に変動し、固定の保証ではない。
 
 [SQL analytics endpoint](https://learn.microsoft.com/en-us/fabric/data-engineering/lakehouse-sql-analytics-endpoint)
 
 ## 5. 権限と容量
 
-SQL 分析エンドポイントに設定した SQL の権限は、そのエンドポイント経由のアクセスにだけ適用され、Spark など他の経路には適用されない。他の経路はワークスペースのロールなどで制御する。計算は容量の CU を消費する。
+SQL 分析エンドポイントの委任 ID モードでは、OneLake データへのアクセスをエンドポイント内の SQL 権限で制御する。ユーザー ID モードではサインイン中の利用者に対する OneLake のロールとポリシーがデータアクセスに適用され、ビューなどの非データオブジェクトには SQL 権限も使える。エンドポイント内だけの SQL 権限は Spark に引き継がれない。他のアクセス経路では OneLake セキュリティやワークスペース権限などを確認する。計算は容量の CU を消費する。
 
 [SQL analytics endpoint](https://learn.microsoft.com/en-us/fabric/data-engineering/lakehouse-sql-analytics-endpoint)、[Fabric licenses and capacity](https://learn.microsoft.com/en-us/fabric/enterprise/licenses)
 

@@ -11,12 +11,12 @@ BigQuery の管理ストレージにテーブルを置くとき、列指向の�
 出典 [Overview of BigQuery storage](https://docs.cloud.google.com/bigquery/docs/storage_overview)
 
 ## 3. Capacitor
-BigQuery のストレージは列指向で、形式は Capacitor と呼ばれる。列ごとにまとめて保存するため、クエリは参照した列だけを読める。ファイル構造と Colossus との関係は取得資料に記述がなく未確認。
+BigQuery のストレージは列指向で、形式は Capacitor と呼ばれる。列ごとにまとめて保存するため、クエリは参照した列だけを読める。Google の公開アーキテクチャ解説は、Capacitor で整形したデータを Colossus に格納すると説明する。現在のファイル構造の詳細は未確認。
 
 出典 [Overview of BigQuery storage](https://docs.cloud.google.com/bigquery/docs/storage_overview)
 
 ## 4. パーティションとクラスタリング
-資料はパーティションとクラスタリングを、ストレージの最適化の手段として挙げている。パーティションは日付などの列で区画に分け、クラスタリングは指定した列で並びをそろえる（Iceberg 管理テーブルの資料には最大 4 列とある）。どちらもクエリの条件で読む範囲を絞る目的で使う。詳細な条件と効果は取得資料では未確認。
+ネイティブ表では、日付などのパーティション列に対する条件で不要なパーティションを除外できる。クラスタリングは最大 4 列を指定でき、列の値に基づいて適応的なサイズのストレージブロックにデータを配置する。クラスタリング列の条件で不要なブロックを読み飛ばせるが、表全体のソート順を保証しない。読み取り量の削減幅は実測していない。
 
 出典 [Overview of BigQuery storage](https://docs.cloud.google.com/bigquery/docs/storage_overview)
 
@@ -26,10 +26,10 @@ BigQuery のストレージは列指向で、形式は Capacitor と呼ばれる
 出典 [Query plan and timeline](https://docs.cloud.google.com/bigquery/docs/query-plan-explanation)
 
 ## 6. 自動の再配置
-書き込みで崩れたクラスタリングの順序を Google が自動で整える機能があるとされるが、取得資料に記述がなく、条件と費用は未確認。Iceberg 管理テーブルでは、適応的なファイルサイズ調整、自動クラスタリング、ガベージコレクション、メタデータ最適化が記載されている（[Iceberg レイクハウス](reference-bigquery-lakehouse-iceberg.md) を参照）。
+Google はクラスタリング済みのネイティブ表をバックグラウンドで自動再クラスタリングする。パーティション表ではパーティション内で処理し、再クラスタリングでクエリの容量を消費しない。Iceberg 管理テーブルでは、適応的なファイルサイズ調整、自動クラスタリング、ガベージコレクション、メタデータ最適化が記載されている（[Iceberg レイクハウス](reference-bigquery-lakehouse-iceberg.md) を参照）。
 
 ## 7. 保持と課金
-タイムトラベルとフェイルセーフの保持はデータセットの設定で決まる。フェイルセーフの期間は変更できない。日数は取得資料に記載がなく未確認。課金は論理（非圧縮、既定）と物理（圧縮）をデータセット単位で選ぶ。変更は反映まで 24 時間かかり、再変更は 14 日後まで行えない。物理課金ではタイムトラベルとフェイルセーフの保存が別に課金される。
+標準のネイティブ表では、タイムトラベルは 2～7 日（既定 7 日）で、プロジェクトの既定値やデータセットの設定で決まる。その後のフェイルセーフは緊急復元用の固定 7 日で、直接クエリできない。BigQuery の Iceberg 管理テーブルはタイムトラベルに対応するがフェイルセーフには対応しない。Lakehouse ランタイムカタログでは BigQuery のデータセット設定ではなく Iceberg のスナップショット保持設定が適用される。課金は論理（非圧縮、既定）と物理（圧縮）をデータセット単位で選ぶ。変更は反映まで 24 時間かかり、再変更は 14 日後まで行えない。標準のネイティブ表では、物理課金の場合、タイムトラベルとフェイルセーフの保存が別に課金される。
 
 出典 [Overview of BigQuery storage](https://docs.cloud.google.com/bigquery/docs/storage_overview)
 
@@ -45,10 +45,12 @@ BigQuery のストレージは列指向で、形式は Capacitor と呼ばれる
 利用者はテーブル定義、データセット設定、IAM を操作する。ストレージの内部と自動再配置は Google が運用する。読み取り量の削減効果は未検証で、公式資料を組み合わせた構成例である。
 
 ## 9. 未確認
-- Capacitor のファイル構造、Colossus との関係、自動再クラスタリングの条件。
-- タイムトラベルとフェイルセーフの日数。
+- Capacitor の現在の内部ファイル構造と、特定のワークロードでの再クラスタリングの時期。
 - ストレージ書き込み最適化の挙動。
 
 ## 10. 参考資料
 - [Overview of BigQuery storage](https://docs.cloud.google.com/bigquery/docs/storage_overview)
 - [Query plan and timeline](https://docs.cloud.google.com/bigquery/docs/query-plan-explanation)
+- [Storage and compute architecture](https://cloud.google.com/blog/products/bigquery/separation-of-storage-and-compute-in-bigquery)
+- [Clustered tables and automatic reclustering](https://docs.cloud.google.com/bigquery/docs/clustered-tables)
+- [Time travel and fail-safe](https://docs.cloud.google.com/bigquery/docs/time-travel)

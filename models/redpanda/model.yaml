@@ -17,10 +17,10 @@ nodes:
   console: {label: Redpanda Console, kind: client, tier: flow, x: 1, y: 9.5, description: 管理用の Web UI。認証・認可（RBAC）などの一部機能はエンタープライズ版のライセンスキーが要る。, evidence: [{type: doc, ref: docs/reference-redpanda.md#§7}]}
   cores: {label: ブローカー（コアごとのスレッド）, kind: service, tier: flow, x: 8, y: 5, description: Seastar でアプリケーションのスレッドを CPU コアに固定し、スレッド間はメッセージ渡しで通信する。コンテキストスイッチとロックを減らす設計。, evidence: [{type: doc, ref: docs/reference-redpanda.md#§2}]}
   controller: {label: コントローラー（Raft）, kind: service, tier: flow, x: 8, y: 1.5, description: Topic やユーザーの作成などのメタデータ変更を、全ブローカーを含む Raft グループのコントローラーパーティションで処理する。スナップショットは既定で有効。, evidence: [{type: doc, ref: docs/reference-redpanda.md#§4}]}
-  leader: {label: パーティションのリーダー, kind: service, tier: flow, x: 15, y: 5, description: パーティションごとに 1 つの Raft グループがあり、選出されたリーダーが書き込みを受ける。acks=all ではレプリカの過半数が書いた時点で応答する。, evidence: [{type: doc, ref: docs/reference-redpanda.md#§3}]}
+  leader: {label: パーティションのリーダー, kind: service, tier: flow, x: 15, y: 5, description: パーティションごとに 1 つの Raft グループがあり、選出されたリーダーが書き込みを受ける。acks=all では過半数を待ち、書き込みキャッシュの設定で fsync を待つかが変わる。, evidence: [{type: doc, ref: docs/reference-redpanda.md#§3}]}
   follower: {label: フォロワー（レプリカ）, kind: service, tier: flow, x: 22, y: 1.5, description: リーダーのログを取り込む。2f+1 台で f 台の障害に耐える。, evidence: [{type: doc, ref: docs/reference-redpanda.md#§3}]}
-  log: {label: ローカルログ（セグメント）, kind: db, tier: flow, x: 22, y: 5, description: イベントをディスク上のログファイルに追記する。同じキーは同じパーティションに入り、順序はパーティション内で保証される。, evidence: [{type: doc, ref: docs/reference-redpanda.md#§5}]}
-  tiered: {label: 階層型ストレージ（オブジェクトストレージ）, kind: db, tier: flow, x: 15, y: 9.5, description: ログセグメントを S3・GCS・Azure Blob などへ退避する。古いオフセットは同じ Kafka API で読める。エンタープライズ機能。, evidence: [{type: doc, ref: docs/reference-redpanda.md#§6}]}
+  log: {label: ローカルログ（セグメント）, kind: db, tier: flow, x: 22, y: 5, description: イベントをディスク上のログファイルに追記する。キーの振り分けは Producer のパーティショナーとパーティション数に依存し、ログの順序はパーティション単位。, evidence: [{type: doc, ref: docs/reference-redpanda.md#§5}]}
+  tiered: {label: 階層型ストレージ（オブジェクトストレージ）, kind: db, tier: flow, x: 15, y: 9.5, description: ログセグメントを S3・GCS・Azure Blob などへ退避する。古いオフセット位置のレコードも同じ Kafka API で読める。エンタープライズ機能。, evidence: [{type: doc, ref: docs/reference-redpanda.md#§6}]}
 links:
   - {id: c-api, from: client, to: cores, label: Kafka API で送受信, evidence: [{type: doc, ref: docs/reference-redpanda.md#§2}]}
   - {id: console-api, from: console, to: cores, label: 管理操作を送信, evidence: [{type: doc, ref: docs/reference-redpanda.md#§7}]}
@@ -31,14 +31,14 @@ links:
   - {id: repl-ack, from: follower, to: leader, label: 書き込みを応答, evidence: [{type: doc, ref: docs/reference-redpanda.md#§3}]}
   - {id: append, from: leader, to: log, label: 追記, evidence: [{type: doc, ref: docs/reference-redpanda.md#§5}]}
   - {id: upload, from: leader, to: tiered, label: セグメントを退避, evidence: [{type: doc, ref: docs/reference-redpanda.md#§6}]}
-  - {id: remote-read, from: tiered, to: cores, label: 古いオフセットを取得, evidence: [{type: doc, ref: docs/reference-redpanda.md#§6}]}
+  - {id: remote-read, from: tiered, to: cores, label: 古い位置のレコードを取得, evidence: [{type: doc, ref: docs/reference-redpanda.md#§6}]}
 scenarios:
   - id: write-replicate-tier
     label: 書き込み・複製・退避
     evidence: [{type: doc, ref: docs/reference-redpanda.md#§3}]
     steps:
       - {links: [c-api, route], note: クライアントが Kafka API で送り、担当コアがパーティションのリーダーへ渡す。}
-      - {links: [repl, repl-ack, append], note: リーダーが Raft でフォロワーへ複製し、ログに追記する。acks=all では過半数の書き込みで応答する。}
+      - {links: [repl, repl-ack, append], note: リーダーが Raft でフォロワーへ複製し、ログに追記する。acks=all では過半数を待ち、書き込みキャッシュの設定で fsync を待つかが変わる。}
       - {links: [upload], note: 階層型ストレージを有効にした Topic では、リーダーが読み出し可能な範囲のセグメントを順次アップロードする。}
   - id: read-old-offset
     label: 古いオフセットの読み出し

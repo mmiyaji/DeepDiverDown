@@ -76,7 +76,7 @@ nodes:
     x: 17
     y: 3
     replicas: 2
-    description: 行を主キー順に並べた不変のパートとして保存し、グラニュール単位の疎なインデックスで読む範囲を絞る。
+    description: 各パート内で行を ORDER BY 順に並べて不変のパートとして保存する。PRIMARY KEY を基にしたグラニュール単位の疎インデックスで読む範囲を絞る。
     evidence: [{type: doc, ref: "docs/reference-clickhouse.md#§5"}]
   distributed:
     label: Distributed テーブル
@@ -85,7 +85,7 @@ nodes:
     x: 1
     y: 3
     replicas: 2
-    description: データを持たず、クラスター定義に従って各シャードへ問い合わせ・書き込みを振り分ける。
+    description: 保存用のデータパートは持たず、クラスター定義に従って問い合わせと書き込みを対象シャードに振り分ける。バックグラウンド配送用の一時ファイルを持つ場合がある。
     evidence: [{type: doc, ref: "docs/reference-clickhouse.md#§6"}]
   replicated:
     label: シャード内のレプリカ（ReplicatedMergeTree）
@@ -94,7 +94,7 @@ nodes:
     x: 8
     y: 3
     replicas: 2
-    description: 同じシャードの複数サーバーが同じデータを持つ。どのレプリカにも書き込める。
+    description: 同じシャードの複数サーバーにデータを非同期で複製する。書き込みを受け付けるレプリカへ直接 INSERT できる。
     evidence: [{type: doc, ref: "docs/reference-clickhouse.md#§7"}]
   keeper:
     label: ClickHouse Keeper
@@ -111,8 +111,8 @@ links:
   - {id: read-local, from: engine, to: granules, label: パートから必要な列を読む, evidence: [{type: doc, ref: "docs/reference-clickhouse.md#§5"}]}
   - {id: chunks, from: granules, to: scan, label: 列データをチャンクで渡す, evidence: [{type: doc, ref: "docs/reference-clickhouse.md#§3"}]}
   - {id: return, from: scan, to: client, label: 結果を返す, evidence: [{type: doc, ref: "docs/reference-clickhouse.md#§2"}]}
-  - {id: to-distributed, from: engine, to: distributed, label: Distributed の表は各シャードへ回す, evidence: [{type: doc, ref: "docs/reference-clickhouse.md#§6"}]}
-  - {id: to-replica, from: distributed, to: replicated, label: 各シャードの 1 レプリカへ送る, evidence: [{type: doc, ref: "docs/reference-clickhouse.md#§6"}]}
+  - {id: to-distributed, from: engine, to: distributed, label: Distributed の表は対象シャードへ回す, evidence: [{type: doc, ref: "docs/reference-clickhouse.md#§6"}]}
+  - {id: to-replica, from: distributed, to: replicated, label: 対象シャードの 1 レプリカへ送る, evidence: [{type: doc, ref: "docs/reference-clickhouse.md#§6"}]}
   - {id: replica-store, from: replicated, to: granules, label: ローカルのパートとして保存, evidence: [{type: doc, ref: "docs/reference-clickhouse.md#§7"}]}
   - {id: coordinate, from: replicated, to: keeper, label: 更新の記録と同期を調整, evidence: [{type: doc, ref: "docs/reference-clickhouse.md#§7"}]}
 scenarios:
@@ -125,11 +125,11 @@ scenarios:
       - {links: [read-local], note: 疎主インデックスで候補を絞り、必要な列だけ読む。}
       - {links: [chunks, return], note: 複数行のチャンクを単位に処理し、結果を返す。}
   - id: cluster-select
-    label: Distributed テーブルで全シャードを読む
+    label: Distributed テーブルで対象シャードを読む
     evidence: [{type: doc, ref: "docs/reference-clickhouse.md#§6"}]
     steps:
       - {links: [sql, open-table], note: Distributed の表への SELECT を、エンジンに依頼する。}
-      - {links: [to-distributed, to-replica], note: 各シャードで利用できる 1 レプリカを選び、問い合わせを送る。}
+      - {links: [to-distributed, to-replica], note: 対象シャードごとに利用できる 1 レプリカを選び、問い合わせを送る。通常は全シャードが対象だが、分散キーと条件から対象を絞れる場合がある。}
       - {links: [replica-store, read-local], note: 各レプリカが自分のパートを読む。}
       - {links: [chunks, return], note: 結果を集約して返す。集約は一部をシャード側で行える。}
   - id: replicated-insert
@@ -139,7 +139,7 @@ scenarios:
       - {links: [replica-store], note: 書き込みを受けたレプリカが、先に自分のパートとして保存する。}
       - {links: [coordinate], note: 更新を Keeper の調整に記録し、ほかのレプリカが取り込む。}
 requirements:
-  - {id: BR-01, kind: usecase, title: 全シャードを 1 つの表として検索, text: Distributed テーブルへの SELECT が各シャードを読み、結果を返す。, scenario: cluster-select, links: [to-distributed, to-replica, return], evidence: [{type: doc, ref: "docs/reference-clickhouse.md#§6"}]}
+  - {id: BR-01, kind: usecase, title: 複数シャードを 1 つの表として検索, text: Distributed テーブルへの SELECT は対象シャードを読み、結果を返す。, scenario: cluster-select, links: [to-distributed, to-replica, return], evidence: [{type: doc, ref: "docs/reference-clickhouse.md#§6"}]}
   - {id: BR-02, kind: rule, title: 複製の調整は Keeper に任せる, text: レプリケーションされた表のメタデータの調整に Keeper を使う。, links: [coordinate], evidence: [{type: doc, ref: "docs/reference-clickhouse.md#§7"}]}
 unknowns:
   - {id: UNK-01, text: 実環境のシャード数・レプリカ数・Keeper の台数・パート数は未確認。, refs: [distributed, replicated, keeper, granules]}

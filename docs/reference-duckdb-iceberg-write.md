@@ -52,7 +52,7 @@ UPDATE、DELETE、MERGE INTO は merge-on-read で動く。copy-on-write は使�
 
 - `iceberg_scan` の表には書けない。copy-on-write は使えない。`GEOGRAPHY` 型は未対応。
 - v3 の表は `VARIANT`、`TIMESTAMP_NS`、deletion vector、行系統の追跡に対応する。`ALTER TABLE ... SET ('format-version' = 3)` で v3 にできる。新しい表の既定は `iceberg_default_format_version` の 2。
-- S3 Tables：カタログのページは S3 Tables の連携を「読み取り」として説明している。一方、同じページの Glue の節は S3 Tables のフェデレーテッドカタログで `CREATE TABLE` が動くと書き、`ENDPOINT_TYPE s3_tables` は書き込み向けの既定値（`STAGE_CREATE_TABLES` が false、`PURGE_REQUESTED` が true）を置く。S3 Tables への書き込み対応は、資料の間で食い違うか未確認である。
+- S3 Tables：DuckDB 2.0 のカタログ資料は、S3 Tables への直接接続の例を読み取りとして説明している。別の接続経路である AWS Glue の節は、S3 Tables のフェデレーテッドカタログで `CREATE TABLE` が使えると説明している。直接接続の `ENDPOINT_TYPE s3_tables` が設定する `STAGE_CREATE_TABLES`（false）と `PURGE_REQUESTED`（true）は、操作の対応を証明しない。直接接続での書き込みと、Glue の例で明示されていない INSERT、UPDATE、DELETE、MERGE INTO は未確認である。
 - Polaris と Lakekeeper の例は、書き込み対応を明記していない。SeaweedFS の節だけが、既定の ATTACH で `CREATE SCHEMA`、`CREATE TABLE`、`INSERT`、`DROP TABLE` が動くと明記している。
 - MERGE INTO は 2.0 の資料で対応と書かれている。ほかの版の資料との食い違いは、今回は確認していない。
 - `ENDPOINT_TYPE s3_tables` は中国リージョンの接続先に合わない。`URI` と `AUTHORIZATION_TYPE 'sigv4'` を明示する。

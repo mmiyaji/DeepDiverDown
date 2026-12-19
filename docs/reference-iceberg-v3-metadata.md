@@ -9,9 +9,9 @@ Iceberg 表の参照点からスキーマ、スナップショット、データ
 Variant 列の定義は表スキーマにあり、内部データのフィールド名辞書は各 Variant 値の `metadata` にある。Variant の `metadata` と Iceberg の表メタデータは別である。パスの上下限統計は任意なので、欠けている場合に除外できると決めつけない。snapshot によって採用するファイル群とスキーマが異なる。
 
 ## 3. v3 の削除と行の系譜
-v3 では新しい position delete file は書かず、data file の行位置を表す deletion vector（DV）を利用できる。DV は Puffin の blob として保存され、delete manifest は参照先データファイル、Puffin の位置・オフセット・長さを記録する。1 snapshot で 1 data file に適用する DV は最大 1 個である。v2 からのアップグレード後も既存の position delete file は残り得る。equality delete は v3 でも可能であり DV と同じ方式ではない。
+v3 では新しい position delete file は書かず、data file の行位置を表す deletion vector（DV）を利用できる。DV は Puffin の blob として保存され、delete manifest は参照先データファイル、Puffin の位置・オフセット・長さを記録する。1 snapshot で 1 data file に適用する DV は最大 1 個である。v2 からのアップグレード後も既存の position delete file は残り得る。ある data file に新しい DV を書くときは、そのファイルに適用される既存の DV や position delete の削除位置を統合する。読み手は適用対象の DV があれば、そのファイルの position delete file を別に適用しない。equality delete は v3 でも可能であり、DV とは別の適用規則に従う。
 
-v3 の row lineage は `_row_id` と `_last_updated_sequence_number` を使って行の識別と最終変更の情報を扱う。`first-row-id` などのファイル・snapshot 側メタデータを通じた継承規則があるため、行 ID を単純に全データファイルの通常列として必ず保存するとは限らない。削除や更新の取り扱い、アップグレード時の既存データへの割り当ては実装と仕様の規則に従う。
+v3 の row lineage は `_row_id` と `_last_updated_sequence_number` を使って行の識別と最終変更の情報を扱う。`first-row-id` などのファイル・snapshot 側メタデータを通じた継承規則があるため、行 ID を単純に全データファイルの通常列として必ず保存するとは限らない。v3 へアップグレードしただけでは既存スナップショットは更新されず、行 ID の継承元がない古いスナップショットでは行 ID は null になる。また、この情報は各行の変更履歴全体や削除イベントの一覧ではない。
 
 ## 4. 注意点
 カタログはデータファイルそのものではなく、公開済みメタデータの参照点を管理する。データと delete の適用には snapshot、partition、sequence number などの規則があり、同じ表内のすべての delete を無条件に全ファイルへ適用しない。書き込みの可視化は新しいメタデータのコミットによる。並行更新、スナップショット保持・失効、未参照ファイルの処理は運用方針とカタログの実装に依存する。
@@ -24,7 +24,7 @@ Iceberg の Spark quickstart にある REST Catalog と S3 互換 MinIO を使�
 | 参照の解決 | Iceberg REST Catalog |
 | カタログの状態 | Quickstart の REST fixture 内の JdbcCatalog と SQLite。コンテナ再作成後も状態を保持するには SQLite ファイルを永続ボリュームに置く設定が必要 |
 | 形式と表の定義 | ストレージ上の table metadata JSON |
-| ファイル群の選択 | snapshot・manifest list・data / delete manifest |
+| ファイル群の選択 | Snapshot, manifest list, and data/delete manifests |
 | 行データ | Parquet データファイルの Variant 列 |
 | 削除位置 | Puffin に格納された deletion vector |
 | 行の系譜 | v3 の行 ID と最終更新シーケンス、および継承用メタデータ |
@@ -42,13 +42,13 @@ Iceberg の Spark quickstart にある REST Catalog と S3 互換 MinIO を使�
 |---|---|
 | 表の参照点 | AWS Glue Data Catalog が現行のメタデータ位置を管理 |
 | 表定義・列 ID・Snapshot | S3 上の Iceberg `metadata.json` |
-| Manifest List・Data / Delete Manifest | 同じテーブルの S3 メタデータファイル |
+| Manifest list and data/delete manifests | 同じテーブルの S3 メタデータファイル |
 | データファイル・Variant 値の名前辞書 | Amazon S3 上の Parquet |
 | 削除ベクトル | 同じ S3 テーブルプレフィックスの Puffin ファイル |
 | 行の系譜 | データファイルの行値または Iceberg メタデータから継承した値 |
 | 読み取りと計画 | EMR の EC2/YARN 上で動く Spark Driver・Executor と Iceberg Runtime |
 
-Amazon EMR は EC2 クラスタを管理し、Spark ジョブを投入する。Spark が Glue で表を解決し、S3 上の Manifest を計画に使って、Parquet の読み取り時に該当する DV を適用する。接続する別のエンジンがある場合は、使用する v3 機能ごとに対応を確認する。
+利用者が Amazon EMR の EC2 クラスタに Spark ジョブを投入する。Spark が Glue で表を解決し、S3 上の Manifest を計画に使って、Parquet の読み取り時に該当する DV を適用する。接続する別のエンジンがある場合は、使用する v3 機能ごとに対応を確認する。
 
 - [Amazon EMR Release Guide — AWS runtime for Apache Spark 8.1.0](https://docs.aws.amazon.com/emr/latest/ReleaseGuide/emr-spark810-release.html)
 - [AWS Prescriptive Guidance — Iceberg table format v3](https://docs.aws.amazon.com/prescriptive-guidance/latest/apache-iceberg-on-aws/table-spec-v3.html)

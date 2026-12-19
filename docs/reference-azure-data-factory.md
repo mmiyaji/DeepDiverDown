@@ -1,7 +1,7 @@
 # Azure Data Factory のデータ統合アーキテクチャ
 
 ## 1. 範囲
-Azure Data Factory（ADF）で、外部の注文ファイルをコピーし、マッピング データ フローで整形して Azure Data Lake Storage に配置するパイプラインを示す。ADF はデータ移動・変換・制御を組み合わせたワークフローを構成するサービスである。
+Azure Data Factory（ADF）で、外部の注文ファイルをコピーし、マッピング データ フローで整形して Azure Data Lake Storage に配置するパイプラインを示す。ADF はデータ移動・変換・制御を組み合わせたワークフローを構成する Azure のサービスである。この図は Azure の ADF を対象とし、Microsoft Fabric の Data Factory とは区別する。
 
 出典 [Introduction to Azure Data Factory](https://learn.microsoft.com/en-us/azure/data-factory/introduction)
 
@@ -11,7 +11,7 @@ Azure Data Factory（ADF）で、外部の注文ファイルをコピーし、�
 出典 [Pipelines and activities](https://learn.microsoft.com/en-us/azure/data-factory/concepts-pipelines-activities)
 
 ## 3. Linked Service と Dataset
-Linked Service はデータストアまたは計算サービスへの接続情報を表し、Dataset はそのストア内の入力・出力データ構造を指す。アクティビティはこれらを参照して、どのデータを読み書きするかを解決する。
+Linked Service はデータストアまたは計算サービスへの接続情報を表し、Dataset は、ストア内のファイル・フォルダー・表などの入力または出力を参照する。この例のコピーや変換では、データセットと接続の定義から読み書きの対象を解決する。
 
 出典 [Linked services](https://learn.microsoft.com/en-us/azure/data-factory/concepts-linked-services)
 
@@ -21,12 +21,12 @@ Integration Runtime（IR）はアクティビティと Linked Service の橋渡�
 出典 [Integration runtime](https://learn.microsoft.com/en-us/azure/data-factory/concepts-integration-runtime)・[Introduction](https://learn.microsoft.com/en-us/azure/data-factory/introduction)
 
 ## 5. トリガーと監視
-トリガーはスケジュールやイベントによってパイプライン実行を開始する。デプロイ後はパイプラインとアクティビティの成功・失敗を Azure Monitor、ポータルの監視画面、ログなどで確認する。
+スケジュールやイベントのトリガーのほか、パイプラインをオンデマンドでも開始できる。ADF の監視画面ではパイプラインとアクティビティの実行状態を確認できる。Log Analytics でログを確認するには、診断設定で対象ログをワークスペースへ送る。
 
 出典 [Introduction to Azure Data Factory](https://learn.microsoft.com/en-us/azure/data-factory/introduction)・[Pipelines and activities](https://learn.microsoft.com/en-us/azure/data-factory/concepts-pipelines-activities)
 
 ## 6. シナリオ
-図では、トリガーがパイプラインを起動し、Copy Activity が注文ファイルを一時配置し、続く Data Flow がそのファイルを読み整形して、出力用 Dataset が指す Data Lake に書き込む。実行状態は監視へ送る。
+図では、トリガーがパイプラインを起動し、Copy Activity が注文ファイルを ADLS Gen2 の raw パスに置き、続く Mapping Data Flow がそのファイルを読み、curated パスに書く。この raw パスは後続処理の入力であり、Copy Activity のオプションのステージングではない。実行状態は ADF で監視し、診断設定を使う例ではログも転送する。
 
 出典 [Pipelines and activities](https://learn.microsoft.com/en-us/azure/data-factory/concepts-pipelines-activities)
 
@@ -68,3 +68,6 @@ Azure Blob Storage の注文ファイルを Azure Integration Runtime でコピ�
 この構成は公式資料を組み合わせた代表例で、動作検証済みの導入事例ではない。Microsoft は Azure IR、Data Flow の Spark、Storage、Monitor のサービス基盤を運用し、利用者はパイプライン、IR・Data Flow の計算設定、接続・認証、ストレージのデータと権限、診断設定を管理する。管理 Spark の内部ホストへ直接アクセスする構成は想定しない。実際のネットワーク経路・認証方式と料金設定は未指定。Azure には AWS 用 management.type を流用しない。
 
 - [Mapping Data Flow の概要](https://learn.microsoft.com/en-us/azure/data-factory/concepts-data-flow-overview)
+
+- [Pipeline runs and triggers](https://learn.microsoft.com/en-us/azure/data-factory/concepts-pipeline-execution-triggers)
+- [ADF and Fabric Data Factory comparison](https://learn.microsoft.com/en-us/fabric/data-factory/compare-fabric-data-factory-and-azure-data-factory)

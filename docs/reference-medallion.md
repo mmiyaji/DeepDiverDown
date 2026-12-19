@@ -10,11 +10,11 @@ Bronze、Silver、Gold はデータの整備段階を表す。受注 CDC が入�
 
 ## 3. Silver
 
-通貨や時刻の表現を揃え、注文 ID と変更順序で重複や古い変更を処理する。無効行は隔離する。
+通貨や時刻の表現を揃え、注文明細を一意にするキーと同じキー内の確定した順序で変更を処理する。無効な行は隔離する。
 
 ## 4. Gold
 
-日付・通貨単位の売上を集計する。訂正時は影響日の集計を更新する。
+日付・通貨単位の売上を集計する。訂正は影響するグループの結果に反映するが、実際の再計算範囲は設定と実行計画による。
 
 ## 公式資料
 
@@ -30,14 +30,14 @@ Bronze、Silver、Gold はデータの整備段階を表す。受注 CDC が入�
 | Bronze・原本 | Bronze の Delta ストリーミングテーブル | 元の受注イベントを追記する。 |
 | 検証・正規化 | Lakeflow Spark Declarative Pipelines | 検証条件で有効行と隔離行を分け、必要に応じて変更を適用する。 |
 | 隔離テーブル | 無効行を保持するストリーミングテーブル | 調査と再処理に必要な行を残す。 |
-| Silver・受注明細 | Silver の整形済み Delta テーブル | 検証後の正規化した注文の状態を保持する。 |
+| Silver・受注明細 | Silver の整形済み Delta テーブル | 検証後の正規化した注文明細の状態を保持する。 |
 | Gold・日次売上 | Gold の日次売上マテリアライズドビュー | 日付・通貨別の集計を提供する。 |
 | BI | Databricks SQL Warehouse と AI/BI ダッシュボード | SQL Warehouse が Gold を読み取り、ダッシュボードに日次売上を表示する。 |
 | 実装で追加 | Lakeflow パイプラインイベントログ | 検証結果や更新状態を記録する。 |
 
 入力用 S3 には Unity Catalog の外部ロケーションを設定し、ストレージ資格情報の IAM ロールで対象領域へのアクセスを許可する。Bronze、隔離、Silver、Gold は別の S3 領域に設定した Unity Catalog の管理ストレージに保持する。パイプライン実行主体には入力の読み取りと管理テーブルの作成・更新、BI の実行主体には Gold の参照を許可する。
 
-隔離は検証条件の正・逆を使う二つのフローで構成する。Delta の Bronze は後から再処理できるよう原本を保持する。Silver の AUTO CDC には主キー、同一キー内の変更順序、削除条件を設定する。
+隔離は検証結果が真の行と、それ以外（偽や判定不能）の行に分ける。Delta の Bronze は保持範囲内の原本を再処理に使う。Silver の AUTO CDC では、この明細粒度に合った一意なキー、同じキーの変更を一意に並べる順序（必要なら同順位を解く項目）、削除条件を設定する。Gold の訂正は影響する日付・通貨の集計に反映する。更新方式や再計算範囲はパイプライン設定と実行計画に依存する。
 
 - [Auto Loader による Amazon S3 の増分取り込み](https://docs.databricks.com/aws/en/ingestion/cloud-object-storage/onboard-data)
 - [Unity Catalog 管理ストレージ](https://docs.databricks.com/aws/en/connect/unity-catalog/cloud-storage/managed-storage)

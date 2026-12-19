@@ -24,7 +24,7 @@ vmstorage 同士は互いを知らず、通信もデータ共有もしない（s
 
 ## 4. テナントとレプリケーション
 
-クラスタ版の書き込み URL は `http://<vminsert>:8480/insert/<accountID>/<suffix>`、読み出し URL は `http://<vmselect>:8481/select/<accountID>/prometheus/<suffix>`。`accountID` と `projectID` は 32 ビット整数で、`projectID` の既定は 0。vminsert の `-replicationFactor=N` で、各サンプルを N 台の別の vmstorage に保存する。N-1 台までの停止ならデータを引ける。必要な vmstorage は 2N-1 台以上。レプリケーションを使うときは vmselect に `-dedup.minScrapeInterval=1ms` が必要。マルチ AZ では、AZ ごとに独立したクラスタを置き、前段に vmagent を置く構成が案内されている。
+クラスタ版の書き込み URL は `http://<vminsert>:8480/insert/<accountID>/<suffix>`、読み出し URL は `http://<vmselect>:8481/select/<accountID>/prometheus/<suffix>`。`accountID` と `projectID` は 32 ビット整数で、`projectID` の既定は 0。vminsert の `-replicationFactor=N` は各サンプルを N 台の別の vmstorage に複製する。すでに N 台に複製されたデータは最大 N−1 台の停止まで残りの複製から取得できる。N−1 台の停止中も新規データの複製数 N を維持するには 2N−1 台以上の vmstorage が必要。vmselect の `-dedup.minScrapeInterval=1ms` は、不在ノードが指定の複製数未満なら結果を部分応答としない設定であり、複製自体は作らない。マルチ AZ では、AZ ごとに独立したクラスタを置き、前段に vmagent を置く構成が案内されている。
 
 ## 5. 取り込み互換
 
@@ -34,7 +34,7 @@ vmstorage 同士は互いを知らず、通信もデータ共有もしない（s
 
 ## 6. 単一ノード版とクラスタ版の選び方
 
-クラスタ版は単一ノード版の機能をすべて持つとされる。公式資料は、1 秒あたり 100 万データポイント未満の取り込みなら、設定と運用が簡単な単一ノード版を勧めている。クラスタ版では小さな vmstorage を多く並べるほうがよいとされる。単一ノード版の「Scalability and cluster version」節の具体的な基準は未確認。
+公式資料は単一ノード版の機能をクラスタ版でも利用できると説明し、取り込みが 1 秒あたり 100 万データポイント未満なら運用が簡単な単一ノード版を勧めている。この数値は目安であって性能保証ではない。ラベルのカーディナリティ、問い合わせ負荷、保持、可用性要件も確認する。クラスタ版は小さな vmstorage を多く並べる構成が推奨されている。
 
 ## 7. 実装例：自前のクラスタ構成
 

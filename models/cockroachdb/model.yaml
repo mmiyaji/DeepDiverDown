@@ -17,12 +17,12 @@ tiers:
 nodes:
   client: {label: SQL クライアント, kind: client, tier: flow, x: 1, y: 5, description: SQL を発行する。接続方式の詳細は未確認。, evidence: [{type: doc, ref: docs/reference-cockroachdb.md#§1}]}
   sql: {label: SQL 層（ゲートウェイ）, kind: service, tier: flow, x: 6, y: 5, description: 受け付けたノードが SQL を KV 操作に変換する。自分で処理できない要求は担当ノードへ転送する。, evidence: [{type: doc, ref: docs/reference-cockroachdb.md#§1}]}
-  txn: {label: トランザクション層, kind: service, tier: flow, x: 11, y: 5, description: 既定は SERIALIZABLE。書き込みインテントとトランザクションレコードで原子性を保ち、並列コミットで合意の往復を 1 回に減らす。, evidence: [{type: doc, ref: docs/reference-cockroachdb.md#§2}]}
+  txn: {label: トランザクション層, kind: service, tier: flow, x: 11, y: 5, description: 既定は SERIALIZABLE。並列コミットでは STAGING の記録と残りのインテントを並行して複製する。この経路では、同一トランザクションの全未確定書き込みについて epoch と書き込み時刻の条件を満たす成功を確認してから応答する。, evidence: [{type: doc, ref: docs/reference-cockroachdb.md#§2}]}
   hlc: {label: ハイブリッド論理クロック, kind: service, tier: flow, x: 11, y: 9, description: ゲートウェイノードがトランザクションのタイムスタンプを選ぶ。ずれが上限を超えるとノードが停止する。, evidence: [{type: doc, ref: docs/reference-cockroachdb.md#§2}]}
   ranges: {label: レンジ, kind: db, tier: flow, x: 16, y: 5, description: ソート済みキー空間の連続区間。既定で 3 レプリカを持つ。分割サイズは未確認。, evidence: [{type: doc, ref: docs/reference-cockroachdb.md#§3}]}
   lease: {label: リースホルダー（Raft リーダー）, kind: service, tier: flow, x: 21, y: 2, description: レンジの読み取りと書き込みの提案を担当する。リーダーリースでは Raft リーダーと同じレプリカ。, evidence: [{type: doc, ref: docs/reference-cockroachdb.md#§3}]}
-  followers: {label: Raft フォロワー, kind: service, tier: flow, x: 21, y: 5.5, description: Raft ログを受けて複製を持つ。書き込みは過半数の合意でコミットされる。, evidence: [{type: doc, ref: docs/reference-cockroachdb.md#§3}]}
-  closed: {label: クローズドタイムスタンプ, kind: service, tier: flow, x: 21, y: 9, description: これ以前の書き込みを受け付けないとリースホルダーが約束する時刻。フォロワーはこれ以前の読み取りを返せる。, evidence: [{type: doc, ref: docs/reference-cockroachdb.md#§3}]}
+  followers: {label: Raft フォロワー, kind: service, tier: flow, x: 21, y: 5.5, description: Raft ログを受け取り、レンジのレプリカを維持する。投票レプリカの過半数によるログの確定はレンジ単位で、SQL トランザクション全体のコミットとは別。, evidence: [{type: doc, ref: docs/reference-cockroachdb.md#§3}]}
+  closed: {label: クローズドタイムスタンプ, kind: service, tier: flow, x: 21, y: 9, description: これ以前には書き込まないとリースホルダーが約束する時刻。必要なログを適用済みのフォロワーは、この時刻以前の適格な読み取りを返せる。, evidence: [{type: doc, ref: docs/reference-cockroachdb.md#§3}]}
   pebble: {label: Pebble ストア, kind: db, tier: flow, x: 27, y: 5, description: LSM ツリーの組み込み KV。メムテーブルごとの WAL と MVCC のバージョンを持つ。, evidence: [{type: doc, ref: docs/reference-cockroachdb.md#§4}]}
 links:
   - {id: c-sql, from: client, to: sql, label: SQL を送信, evidence: [{type: doc, ref: docs/reference-cockroachdb.md#§1}]}
@@ -32,7 +32,7 @@ links:
   - {id: range-lease, from: ranges, to: lease, label: 担当レプリカへ送る, evidence: [{type: doc, ref: docs/reference-cockroachdb.md#§3}]}
   - {id: lease-raft, from: lease, to: followers, label: Raft ログを複製, evidence: [{type: doc, ref: docs/reference-cockroachdb.md#§3}]}
   - {id: lease-closed, from: lease, to: closed, label: 書き込み停止の時刻を進める, evidence: [{type: doc, ref: docs/reference-cockroachdb.md#§3}]}
-  - {id: closed-fol, from: closed, to: followers, label: フォロワーリードを許可, evidence: [{type: doc, ref: docs/reference-cockroachdb.md#§3}]}
+  - {id: closed-fol, from: closed, to: followers, label: 適格な履歴フォロワーリードを許可, evidence: [{type: doc, ref: docs/reference-cockroachdb.md#§3}]}
   - {id: lease-store, from: lease, to: pebble, label: 合意した書き込みを保存, evidence: [{type: doc, ref: docs/reference-cockroachdb.md#§4}]}
   - {id: raft-store, from: followers, to: pebble, label: ログを適用して保存, evidence: [{type: doc, ref: docs/reference-cockroachdb.md#§4}]}
 scenarios:
@@ -42,7 +42,7 @@ scenarios:
     steps:
       - {links: [c-sql, sql-txn, txn-hlc], note: ゲートウェイノードが SQL を KV 操作に変え、トランザクションのタイムスタンプを選ぶ。}
       - {links: [txn-range, range-lease], note: 書き込みインテントをキーのレンジのリースホルダーへ送る。}
-      - {links: [lease-raft, lease-store, raft-store], note: 過半数の Raft 合意の後に各レプリカの Pebble へ保存する。並列コミットでは合意前にトランザクションレコードを STAGING にする。}
+      - {links: [lease-raft, lease-store, raft-store], note: レンジの過半数に Raft ログを永続化し、レプリカはログをそれぞれ適用する。並列コミットでも STAGING だけでは成功を返さず、対応する全インテントの成功を確認する。}
 requirements:
   - {id: CR-01, kind: usecase, title: 複数ノードに分けた SQL データを SERIALIZABLE で扱う, text: レンジを Raft で複製し、1 台の障害（3 ノード・複製係数 3）に耐える。, links: [txn, ranges, lease-raft], evidence: [{type: doc, ref: docs/reference-cockroachdb.md#§3}]}
 unknowns:

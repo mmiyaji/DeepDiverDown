@@ -6,7 +6,7 @@ Google Kubernetes Engine（GKE）のマネージドコントロールプレー�
 出典 [GKE overview](https://cloud.google.com/kubernetes-engine/docs/concepts/kubernetes-engine-overview)・[Choose a cluster mode](https://cloud.google.com/kubernetes-engine/docs/concepts/choose-cluster-mode)
 
 ## 2. マネージド境界
-Google Cloud が GKE のコントロールプレーンとシステムコンポーネントを管理する。Standard では利用者がノードプールと基盤設定を選び、ノードの責任が残る。Autopilot ならノード、スケール、セキュリティまで Google が管理するため、Standard と責任境界が異なる。
+Google Cloud が GKE のコントロールプレーンとシステムコンポーネントを管理する。Standard では利用者がノードプールと基盤設定を選び、ノードの運用責任を分担する。Autopilot では Google がノード、容量調整と基盤のセキュリティ設定をより広く管理する。ワークロードの構成、アクセス権、アプリやデータの保護は引き続き利用者の責任である。
 
 出典 [GKE overview](https://cloud.google.com/kubernetes-engine/docs/concepts/kubernetes-engine-overview)・[GKE modes](https://cloud.google.com/kubernetes-engine/docs/concepts/choose-cluster-mode)
 
@@ -21,7 +21,7 @@ regional Standard cluster に複数の node pool を置く方式を採用する�
 出典 [GKE overview](https://cloud.google.com/kubernetes-engine/docs/concepts/kubernetes-engine-overview)・[Artifact Registry with GKE](https://cloud.google.com/artifact-registry/docs/integrate-gke)
 
 ## 5. 更新・置換
-GKE はコントロールプレーンとノードを別々に更新する。Standard の node pool では surge、blue-green などの更新戦略を選べ、更新中はノードを drain して Pod を別ノードへ移す。コントロールプレーン更新後に node pool を更新できるが、同時に完了するとは限らない。Regional control plane は更新中も可用性を保つ設計である。
+GKE はコントロールプレーンとノードを別々に更新する。Standard の node pool では surge、blue-green などの更新戦略を選べ、更新中はノードを drain して Pod を別ノードへ移す。コントロールプレーン更新後に node pool を更新できるが、同時に完了するとは限らない。リージョン Standard の制御プレーンは更新中も可用性を保つ設計で、SLA の対象は条件を満たす制御プレーン API である。ノード更新中のワークロード無停止を保証するものではない。
 
 出典 [Manually upgrade a cluster](https://cloud.google.com/kubernetes-engine/docs/how-to/upgrading-a-cluster)・[Manage cluster lifecycle changes](https://cloud.google.com/kubernetes-engine/docs/concepts/managing-clusters)
 

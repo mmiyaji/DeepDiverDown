@@ -17,7 +17,7 @@ Cypher は Neo4j の宣言型の問い合わせ言語である。現在の資料
 
 ## 3. ネイティブのグラフ保存
 
-保存形式は `db.format` で選ぶ。`block` は Enterprise Edition 向けの推奨形式で、`db.format` 未指定の既定でもある。`aligned` は Community Edition の既定である。`standard` と `high_limit` は 5.23 で非推奨になった。
+保存形式は `db.format` で選ぶ。 `block` は Enterprise の推奨形式で、新規データベースでは未指定時の既定（5.22 以降）。Community は 2026.11.0 から新規データベースの未指定時に `block` が既定となり、それ以前は `aligned` が既定だった。既存ストアは既定値の変更だけでは移行しない。 `standard` と `high_limit` は 5.23 で非推奨となった。
 
 `aligned`・`standard`・`high_limit` は、グラフデータを「リンクリスト状の構造」でディスクに置く。ノードストア、リレーションシップストア、プロパティストアのレコード構造と、レコード間のポインタ（リレーションシップチェーン）の詳細は、取得した資料に記載がなく未確認。
 
@@ -38,7 +38,7 @@ Cypher は Neo4j の宣言型の問い合わせ言語である。現在の資料
 
 グラフ、インデックス、スキーマにアクセスする操作はトランザクションで実行し、ACID に従う。トランザクションが持つロックとメモリは、完了時に解放される。分離レベルとデッドロックの扱いは取得した資料になく未確認。
 
-書き込みは、データ・インデックス・制約のすべてをトランザクションログに記録する。既定の置き場所は `<NEO4J_HOME>/data/transactions/<データベース名>` で、ログを手で消すことは未サポートである。`db.tx_log.rotation.size` の既定は 256 MiB、保持は `db.tx_log.rotation.retention_policy` の既定が `2 days 2G`。
+書き込みは、データ・インデックス・制約のすべてをトランザクションログに記録する。既定の置き場所は `<NEO4J_HOME>/data/transactions/<database-name>`。＜database-name＞ はデータベース名を表す。ログを手で消すことは未サポートである。`db.tx_log.rotation.size` の既定は 256 MiB、保持は `db.tx_log.rotation.retention_policy` の既定が `2 days 2G`。
 
 チェックポイントは、メモリ上の未反映の更新をストアのファイルに書き出す。異常終了後の起動では、ストアに反映が確認できていないトランザクションをログから再生する。チェックポイントは再生する量を減らし、反映済みのログを削除できるようにする。`db.checkpoint` の既定は PERIODIC（100,000 トランザクションまたは 15 分）。CONTINUOUS と VOLUMETRIC は Enterprise である。
 
@@ -50,9 +50,9 @@ Cypher は Neo4j の宣言型の問い合わせ言語である。現在の資料
 
 クラスタは複数のデータベースを動かすサーバーのプールである。データベースのコピーは primary か secondary のどちらかで、サーバーは `modeConstraint`（PRIMARY / SECONDARY / NONE）で受け持てる種別を制限できる。
 
-- primary：書き込みを処理する。1 つがライターに選ばれ、ライターは他の primary へ同期的に複製してからコミットを完了する。primary のグループは Raft ログを共有し、リーダーが応答しなくなると選挙で選び直す。
-- secondary：トランザクションログの配布を非同期で受け、読み取りを増やすために使う。遅れることがあり、失っても可用性と耐障害性には影響しない。
-- 書き込みの可用性は primary の過半数が動くことが条件で、M = 2F + 1 に従う。primary 3 台で 1 台、5 台で 2 台の障害に耐える。公式資料は 11 台を超える primary を推奨していない。
+- primary：データベースごとに 1 台がライターとなる。Raft の投票に参加する primary の過半数への同期複製がコミットに必要で、全台を待つわけではない。リーダーを失うと残る投票メンバーが選挙を行う。
+- secondary：トランザクションログを非同期で受け、読み取りを増やす。投票には参加せず、遅れることがある。失っても書き込みクォーラムは変わらないが、読み取り能力は減り得る。
+- 書き込みには、そのデータベースの投票に参加する primary の過半数が必要。F 台の障害に耐えるには最低 M = 2F + 1 台（3 台で1台、5 台で2台）。公式資料は system データベースに 11 台を超える primary を配置することを一般には推奨していない。
 - 読み取りは secondary と、既定では非ライターの primary も処理できる。ブックマークで自分の書き込みを読み戻せる。
 
 Raft の選挙・ログ複製の詳細な手順は取得した資料の範囲になく未確認。
@@ -67,7 +67,7 @@ Raft の選挙・ログ複製の詳細な手順は取得した資料の範囲に
 | クラスタ | 対象外 | あり |
 | バックアップ | オフラインのダンプ | オンラインバックアップ・復元を追加 |
 | セキュリティ | 資料に記載なし | ロールベースのアクセス制御、LDAP などを追加 |
-| 保存形式 | `aligned` が既定 | `block` が推奨・既定。`high_limit` は Enterprise |
+| 保存形式 | 2026.11.0 以降の新規 DB は未指定時に `block`、以前は `aligned` | `block` が推奨・既定。`high_limit` は Enterprise |
 | チェックポイント | PERIODIC、VOLUME | CONTINUOUS、VOLUMETRIC を追加 |
 
 `system` と既定以外の複数データベースを Community で作れるかは、資料に明記がなく未確認（作成手順のページは Enterprise Edition と表示されている）。機能の完全な対応表は取得できておらず、上の表は取得できた記述に限る。
@@ -85,3 +85,6 @@ Raft の選挙・ログ複製の詳細な手順は取得した資料の範囲に
 | 読み取り用 | secondary のコピー |
 
 代表的な構成であり、導入事例や動作検証済みの構成ではない。サーバー台数、ネットワーク、ドライバーのルーティング設定は未確認。
+
+- [Neo4j store format version matrix](https://neo4j.com/docs/operations-manual/current/database-internals/store-formats/)
+- [Neo4j cluster architecture](https://neo4j.com/docs/operations-manual/current/clustering/introduction/)

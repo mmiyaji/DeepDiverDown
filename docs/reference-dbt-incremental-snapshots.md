@@ -2,18 +2,18 @@
 
 ## 1. 対象
 
-増分モデル（`materialized='incremental'`）が前回以降の行だけを既存表へ取り込む流れと、snapshot が変更を検出して履歴行を持つ流れを扱う。どちらも dbt が組み立てた SQL をウェアハウスが実行する。差分の判定、行の比較、書き込みは dbt のプロセスではなくウェアハウスの処理である。
+増分モデル（`materialized='incremental'`）がモデル SQL の条件で選んだ行を既存表へ取り込む流れと、snapshot が変更を検出して履歴行を持つ流れを扱う。どちらも dbt が組み立てた SQL をウェアハウスが実行する。差分の判定、行の比較、書き込みは dbt のプロセスではなくウェアハウスの処理である。
 
 ## 2. 増分モデルの設定
 
-モデルは SELECT 文に `{% if is_incremental() %}` の分岐を持ち、差分の条件（例：更新日時が既存表の最大値より新しい行）を書く。主な設定は次のとおり。
+モデルは SELECT 文に `{% if is_incremental() %}` で実行時の条件分岐を書ける。必要なら更新日時などで対象行を絞るが、前回時刻以降の行だけに限定されるわけではない。主な設定は次のとおり。
 
-- `unique_key`：既存行と突き合わせる列。指定すると、一致した行を更新または置換する。
+- `unique_key`：既存行と照合する列。merge や delete+insert など対応する戦略で使い、append など全ての戦略で照合するわけではない。指定だけでキーの一意性を保証するものではない。
 - `incremental_strategy`：`append`、`merge`、`delete+insert`、`insert_overwrite` などの戦略。使える戦略と既定値はアダプターで異なる。
 
 ## 3. 増分モデルの実行
 
-`is_incremental()` は、対象の表が既にあり、モデルが incremental で、`--full-refresh` を指定していないときに真になる。初回や `--full-refresh` では分岐を除いた全件の SELECT で表を作る。2 回目以降は差分用の分岐を含む SELECT を、戦略に合う文（例：`MERGE`、または `DELETE` と `INSERT`）で包んで送る。ウェアハウスが上流の行を読み、`unique_key` で既存行と照合して書き込む。`unique_key` を指定しない場合の戦略（append など）では、重複行を取り除く処理は含まれない。
+`is_incremental()` は、対象の表が既にあり、モデルが incremental で、`--full-refresh` による全件再作成が有効でないときに真になる。モデルなどの full_refresh 設定は、このフラグより優先される。初回や `--full-refresh` が適用されると、増分の分岐を無効にした SELECT から表を作る。以後は増分用の SELECT を入力として戦略ごとの SQL（例：`MERGE`、または `DELETE` と `INSERT`）を送る。ウェアハウスは上流を読み、照合を行う戦略では `unique_key` で既存行と照合してから書き込む。`unique_key` を使わない戦略（append など）は、行を重複排除しない。
 
 ## 4. snapshot の定義
 
@@ -26,11 +26,11 @@ snapshot は、変更される元の表の行を、時点ごとの版として�
 
 ## 5. snapshot の実行
 
-`dbt snapshot` は、現在の元の表の行と snapshot の表の現在の版を比べる文を組み立てて送る。ウェアハウスが差分を判定し、変更のあった行の旧版の `dbt_valid_to` を埋めて閉じ、新しい版を追加する。snapshot の表には `dbt_valid_from`、`dbt_valid_to` などのメタデータ列が付く。現在の版は `dbt_valid_to` が空である。元の表から削除された行の扱いは設定とバージョンに依存し、未確認である。
+`dbt snapshot` は、現在の元の表の行と snapshot の表の現在の版を比べる文を組み立てて送る。ウェアハウスが差分を判定し、変更のあった行の旧版の `dbt_valid_to` を埋めて閉じ、新しい版を追加する。snapshot の表には `dbt_valid_from`、`dbt_valid_to` などのメタデータ列が付く。現在の版の `dbt_valid_to` は既定で SQL NULL になる。対応版では dbt_valid_to_current で別の値を設定できる。元の表から削除された行は、対応するバージョンとアダプターの hard_deletes 設定に従う。選択肢は ignore（既定）、invalidate、new_record で、既存 snapshot で設定を変える場合は移行を確認する。
 
 ## 6. シナリオ
 
-増分モデルは、既存表があるときに差分の分岐を使い、戦略に合う文を 1 回送る。snapshot は、変更検出の文を送り、ウェアハウスが履歴を更新する。
+増分実行の条件を満たすとモデル内の増分分岐を使い、選択した戦略とアダプターに応じた SQL を送る。snapshot は、変更検出の SQL を送り、ウェアハウスが履歴を更新する。
 
 ## 7. 実装例：自前 CI の dbt Core と PostgreSQL
 
@@ -55,3 +55,7 @@ CI の提供製品、ホストの設置先、バージョンと接続経路は�
 - [About incremental strategy](https://docs.getdbt.com/docs/build/incremental-strategy)
 - [Snapshots](https://docs.getdbt.com/docs/build/snapshots)
 - [Connect Postgres to dbt](https://docs.getdbt.com/docs/local/connect-data-platform/postgres-setup)
+
+- [full_refresh resource config](https://docs.getdbt.com/reference/resource-configs/full_refresh)
+- [dbt_valid_to_current](https://docs.getdbt.com/reference/resource-configs/dbt_valid_to_current)
+- [hard_deletes](https://docs.getdbt.com/reference/resource-configs/hard-deletes)

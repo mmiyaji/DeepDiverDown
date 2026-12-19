@@ -7,8 +7,8 @@
 ## 2. 仕組みと処理の流れ
 
 - **要求の宣言**: 管理対象とする外部資源の目標状態を宣言する。
-- **Kubernetes API**: CRD により資源定義を Kubernetes API に登録する。
-- **外部資源の照合**: provider が目標状態と外部資源を照合する。
+- **Kubernetes API**: AWS provider が提供する CRD が資源の種類を定義し、利用者はその種類の managed resource を作成して目標状態を登録する。
+- **外部資源の照合**: provider が目標状態と外部資源を照合する。作成・変更・削除を行うかは provider が対応する管理ポリシーと設定による。Kubernetes 側の資源を削除しても外部バケットが必ず削除されるとは限らない。
 - **認証と設定**: provider は設定された認証情報を使う。
 - **管理対象の資源**: 外部 API によって管理される。
 
@@ -30,7 +30,7 @@
 | 機能 | 担い手 | 説明 |
 | --- | --- | --- |
 | 要求の宣言 | S3 Bucket managed resource | 管理対象とする外部資源の目標状態を宣言する。 |
-| Kubernetes API | Kubernetes API と CRD | CRD により資源定義を Kubernetes API に登録する。 |
+| Kubernetes API | Kubernetes API と CRD | provider が提供する CRD が資源の種類を定義し、利用者は managed resource を作成して目標状態を登録する。 |
 | 外部資源の照合 | AWS provider controller | provider が目標状態と外部資源を照合する。 |
 | 認証と設定 | AWS ProviderConfig と認証情報 | provider は設定された認証情報を使う。 |
 | 管理対象の資源 | Amazon S3 バケット | 外部 API によって管理される。 |

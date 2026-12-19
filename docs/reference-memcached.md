@@ -8,7 +8,7 @@ Memcached はメモリ上にキーと値を置く分散キャッシュである�
 
 ## 2. クライアント側の分散とサーバーの独立
 
-各 Memcached サーバーは互いに通信せず、メモリ上限も個別に持つ。クライアントは起動時にサーバーのリストからハッシュ表を作り、キーごとに 1 台を選ぶ。1 つのキーは 1 台にだけ置かれる。ハッシュ方式の名称（一貫性ハッシュなど）は今回取得した資料に記載がなく未確認。既定のポート 11211 も、取得範囲では既定値として明記されておらず未確認。
+各 Memcached サーバーは互いに通信せず、メモリ上限も個別に持つ。クライアントはサーバー一覧から、キーごとに宛先を選ぶ。この例は 1 キーを 1 台に置き、サーバー間複製は想定しない。ハッシュ方式はクライアントやプロキシの実装による。標準の TCP ポートは 11211 で設定変更できる。
 
 [Performance and Efficiency](https://docs.memcached.org/serverguide/performance/)
 
@@ -18,7 +18,7 @@ Memcached はメモリ上にキーと値を置く分散キャッシュである�
 
 ## 4. スラブアロケータ
 
-`-m` で指定したメモリは、既定で 1 MB のページに分けられる。ページはスラブクラスに割り当てられ、固定サイズのチャンクに切られる。アイテムは大きさが最も近いクラスに入る。一度割り当てたページは別のクラスへ移らない。クラス 1 のチャンクは 80 バイトで、`-f` で調整できる。スラブのリバランス機能は、取得範囲に記載がなく未確認。
+`-m` で指定したキャッシュメモリは、既定で 1 MB のページに分けられる。ページはスラブクラスに割り当てられ、固定サイズのチャンクに切られる。アイテムは収まるクラスに入る。ページは通常そのクラスで使われるが、スラブ再割り当てや automove でクラス間を移せる。スラブクラス間のチャンクサイズ増加率を指定する `-f` などの値は採用版と設定で確認する。
 
 ## 5. LRU と追い出し
 
@@ -53,3 +53,5 @@ Memcached サーバーを自前のホスト 2 台で動かし、アプリケー�
 | extstore | 任意のローカルフラッシュ（有効化は未確認） |
 
 根拠は [Performance and Efficiency](https://docs.memcached.org/serverguide/performance/) と [Caching Story](https://docs.memcached.org/tutorialcachingstory/)。ホストの構成、クライアントと Memcached 間の接続方式、extstore の有無は資料にないため未確認。
+- [Memcached server configuration](https://docs.memcached.org/serverguide/configuring/)
+- [Memcached slab reassignment and automove](https://github.com/memcached/memcached/wiki/ReleaseNotes1411)

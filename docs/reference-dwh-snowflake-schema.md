@@ -14,7 +14,7 @@
 
 ## 4. 判断と履歴
 
-利用者の使いやすさ、変更経路、実行計画を測って決める。カテゴリの変更で過去の集計値がどう見えるかは履歴設計で決まり、正規化するだけでは当時のカテゴリは保たれない。
+利用者の使いやすさ、変更経路、同じ条件での実行結果を比較する。実行計画の推定コストだけでは実測時間の優劣は決まらない。カテゴリの変更で過去の集計値がどう見えるかは履歴設計で決まり、正規化するだけでは当時のカテゴリは保たれない。
 
 ## 図で確認するシナリオ
 
@@ -44,7 +44,7 @@
 
 同じデータと条件で `EXPLAIN` の実行計画と金額を確認する。カテゴリ移動が過去の売上にも効くかは、履歴の持ち方と有効時刻の方針で決める。
 
-この比較では、同じ AWS アカウントの VPC に非公開の Amazon RDS for PostgreSQL と Amazon EC2 の検証ホストを置く。RDS の同じデータベースに `star` と `hierarchy` を用意し、EC2 上の `psql` から同じ入力をロードする。ロード後に両方のテーブルの統計情報を更新し、同じ SQL 条件で結果と実行計画を比較する。接続元のセキュリティグループから PostgreSQL ポートだけを許可し、TLS で接続する。
+この比較では、同じ AWS アカウントの VPC に非公開の Amazon RDS for PostgreSQL と Amazon EC2 の検証ホストを置く。RDS の同じデータベースに `star` と `hierarchy` を用意し、EC2 上の `psql` から同じ入力をロードする。ロード後に両方のテーブルの統計情報を更新し、同じフィルターと集計条件で結果と実行計画を比較する。EXPLAIN のコストと行数は推定値で、実際の時間・行数が必要ならクエリを実行する EXPLAIN ANALYZE を使う。接続元のセキュリティグループから PostgreSQL ポートだけを許可し、TLS で接続する。
 
 - [RDS for PostgreSQL への接続](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_ConnectToPostgreSQLInstance.html)
 - [同じ VPC の EC2 から RDS へ接続](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/tutorial-connect-ec2-instance-to-rds-database.html)

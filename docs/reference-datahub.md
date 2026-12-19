@@ -63,11 +63,11 @@ DataHub を Helm で EKS の EC2 ノード上に展開する。RDS に Aspect �
 
 | 機能 | 担い手 |
 | --- | --- |
-| メタデータ取り込みと検証結果 | ウェアハウス用コネクターと dbt アーティファクト取り込み。dbt Core が契約を評価する。 |
+| メタデータ取り込みと検証結果 | ウェアハウスと dbt のメタデータを別々に取り込む。dbt のテスト定義と実行結果を assertion として取り込むには、対応するアーティファクトを渡す。取り込みでテストを再実行するわけではない。DataHub Core 1.10.0 のコネクターでは `ingest_contracts: true`（既定は false）を指定すると、強制が有効な dbt モデル契約から dbt 側の Dataset に DataHub の契約を作成できる。ウェアハウス側の対応 Dataset には作成せず、既存の独立した契約は既定で変更しない。この組み合わせの動作は未検証。 |
 | API と UI | EKS 上の DataHub GMS と Frontend。 |
 | 保存と検索 | RDS for MySQL を Aspect の保存先とし、MSK の変更ログから Amazon OpenSearch Service の索引を更新する。 |
 
-OSS の DataHub を利用者が運用し、RDS、MSK、OpenSearch は対応する AWS マネージドサービスを使う。DataHub の Helm チャートとデータストアの対応バージョンを揃える。MSK と Schema Registry の接続・資格情報を設定し、OpenSearch の IAM 認証を使う場合は対応する署名設定と Pod の IAM ロールを用意する。MySQL は専用アカウントで TLS 接続する。DataHub へのログインとメタデータ操作ポリシーは各バックエンドのアクセス権から独立して設定する。
+OSS の DataHub を利用者が運用し、RDS、MSK、OpenSearch は対応する AWS マネージドサービスを使う。DataHub の Helm チャートとデータストアの対応バージョンを揃える。MSK とクライアントが対応する Schema Registry（この例では自前運用の Confluent Schema Registry）の接続・資格情報を設定する。DataHub の AWS ガイドによると、AWS Glue Schema Registry を使う構成は Python ベースの取り込みや DataHub Actions に対応しない。OpenSearch の IAM 認証を使う場合は対応する署名設定と Pod の IAM ロールを用意する。MySQL は専用アカウントで TLS 接続する。DataHub へのログインとメタデータ操作ポリシーは各バックエンドのアクセス権から独立して設定する。
 
 公式資料
 
@@ -77,3 +77,5 @@ OSS の DataHub を利用者が運用し、RDS、MSK、OpenSearch は対応す�
 - [EKS マネージドノードグループ](https://docs.aws.amazon.com/eks/latest/userguide/create-managed-node-group.html)
 
 AWS は EKS 制御プレーン、RDS、MSK、OpenSearch の基盤を運用し、利用者は Kubernetes API を使ったデプロイ、ノード、DataHub、データとアクセス権を設定する。制御プレーンのサーバーやマネージドサービスの内部ホストを直接操作しない。公式資料を組み合わせた例で、DataHub・MSK・Schema Registry・OpenSearch のバージョンと認証の実動作は未検証。[AWS shared responsibility](https://docs.aws.amazon.com/wellarchitected/latest/security-pillar/shared-responsibility.html)
+
+- [DataHub dbt connector: contract and assertion ingestion](https://docs.datahub.com/docs/generated/ingestion/sources/dbt/#ingesting-dbt-contracts-as-datahub-data-contracts)

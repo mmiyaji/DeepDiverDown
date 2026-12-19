@@ -31,9 +31,9 @@ shuffle の実測統計を使って Join 方式や partition を調整する適�
 
 Query stage の実行結果が確定すると、map 出力の partition 統計を用いて残りの計画を見直す。既に実行・書き込み済みの処理までなかったことにはならない。
 
-複数の小さい shuffle partition は結合され、skewed join の極端に大きい partition は条件に応じて分割できる。すべての偏りが自動で解消されるわけではない。
+設定と計画が許す場合、AQE は隣接する小さな shuffle partition を同じ読み取り単位にまとめる。既に書いた shuffle データを結合し直すわけではない。Spark 4.3 の skew join 最適化では、サイズが絶対しきい値と、partition サイズの中央値に係数を掛けた値の両方を超えた場合、対応する join と入力側で分割を検討し、必要なら反対側のデータを複製する。すべての偏りが解消されるわけではない。
 
-小さい側を実測して sort-merge join から broadcast hash join に変更する場合、既に行った shuffle の費用は残る。最初から正しく broadcast を選べた場合と比較する。
+実行時統計で片側が adaptive broadcast のしきい値以下になり、その join で build 側にできると判断された場合、sort-merge join を broadcast hash join に置き換えることがある。既に行った shuffle の費用は残る。最初から broadcast を選んだ場合との比較では、処理時間やメモリ、転送コストを実測する。
 
 ## 4. 実装例：Spark Standalone
 

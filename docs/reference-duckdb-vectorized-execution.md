@@ -16,7 +16,7 @@
 | --- | --- |
 | Flat | 連続した非圧縮の配列 |
 | Constant | 全行が同じ値のとき、1 つの値だけを持つ |
-| Dictionary | 重複のない値のベクトルと、そこへの添字（選択ベクトル） |
+| Dictionary | 子ベクトルと、それを指す添字の配列（選択ベクトル）。子ベクトルの値は一意である必要はない。 |
 | Sequence | 開始値と増分だけを持つ。行 ID など |
 
 ストレージは、定数圧縮のデータを Constant、辞書圧縮のデータを Dictionary として出力できる。文字列は `string_t` で、12 バイト以下は埋め込み、それより長い値は別のバッファへの参照を持つ。
@@ -27,13 +27,13 @@
 
 ## 5. ブロッキング演算子
 
-`GROUP BY`、`JOIN`、`ORDER BY`、ウィンドウ関数（`OVER … PARTITION BY … ORDER BY`）は、出力する前に入力全体を保持する必要がある。そのためメモリを多く使う。フィルタや射影のように入力を順に処理できる演算子とは、実行時の性質が異なる。メモリに収まらない場合の扱いは、次の図「DuckDB：ストレージ形式とメモリ管理」で扱う。
+`GROUP BY`、`JOIN`、`ORDER BY`、ウィンドウ関数（`OVER … PARTITION BY … ORDER BY`）には、出力前に入力の一部または全部を読み切り、状態を蓄える処理がある。例えばハッシュ結合は、一方の入力を読み切ってハッシュ表を作ってから、もう一方の入力を読みながら照合できる。両側の全行を先に保持するという意味ではない。フィルタや射影のように入力が届くたび処理できる演算子とは実行時の性質が異なる。メモリに収まらない場合の扱いは、次の図「DuckDB：ストレージ形式とメモリ管理」で扱う。
 
 ## 6. 並列化
 
 DuckDB はクエリを自動的にマルチスレッドで並列化する。`threads` の既定値は CPU コア数。並列化は行グループの単位から始まるため、k スレッドを使うには、少なくとも k × 122,880 行（既定の行グループ k 個分）が必要になる。
 
-集計の並列化では、各スレッドが自分のハッシュテーブルを作り、グループのハッシュのラディックス分割でパーティションに分ける。その後、パーティションをワーカーに割り当てて並列に統合する。スレッド間でハッシュテーブルを共有するとロックが必要になるため、この方式で避ける。スレッドごとのテーブルが 10,000 エントリを超えるまでは分割しない。`median` のように部分結果を統合できない集約は、この方式を使えない。
+DuckDB の 2024 年の外部ハッシュ集計の解説では、各スレッドがローカルのハッシュテーブルで事前集計し、パーティションごとに結果を並列に統合する。ローカルのハッシュテーブルは上限に達するとリセットし、メモリに収まらないデータはストレージへ退避できる。2022 年の解説にある 10,000 エントリのしきい値と `median` などの集約に関する制約は、当時の実装の説明である。DuckDB 2.0 で同じしきい値や制約が適用されるかは未確認。
 
 ## 7. 結果の順序
 
@@ -45,6 +45,8 @@ DuckDB はクエリを自動的にマルチスレッドで並列化する。`thr
 - [DuckDB Vector](https://duckdb.org/docs/2.0/internals/vector.html)
 - [How to Tune Workloads](https://duckdb.org/docs/2.0/guides/performance/how_to_tune_workloads.html)
 - [Parallel Grouped Aggregation in DuckDB](https://duckdb.org/2022/03/07/aggregate-hashtable.html)
+- [External Aggregation in DuckDB](https://duckdb.org/2024/03/29/external-aggregation)
+- [DuckDB Join Algorithms](https://duckdb.org/2022/05/27/iejoin)
 - [Order Preservation](https://duckdb.org/docs/2.0/sql/dialect/order_preservation.html)
 - [Configuration](https://duckdb.org/docs/2.0/configuration/overview.html)
 - [Design and Implementation of DuckDB Internals](https://duckdb.org/library/design-and-implementation-of-duckdb-internals/)

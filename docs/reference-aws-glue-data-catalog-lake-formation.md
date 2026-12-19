@@ -10,11 +10,11 @@ Glue Data Catalog はデータベースとテーブルのメタデータ（ス�
 
 Athena、EMR、Redshift Spectrum、Glue ETL などの統合エンジンは、Data Catalog にメタデータを要求する。Data Catalog は Lake Formation で要求者の権限を確認し、参照を許可されたメタデータだけを返す。表が Lake Formation の管理下（S3 ロケーションを登録済み）なら、エンジンは Lake Formation に一時的なアクセスを要求し、受け取った認証情報で S3 を読む。列・行・セルのフィルタリングはエンジン側で適用される。管理下にない表は、S3 のバケットポリシーと IAM ポリシーで評価される。
 
-エンジンごとに対応範囲が異なる。Athena SQL は表・列・行の読み取りに対応し、Athena Spark は未対応。EMR on EKS と EMR Serverless の Hive は未対応。Glue ETL の列・行の制御は Glue 5.0 以降の読み取りが対象。Iceberg への書き込みは、Athena SQL と EMR の Spark で全表アクセスが前提になる。
+エンジンごとに対応範囲が異なる。Athena SQL は対象の表を表・列・行・セル単位の権限で読み取れる。Athena Spark の Apache Spark 3.5 は、セッション実行ロールに全表アクセス権を付与して Full Table Access を設定した場合に対応し、この経路は細粒度アクセスではない。EMR on EKS と EMR Serverless の Hive はこの統合の対象外。Glue for Apache Spark 5.0 以降では、対応する S3 上の Iceberg や Hive の表を表・列・行・セル単位の権限で読み取れる。権限表では Athena SQL と EMR on EC2 の Spark で Iceberg に書き込むには全表アクセスが必要とされる。Athena では Lake Formation 登録済みの Iceberg 表に DDL は実行できず、Lake Formation 自体で Iceberg の MERGE や UPDATE などの許可を管理することはできない。
 
 ## 3. Iceberg REST エンドポイント
 
-エンドポイントは `https://glue.<リージョン>.amazonaws.com/iceberg`。Iceberg 表 v1 と v2（既定は v2）を扱い、S3 の表と S3 Tables の表にアクセスできる。Spark では `warehouse` にカタログ ID（既定カタログはアカウント ID）を指定し、`rest.sigv4-enabled=true` と `rest.signing-name=glue` を設定する。対応する API は GetConfig、名前空間の作成・取得・更新・削除、テーブルの作成・取得・更新・削除など。名前空間は 1 階層のみで、多階層はカタログ側の階層で表す。
+エンドポイントは `https://glue.<region>.amazonaws.com/iceberg`。＜region＞ は利用する AWS リージョンに置き換える。この Glue REST の資料では Iceberg v1 と v2（既定は v2、v1 は要求で明示）を扱い、S3 オブジェクトストレージ上の表と S3 Tables の表にアクセスできる。S3 Tables 自体の Iceberg v3 対応や Glue Spark ETL 6.0 の VARIANT 対応は、この REST 経路での v3 対応を保証するものではない。Spark では `warehouse` にカタログ ID（既定カタログはアカウント ID）を指定し、`rest.sigv4-enabled=true` と `rest.signing-name=glue` を設定する。対応する API は GetConfig、名前空間の作成・取得・更新・削除、テーブルの作成・取得・更新・削除など。名前空間は 1 階層のみで、多階層はカタログ側の階層で表す。
 
 認証は 2 通りある。
 
@@ -59,3 +59,8 @@ AWS 製の統合エンジンは信頼された呼び出し元として認証情�
 Glue と Lake Formation は AWS が運用し、利用者が許可、ロケーション登録、EMR クラスターの設定を管理する。EMR の対応リリース、Redshift Spectrum の外部スキーマの権限設定、Sign-In の設定手順は未確認。この例は公式資料を組み合わせた構成で、実動作は未検証。
 
 出典 [Glue Iceberg REST エンドポイント](https://docs.aws.amazon.com/glue/latest/dg/connect-glu-iceberg-rest.html)、[Lake Formation の仕組み](https://docs.aws.amazon.com/lake-formation/latest/dg/how-it-works.html)、[クレデンシャルベンディング](https://docs.aws.amazon.com/lake-formation/latest/dg/using-cred-vending.html)、[Lake Formation と他の AWS サービス](https://docs.aws.amazon.com/lake-formation/latest/dg/working-with-services.html)、[Glue Data Catalog の概要](https://docs.aws.amazon.com/glue/latest/dg/catalog-and-crawler.html)
+
+- [Lake Formation permissions by engine](https://docs.aws.amazon.com/lake-formation/latest/dg/working-with-services.html)
+- [Full Table Access for Athena Spark](https://docs.aws.amazon.com/athena/latest/ug/notebooks-spark-lakeformation.html)
+- [Athena Iceberg support and limitations](https://docs.aws.amazon.com/athena/latest/ug/querying-iceberg.html)
+- [Amazon S3 Iceberg v3 support by engine](https://docs.aws.amazon.com/AmazonS3/latest/userguide/working-with-apache-iceberg-v3.html)

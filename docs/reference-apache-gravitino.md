@@ -1,10 +1,10 @@
 # Apache Gravitino のフェデレーションメタデータカタログ
 
-2026 年 11 月時点。参照した資料は GitHub main の docs（バージョン表記は 2.0.0-SNAPSHOT）で、リリース版との差は未確認。
+旧版の調査は 2026 年 11 月の GitHub main（2.0.0-SNAPSHOT）を参照した。ここでの Iceberg REST の機能と配置は公開版 2.0.0 の公式資料で確認し、この図の構成自体は実行していない。
 
 ## 1. 題材と範囲
 
-Gravitino は、異なるソース・種類・リージョンのメタデータをその場で管理するフェデレーションメタデータレイクである。データやメタデータを移さず、カタログを束ねて 1 つの入口にする。
+Gravitino は異なるソース・種類・リージョンにあるデータを移さず、外部カタログをメタデータの入口としてまとめる。外部データの保存先と、Gravitino が管理するカタログ定義や権限などの内部状態の保存先は別である。
 
 [Apache Gravitino ドキュメント](https://raw.githubusercontent.com/apache/gravitino/main/docs/index.md)
 
@@ -29,7 +29,7 @@ Gravitino は、異なるソース・種類・リージョンのメタデータ�
 
 ## 5. エンジンからの接続
 
-コネクタは Trino、Spark、Flink、Daft が公式資料の目次にある。各コネクタが対応するカタログと機能差は未確認。Gravitino は Iceberg REST カタログサービスとしても動作する。配置形態、バックエンド、Iceberg REST 経由の認可と一時認証情報は未確認で、図の該当の接続には「未確認」と付した。
+Trino、Spark、Flink、Daft のコネクタは、採用版で対応カタログと機能を確認する。公開版 2.0.0 の Iceberg REST カタログサービスは単独または Gravitino サーバーに組み込む形で動かせる。既定はメモリのバックエンドで、本番では Hive、JDBC、REST などを明示する。Gravitino による REST 側のアクセス制御は組み込み形態で使用する。外部 REST への委譲先と認可の責任を確認する。ストレージ認証情報の払い出しは対応プロバイダー、バックエンドと構成に依存する。
 
 ## 6. シナリオの見方
 
@@ -44,7 +44,7 @@ Gravitino は、異なるソース・種類・リージョンのメタデータ�
 | 管理者 | 運用者（REST API または CLI） |
 | クエリエンジン | Trino / Spark / Flink |
 | サーバー API・メタレイク・アクセス制御・各カタログ | Gravitino サーバー |
-| Iceberg REST | Iceberg REST サービス（配置形態は未確認） |
+| Iceberg REST | Iceberg REST サービス（単独または組み込み） |
 | 外部のメタデータとデータ | Hive Metastore・RDB、Kafka、HDFS など |
 
 公式資料を組み合わせた説明用の構成で、動作検証はしていない。メタデータ自体の保存先、リネージ、高可用性構成は未確認。

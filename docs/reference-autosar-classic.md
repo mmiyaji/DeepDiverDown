@@ -30,7 +30,7 @@ SWC、RTE、BSW と抽象化は同じ MCU を持つ Classic ECU 上のソフト�
 
 ## 5. 実装例：標準 Workflow Example の CAN ベンチ
 
-AUTOSAR の Classic Platform Workflow Example 初回版では、CAN バスで接続した 2 台の ECU を題材にする。システム記述から ECU ごとの Extract を用意し、ARXML を対応ツールで処理する。公式資料は、Extract の検証後にアプリケーションの C ソースを提供元へ依頼できるとしている。その C ソースと生成した RTE・BSW 設定を対象 MCU 用にビルドし、実行用 HEX を作る。
+AUTOSAR の Classic Platform Workflow Example の初回版を資料として、CAN を介した 2 台の ECU のベンチ構成を示す。ECU ごとの Extract はシステム記述から各 ECU に割り当てた情報を取り出した成果物で、ARXML はその交換形式である。図はアプリケーション、生成された RTE、BSW 設定と対象 MCU 用の HEX の関係だけを示す。現行 Workflow Example 全体や配備手順を示すものではない。
 
 | 機能配置 | この仕様ベースの例での担い手 |
 |---|---|
@@ -39,7 +39,7 @@ AUTOSAR の Classic Platform Workflow Example 初回版では、CAN バスで接
 | 実行環境と通信 | CAN 対応 MCU を使う 2 ECU とベンチ CAN バス |
 | ビルド時の依存 | ECU Extract、対象 MCU 用の BSW / MCAL とツールチェーン |
 
-開発ホストで生成・ビルドし、ECU A の MCU に書き込む。ECU B と CAN バスは ECU A の外側にある。利用者がツールチェーン、書込み方法、ネットワークと ECU の運用を担う。図は公式資料を組み合わせた未検証のベンチ構成である。図は特定製品を選定する前のベンチ構成を示す。公式資料は対象 MCU、BSW 製品、生成ツール、認証済み車両の組み合わせを指定していない。実装の利用条件は選んだソフトウェアとツールごとに確認する。
+図では開発ホストの成果物と、ベンチの対象である ECU A を別に示す。ECU B と CAN バスは ECU A の外側に置く。特定の機材や手順は示さない。図は公式資料を組み合わせた未検証のベンチ構成である。図は特定製品を選定する前のベンチ構成を示す。公式資料は対象 MCU、BSW 製品、生成ツール、認証済み車両の組み合わせを指定していない。実装の利用条件は選んだソフトウェアとツールごとに確認する。
 
 - [AUTOSAR Classic Platform Workflow Example](https://www.autosar.org/standards/classic-platform)
 - [AUTOSAR R24-11 Classic Layered Software Architecture](https://www.autosar.org/fileadmin/standards/R24-11/CP/AUTOSAR_CP_EXP_LayeredSoftwareArchitecture.pdf)

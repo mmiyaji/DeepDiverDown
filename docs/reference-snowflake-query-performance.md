@@ -24,7 +24,7 @@ Snowflake はマイクロパーティションごとに値の範囲などを記�
 
 ## 図で確認するシナリオ
 
-- **条件で絞り、実行し、結果を再利用する** — 日付の範囲が重ならない区画を除外する。 → 検索用の補助構造と追加統計で候補をさらに絞る。 → 空いたクラスターで実行し、キャッシュと QAS を使える場合は使う。 → Query Profile で読んだ区画数を確認し、再利用条件を満たす同じ要求には保存済みの結果を返す。
+- **条件で絞り、実行し、結果を再利用する** — 日付の範囲が重ならない区画を除外する。 → 検索用の補助構造と追加統計で候補をさらに絞る。 → 空いたクラスターで実行し、キャッシュと QAS を使える場合は使う。 → Query Profile で読んだ区画数を確認し、同じ要求が再利用条件を満たしても結果の再利用は保証されない。キャッシュにヒットした場合だけ保存済み結果を返す。
 
 ## 公式資料
 
@@ -53,7 +53,7 @@ BI 専用のマルチクラスターウェアハウスで、待ち時間、区�
 | Query Acceleration Service | QAS（任意） | 有効化した場合、対象クエリの一部をオフロードする。 |
 | Query Profile | Snowsight Query Profile | 区画数、行数、spill を確認する。 |
 | 区画メタデータ・列指向のストレージ区画 | Snowflake ORDERS のマイクロパーティション | サービスが管理する区画メタデータで不要な区画を除外する。 |
-| 永続化済み結果 | Snowflake の永続化クエリ結果 | 同一クエリなど、再利用の条件を満たすときに使う。 |
+| 永続化済み結果 | Snowflake の永続化クエリ結果 | 同じクエリなどの再利用条件を満たす場合に使えることがある。条件を満たしても再利用は保証されない。 |
 
 調査では `QUEUED_OVERLOAD_TIME` と `PARTITIONS_SCANNED` を別々に比較する。マルチクラスターは主に並行クエリの需要に対応する構成である。永続化結果を使える条件も確認する。
 
@@ -77,7 +77,7 @@ Query History で実行待ちと実行時間を区別し、Query Profile の Tab
 | ローカル・リモートへ spill | どの演算子で中間結果が増えたか | SQL やバッチの見直し、必要に応じてより大きなウェアハウスを評価 |
 | 同じ SQL の速度が安定しない | 結果キャッシュ、ウェアハウスの状態、負荷 | 再利用条件と測定条件を揃え、複数回比較 |
 
-spill の計測では、Query Acceleration Service が有効な場合、対象となるクエリで少量のリモートストレージ書き込みが発生し得る点に注意する。[メモリ不足と spill](https://docs.snowflake.com/en/user-guide/performance-query-warehouse-memory)
+spill の計測では、Query Acceleration Service が有効な場合、実際にアクセラレーションを使わなかった対象クエリでも少量のリモートストレージ書き込みが発生する。リモート書き込み量がゼロでないだけでは、メモリ不足による spill や QAS を実際に使った証拠にはならない。[メモリ不足と spill](https://docs.snowflake.com/en/user-guide/performance-query-warehouse-memory)
 
 ### 読み取りを減らす仕組み
 
@@ -92,7 +92,7 @@ spill の計測では、Query Acceleration Service が有効な場合、対象�
 
 ウェアハウスの**サイズ変更**は、個々のクエリに利用できる計算資源やメモリを増やす選択肢である。**マルチクラスター**は主に同時要求の処理能力を増やし、同じ単一クエリに追加クラスターを自動投入する意味ではない。いずれも利用料金と実測結果を比較する。[ウェアハウスの性能](https://docs.snowflake.com/en/user-guide/performance-query-warehouse)
 
-**永続化クエリ結果**は、同じクエリ、データ、権限などの再利用条件を満たした場合に実行を省略する。通常 24 時間保持され、再利用のたびに期間が更新されるが、最初の実行から最大 31 日。条件を満たしても再利用は保証されない。ウェアハウス側のデータキャッシュとは別に扱う。[永続化されたクエリ結果](https://docs.snowflake.com/en/user-guide/querying-persisted-results)、[ウェアハウスのキャッシュ](https://docs.snowflake.com/en/user-guide/performance-query-warehouse-cache)
+**永続化クエリ結果**は、同じクエリ、データ、権限などの再利用条件を満たし、保存済み結果が再利用された場合に実行を省略する。通常 24 時間保持され、再利用のたびに期間が更新されるが、最初の実行から最大 31 日。条件を満たしても再利用は保証されない。ウェアハウス側のデータキャッシュとは別に扱う。[永続化されたクエリ結果](https://docs.snowflake.com/en/user-guide/querying-persisted-results)、[ウェアハウスのキャッシュ](https://docs.snowflake.com/en/user-guide/performance-query-warehouse-cache)
 
 **Materialized View** は対象となる計算結果を事前に保持し、対応するワークロードで読み取りを減らせる。**Dynamic Table** は定義したクエリの結果を目標遅延に基づき更新する仕組みであり、更新時間・費用と鮮度の要件を一緒に評価する。**Query Acceleration Service** は対象クエリの一部を共有計算資源へオフロードする別の選択肢である。いずれも適用範囲や追加費用を確認する。[性能最適化の選択肢](https://docs.snowflake.com/en/user-guide/performance-query-options)、[Dynamic Tables の概要](https://docs.snowflake.com/en/user-guide/dynamic-tables-about)
 
@@ -108,6 +108,6 @@ spill の計測では、Query Acceleration Service が有効な場合、対象�
 ### 関連する公式動画
 
 - [Automatic Clustering Updates](https://www.youtube.com/watch?v=wA5kNjV4z34)（Snowflake Developers、2024 年）：動画の説明では、マイクロパーティション、クラスタリング、費用見積もりとデモを扱う。
-- [Optimized Network Encryption | Built[By] Bowei Chen](https://www.youtube.com/watch?v=XizKA_k1rMA)（Snowflake Inc.、2024 年）：動画の説明では、計算ノード間の暗号化処理を最適化した事例を扱う。
+- [Optimized Network Encryption | Built by Bowei Chen](https://www.youtube.com/watch?v=XizKA_k1rMA)（Snowflake Inc.、2024 年）：動画の説明では、計算ノード間の暗号化処理を最適化した事例を扱う。
 
 上記は公開された動画説明に基づく候補で、字幕・内容全体は未確認。改善の数値を一般的な性能保証として扱わない。

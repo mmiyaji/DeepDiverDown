@@ -1,7 +1,7 @@
 # Azure AKS マネージド境界とノード更新
 
 ## 1. 範囲
-Azure Kubernetes Service（AKS）のマネージドコントロールプレーン、ノードプール、デプロイとノード置換を示す。採用するのは通常の AKS（Standard tier の設計例）で、仮想ノードや Virtual Machine Scale Sets 直接管理はこの図の主役にしない。
+Azure Kubernetes Service（AKS）のマネージドコントロールプレーン、ノードプール、デプロイとノード置換を示す。例は AKS Standard クラスターモードと Standard 料金レベルを選ぶ。クラスターモードと料金レベルは別の区分であり、AKS Automatic、仮想ノード、Virtual Machine Scale Sets の直接管理は対象外。
 
 出典 [AKS core concepts](https://learn.microsoft.com/azure/aks/core-aks-concepts)・[Create node pools](https://learn.microsoft.com/azure/aks/create-node-pools)
 
@@ -21,7 +21,7 @@ system node pool を基盤用、user node pool をアプリ用に分ける方式
 出典 [AKS core concepts](https://learn.microsoft.com/azure/aks/core-aks-concepts)・[Use ACR with AKS](https://learn.microsoft.com/azure/aks/cluster-container-registry-integration)
 
 ## 5. 更新・置換
-AKS のフルアップグレードはコントロールプレーンを先に更新し、その後各ノードプールを順番に更新する。ノードプール更新では cordon/drain と新 VM の作成を伴い、PDB や十分な余剰容量が中断を左右する。コントロールプレーンのみの更新はノードプールを更新しないため、両者を同じ操作と仮定しない。
+この例の AKS フルアップグレードはコントロールプレーンを先に更新し、その後各ノードプールを順番に更新する。ローリング更新ではノードを cordon/drain して置換し、PDB や余剰容量が中断を左右する。コントロールプレーンのみの更新ではプールは更新されない。別操作としてプールを段階的に更新する場合は、対象 Kubernetes バージョンの許容されるバージョン差を確認する。
 
 出典 [Upgrade AKS control plane](https://learn.microsoft.com/azure/aks/upgrade-aks-control-plane)・[Node image upgrade](https://learn.microsoft.com/azure/aks/node-image-upgrade)
 

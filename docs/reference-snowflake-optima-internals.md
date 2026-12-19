@@ -2,7 +2,7 @@
 
 ## 1. 対象と前提
 
-Optima は、問い合わせ履歴を使う自動最適化の総称である。この図は 2 つを扱う。1 つは、読む区画を減らす Optima Metadata、Optima Indexing、Optima Planning。もう 1 つは、クラスタリングキーに沿って区画を再配置する Automatic Clustering の Classic と Optima Clustering の違いである。2026 年 11 月時点の公式資料に基づく。公式資料を組み合わせた説明用のモデルで、実機の配置や導入事例ではない。
+Optima は、問い合わせ履歴を使う自動最適化の総称である。この図は 2 つを扱う。1 つは、読む区画の絞り込みを支える Optima Metadata と Optima Indexing、実行計画の選択を改善する Optima Planning。もう 1 つは、クラスタリングキーに沿って区画を再配置する Automatic Clustering の Classic と Optima Clustering の違いである。内部構造は 2026 年 11 月時点の公式資料に基づき、自動キー選択は同年 12 月 4 日の一般提供を反映した。公式資料を組み合わせた説明用のモデルで、実機の配置や導入事例ではない。
 
 ## 2. 構成と役割
 
@@ -14,7 +14,7 @@ Optima は、問い合わせ履歴を使う自動最適化の総称である。�
 - **候補の選択**：区画の列統計と、利用可能な追加メタデータや索引を使い、不要な区画を読み飛ばす。
 - **実行計画と演算**：選ばれた計画に従って対象区画を読み、演算結果を返す。
 - **区画データ**：テーブルのデータは micro-partition として管理され、区画ごとの列統計を持つ。
-- **クラスタリングキー**：列や式で区画の並べ方を指定する。キーの自動選択（AUTO）は 2026 年 10 月の発表時点で private preview である。
+- **クラスタリングキー**：列や式で区画の並べ方を指定する。キーの自動選択（AUTO）は 2026 年 10 月の発表時点では private preview で、同年 12 月 4 日に一般提供された。
 
 ## 3. 処理の流れ
 
@@ -23,7 +23,7 @@ Optima は、問い合わせ履歴を使う自動最適化の総称である。�
 3. 通常の統計と利用可能な追加情報で区画を絞り、改善された計画で読み取る。
 4. 別の流れとして、クラスタリングキーを持つ表の区画が再配置される。
 
-通常の min/max では `UPPER(column)` や先頭ワイルドカードを含む `ILIKE` などの条件を十分に除外できない場合がある。Optima Metadata は頻出する式を分析し、その式に必要な統計を追加する。Optima Indexing は反復される point lookup に対応する隠れた索引を best-effort で管理する。Optima Planning は過去の実行シグナルを計画選択に戻す。Metadata・Indexing・Planning は Gen2 standard warehouse と Adaptive Warehouse が対象である。Query Profile の「Partitions pruned by Snowflake Optima」は Metadata と Indexing の効果を観測する手掛かりである。
+通常の min/max では `UPPER(column)` や先頭ワイルドカードを含む `ILIKE` などの条件を十分に除外できない場合がある。Optima Metadata は頻出する式を分析し、その式に必要な統計を追加する。Optima Indexing は反復される point lookup に対応する隠れた索引を best-effort で管理する。Optima Planning は過去の実行シグナルを計画選択に戻す。Metadata・Indexing・Planning は Gen2 standard warehouse と Adaptive Warehouse が対象である。Query Profile の「Partitions pruned by Snowflake Optima」は Metadata と Indexing による区画の絞り込みを示す。Planning の適用はこの値ではなく、Query Insights で別に確認する。
 
 ### Classic と Optima Clustering の違い
 
@@ -35,7 +35,11 @@ Optima は、問い合わせ履歴を使う自動最適化の総称である。�
 | キー長 | 各キー列の先頭 5 バイト | キー列全体で最大 1 KB |
 | 課金 | 主にコンピュート消費 | 取り込んだ非圧縮データ量と overlap factor |
 
-Classic は区画の値域が重なる数（width）と、ある値に重なる区画数（depth）を使い、LSM-tree を参考にしたレベルで再配置の回数をおおむね表す。選択ジョブと実行ジョブを分け、低いレベルを優先して固定サイズのバッチにまとめる。ALTER TABLE でキーを変えても Optima には移行せず、移行コマンドもない。方式は `SYSTEM$CLUSTERING_INFORMATION` の version（CLASSIC か OPTIMA）で確認する。Optima では `total_constant_partition_count` と `partition_depth_histogram` は使えない。費用は `AUTOMATIC_CLUSTERING_HISTORY` の VERSION と CREDITS_USED で確認する。
+Classic は区画の値域が重なる数（width）と、ある値に重なる区画数（depth）を使い、LSM-tree を参考にしたレベルで再配置の回数をおおむね表す。選択ジョブと実行ジョブを分け、低いレベルを優先して固定サイズのバッチにまとめる。既に Classic でクラスタリングしている表は、明示キーを別の明示キーに変えるだけでは Optima へ移行しない。専用の移行コマンドはない。方式は `SYSTEM$CLUSTERING_INFORMATION` の version（CLASSIC か OPTIMA）で確認する。Optima では `total_constant_partition_count` と `partition_depth_histogram` は使えない。費用は `AUTOMATIC_CLUSTERING_HISTORY` の VERSION と CREDITS_USED で確認する。
+
+2026 年 12 月 4 日に一般提供された自動キー選択は別経路である。表ごとに `CLUSTER BY AUTO` を指定すると Optima Clustering が使われる。既存のキーがある表は、先に `DROP CLUSTERING KEY` でキーを外してから有効にする。`IS_CLUSTER_BY_AUTO` は自動キー選択の設定を表し、CLASSIC / OPTIMA の判定には使わない。
+
+Snowflake の公式仕様では、自動選択されたキーの overlap factor は常に 1 である。自動選択されたキーで初めてクラスタリングするときの一時費用や、候補キーの試行に対する費用はかからない。これは自動キー選択の場合に限られ、継続的なクラスタリングが無料という意味ではない。
 
 ## 4. 留意点
 
@@ -67,6 +71,7 @@ Snowflake の Gen2 standard warehouse 等で実行する管理テーブル（ORD
 - [Optima Indexing の事例](https://www.snowflake.com/en/blog/engineering/snowflake-optima-query-spike-optimization/)
 - [Automatic Clustering at Snowflake（2024 年の内部構造）](https://www.snowflake.com/en/blog/engineering/automatic-clustering-at-snowflake/)
 - [Automatic Clustering の仕様と費用](https://docs.snowflake.com/en/user-guide/tables-auto-reclustering)
+- [自動クラスタリングキー選択の一般提供（2026-12-04）](https://docs.snowflake.com/en/release-notes/2026/other/2026-12-04-optima-clustering-key-selection-ga)
 - [Optima Clustering の発表](https://www.snowflake.com/en/blog/engineering/introducing-snowflake-optima-clustering/)
 - [SYSTEM$CLUSTERING_INFORMATION](https://docs.snowflake.com/en/sql-reference/functions/system_clustering_information)
 - [Workload-Aware Incremental Reclustering（研究試作）](https://arxiv.org/html/2602.23289)

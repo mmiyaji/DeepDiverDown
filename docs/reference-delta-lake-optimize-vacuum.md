@@ -6,15 +6,15 @@
 
 ## 2. OPTIMIZE
 
-OPTIMIZE は小さなファイルを読み、大きなファイルに書き直して、`add` と `remove` を新しいバージョンとしてコミットする。同じコマンドを続けて実行しても、2 回目は変更しない。`WHERE` でパーティションを絞れる。`ZORDER BY (列)` を付けると、その列の値が近い行を同じファイルに集め、データスキップの効果を上げる。ZORDER は実行のたびに対象パーティションのファイルを再配置する。OPTIMIZE はデータの内容を変えないため、実行前後で読み取り結果は同じである。出典：[Optimizations](https://docs.delta.io/latest/optimizations-oss.html)
+OPTIMIZE は小さなファイルを読み、大きなファイルに書き直して、`add` と `remove` を新しいバージョンとしてコミットする。通常のファイル統合（bin-packing）は、データが変わらなければ繰り返しても変更しない。`WHERE` でパーティションを絞れる。`ZORDER BY (column)` を付けると、その列の値が近い行を同じファイルに集め、データスキップの効果を上げる。ZORDER は同じ条件で再実行しても変更がないとは限らず、後続実行で対象ファイルを再配置することがある。OPTIMIZE はデータの内容を変えないため、実行前後で読み取り結果は同じである。出典：[Optimizations](https://docs.delta.io/latest/optimizations-oss.html)
 
 ## 3. VACUUM
 
-VACUUM は、ログが参照せず、保持期間より古いデータファイルを削除する。自動では実行されない。保持期間の既定は 7 日である。これより短くするとコマンドが安全確認で止まる。確認は `spark.databricks.delta.retentionDurationCheck.enabled` で無効にできるが、保持期間より長く動く処理が表にない場合に限る。公式資料は、読み手や書き手が古いスナップショットを使い続ける場合に備えて 7 日以上を勧める。`_delta_log` のファイルは VACUUM の対象外で、チェックポイントの後に非同期で削除され、保持期間は `delta.logRetentionDuration`（既定 30 日）で決まる。出典：[Table utility commands](https://docs.delta.io/latest/delta-utility.html)
+VACUUM は、保持対象のバージョンが必要としない古いファイルを物理的に削除する。FULL はテーブルディレクトリを調べる。対応バージョンの LITE はログを使い、必要なログが削除済みなら失敗する。データファイルの保持は既定で 7 日で、自動では実行されない。これより短くするとコマンドが安全確認で止まる。確認は `spark.databricks.delta.retentionDurationCheck.enabled` で無効にできるが、保持期間より長く動く処理が表にない場合に限る。公式資料は、読み手や書き手が古いスナップショットを使い続ける場合に備えて 7 日以上を勧める。`_delta_log` のファイルは VACUUM の対象外で、チェックポイントの後に非同期で削除され、保持期間は `delta.logRetentionDuration`（既定 30 日）で決まる。出典：[Table utility commands](https://docs.delta.io/latest/delta-utility.html)
 
 ## 4. タイムトラベルへの影響
 
-過去のバージョンを読むには、そのバージョンで有効だったデータファイルが残っている必要がある。OPTIMIZE で `remove` されたファイルは VACUUM まで物理的に残るため、その間は統合前のバージョンを読める。VACUUM で削除すると、保持期間より古いバージョンへはタイムトラベルできなくなる。
+過去のバージョンを読むには、状態を復元できるログと、そのバージョンが参照するデータファイルの両方が必要。OPTIMIZE が `remove` を記録しても、旧ファイルはその時点では物理的に削除されない。VACUUM が必要なファイルを削除したバージョンは読めなくなるが、保持期間だけでは可否を断定できない。
 
 ## 5. 同時書き込みとの関係
 

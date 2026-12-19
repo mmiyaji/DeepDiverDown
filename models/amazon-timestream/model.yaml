@@ -16,10 +16,10 @@ tiers:
 nodes:
   producers: {label: 書き込み元, kind: client, tier: flow, x: 1, y: 4, description: アプリ、IoT Core、Kinesis、MSK、Flink、Telegraf などから書く。, evidence: [{type: doc, ref: docs/reference-amazon-timestream.md#§5}]}
   write: {label: WriteRecords API, kind: service, tier: flow, x: 7, y: 4, description: 1 リクエスト最大 100 レコード。スキーマは自動検出し、upsert もできる。, evidence: [{type: doc, ref: docs/reference-amazon-timestream.md#§5}]}
-  rejected: {label: 拒否データの保存先（S3）, kind: db, tier: flow, x: 7, y: 9, description: マグネティックストア書き込みを有効にするテーブルで、作成時に指定する。, evidence: [{type: doc, ref: docs/reference-amazon-timestream.md#§5}]}
+  rejected: {label: 拒否データの保存先（S3）, kind: db, tier: flow, x: 7, y: 9, description: マグネティックストア書き込みに対する拒否データの任意の S3 保存先。, evidence: [{type: doc, ref: docs/reference-amazon-timestream.md#§5}]}
   mem: {label: メモリストア, kind: db, tier: flow, x: 13, y: 2.5, description: 直近のデータ。高スループットの書き込みと高速なクエリ向け。書き込みから読み取りまでサブ秒。, evidence: [{type: doc, ref: docs/reference-amazon-timestream.md#§3}]}
   mag: {label: マグネティックストア, kind: db, tier: flow, x: 20, y: 2.5, description: 履歴データと遅延データ。書き込みから読み取りまで最大 6 時間。期限が来たデータは削除する。, evidence: [{type: doc, ref: docs/reference-amazon-timestream.md#§3}]}
-  retention: {label: 保持ポリシー, kind: service, tier: flow, x: 16.5, y: 0.5, description: テーブルごとに設定。メモリは 1〜8,766 時間、マグネティックは 1〜73,000 日。, evidence: [{type: doc, ref: docs/reference-amazon-timestream.md#§4}]}
+  retention: {label: 保持ポリシー, kind: service, tier: flow, x: 16.5, y: 0.5, description: "テーブルごとに設定。メモリは 1〜8,766 時間、マグネティックは 1〜73,000 日。", evidence: [{type: doc, ref: docs/reference-amazon-timestream.md#§4}]}
   query: {label: クエリエンジン（SQL）, kind: service, tier: flow, x: 16.5, y: 7, description: 保存場所を指定せず両層をまとめて読む。実行は最大 1 時間。, evidence: [{type: doc, ref: docs/reference-amazon-timestream.md#§6}]}
   reader: {label: 読み出し側（Grafana・Quick・JDBC）, kind: client, tier: flow, x: 25, y: 7, description: SQL でクエリし、可視化や BI に使う。, evidence: [{type: doc, ref: docs/reference-amazon-timestream.md#§6}]}
   kms: {label: KMS カスタマー管理キー, kind: service, tier: flow, x: 25, y: 0.5, description: マグネティックストアの暗号化に指定できる。, evidence: [{type: doc, ref: docs/reference-amazon-timestream.md#§3}]}
@@ -48,12 +48,12 @@ scenarios:
     evidence: [{type: doc, ref: docs/reference-amazon-timestream.md#§5}]
     steps:
       - {links: [ingest, write-mag], note: テーブルでマグネティックストア書き込みを有効にしていれば、メモリの保持期間より古いデータを直接書ける。}
-      - {links: [write-rej], note: 書けなかったレコードの情報は、指定した S3 に出力される（出力内容の詳細は未確認）。}
+      - {links: [write-rej], note: 保存先を指定した場合、対象となる非同期の書き込み拒否情報を S3 に出力する。出力内容の詳細は未確認。}
 requirements:
   - {id: TS-01, kind: usecase, title: 直近と履歴を同じ SQL で読む, text: 保存場所を指定せず、メモリストアとマグネティックストアをまとめてクエリする。, links: [sql, query-mem, query-mag], evidence: [{type: doc, ref: docs/reference-amazon-timestream.md#§6}]}
 unknowns:
-  - {id: UNK-01, text: LiveAnalytics のサポート終了日は取得した公式ページに記載がなく未確認。新規顧客の受け付けは 2025-06-20 に終了済み。, refs: [write]}
-  - {id: UNK-02, text: InfluxDB 3 系の提供有無と、InfluxDB から LiveAnalytics への公式な連携は未確認。, refs: [write]}
+  - {id: UNK-01, text: LiveAnalytics の新規顧客アクセスは 2025-06-20 に終了した。既存の利用中の支払いアカウントの下ではユーザーとリンクアカウントを追加できる。公式通知にサポート終了日の記載はない。, refs: [write]}
+  - {id: UNK-02, text: Timestream for InfluxDB 3 は Core と Enterprise を提供するが別サービスである。InfluxDB から LiveAnalytics への公式な連携は未確認。, refs: [write]}
   - {id: UNK-03, text: スケジュールクエリと UNLOAD の動作は今回確認しておらず、図に含めていない。, refs: [query]}
 gates: {maxDrift: 0, maxHigh: 0}
 implementations:
@@ -69,7 +69,7 @@ implementations:
     nodes:
       ts-producers: {label: 書き込み元（アプリ・Telegraf など）, kind: client, tier: diagram, x: 1, y: 4, realizes: [producers], description: 利用者側のアプリやエージェント。AWS SDK などで書く。, evidence: [{type: doc, ref: docs/reference-amazon-timestream.md#§8}]}
       ts-write: {label: Timestream Write（WriteRecords）, svc: timestream, kind: service, tier: diagram, x: 7, y: 4, realizes: [write], description: 書き込み API。呼び出し側に IAM 権限が必要。, management: {type: aws, scope: "AWS operates the write endpoint. Customer controls IAM permissions and tables."}, evidence: [{type: doc, ref: docs/reference-amazon-timestream.md#§5}]}
-      ts-s3: {label: Amazon S3（拒否データ用バケット）, svc: 'aws:s3', kind: db, tier: diagram, x: 7, y: 9, realizes: [rejected], description: 利用者のバケット。書き込み側に s3:PutObject が必要。, management: {type: shared, scope: "AWS operates S3. Customer owns the bucket, permissions and contents."}, evidence: [{type: doc, ref: docs/reference-amazon-timestream.md#§5}]}
+      ts-s3: {label: Amazon S3（拒否データ用バケット）, svc: 'aws:s3', kind: db, tier: diagram, x: 7, y: 9, realizes: [rejected], description: 拒否データの保存先を指定した場合の利用者バケット。書き込み側にそのバケットへの s3:PutObject 権限が必要。, management: {type: shared, scope: "AWS operates S3. Customer owns the bucket, permissions and contents."}, evidence: [{type: doc, ref: docs/reference-amazon-timestream.md#§5}]}
       ts-mem: {label: メモリストア, kind: db, tier: diagram, x: 13, y: 2.5, realizes: [mem], description: 内部構成は公開資料で未確認。保持期間は利用者が設定する。, management: {type: aws, scope: "AWS operates the storage. Customer sets the retention period."}, evidence: [{type: doc, ref: docs/reference-amazon-timestream.md#§7}]}
       ts-mag: {label: マグネティックストア, kind: db, tier: diagram, x: 20, y: 2.5, realizes: [mag], description: 内部構成は公開資料で未確認。保持期間と暗号化キーは利用者が設定する。, management: {type: aws, scope: "AWS operates the storage. Customer sets retention and the KMS key."}, evidence: [{type: doc, ref: docs/reference-amazon-timestream.md#§7}]}
       ts-retention: {label: テーブルの保持ポリシー, kind: service, tier: diagram, x: 16.5, y: 0.5, realizes: [retention], description: テーブルごとに設定する。, management: {type: shared, scope: "Customer configures the policy. AWS applies it."}, evidence: [{type: doc, ref: docs/reference-amazon-timestream.md#§4}]}

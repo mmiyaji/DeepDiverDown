@@ -6,15 +6,14 @@
 
 ## 2. ファイルのバイト配置
 
-```text
-┌ ヘッダー
-│   ├ マジック "Obj" + 0x01（4 バイト）
-│   ├ ファイルメタデータ（map）… avro.schema（JSON のスキーマ）、avro.codec（null／deflate／snappy／zstandard など）
-│   └ 同期マーカー（16 バイトの乱数。ファイルごとに違う）
-├ データブロック 1 … オブジェクト数（long）、バイト数（long）、シリアライズしたレコード（ブロック単位で圧縮）、同期マーカー
-├ データブロック 2 … 同じ形
-└ …
-```
+| ファイル内の順序 | 格納内容 |
+| --- | --- |
+| ヘッダー | マジック |
+| `"Obj"` + `0x01`（4 バイト） | ファイルメタデータ（`map`） |
+| `avro.schema`（JSON のスキーマ）、`avro.codec`（`null`／`deflate`／`snappy`／`zstandard` など） | 同期マーカー（ヘッダー内） |
+| ファイルごとに異なる 16 バイトの乱数。 | データブロック 1 |
+| オブジェクト数（`long`）、バイト数（`long`）、シリアライズしたレコード（圧縮はブロック単位）、同期マーカーの順。 | データブロック 2 以降 |
+| データブロック 1 と同じ構造が続く。 |
 
 Parquet・ORC と違い、**説明（スキーマ）は先頭のヘッダーにあり、末尾にフッターはない**。書き手は先頭から順に書き、ブロックを追記していくだけでよい。このため、ストリーミングの取り込みやメッセージの保存のように、行を次々に追記する用途に向く。
 
@@ -30,11 +29,11 @@ Parquet・ORC と違い、**説明（スキーマ）は先頭のヘッダーに�
 
 ## 4. スキーマ解決
 
-レコードは型情報を持たない詰めたバイナリで、読むには書き手のスキーマ（ヘッダーにある）が必要になる。読み手が別のスキーマを使う場合は、名前で列を対応させ、追加された列には既定値を、型の昇格（int → long など）を仕様に従って適用する（スキーマ解決）。出典 [Avro Schema Resolution](https://avro.apache.org/docs/current/specification/#schema-resolution)
+レコードは型情報を持たない詰めたバイナリで、読むにはヘッダーにある書き手のスキーマが必要になる。読み手が別のスキーマを使う場合は、フィールドを名前で対応させ、仕様に従って型の昇格（int → long など）を適用する。読み手にだけあるフィールドは、読み手のスキーマに既定値が宣言されていればその値を使う。既定値がなければスキーマ解決はエラーになる。出典 [Avro Schema Resolution](https://avro.apache.org/docs/current/specification/#schema-resolution)
 
 ## 5. 列指向との違い
 
-列の統計や列ごとの配置が無いため、一部の列だけを読みたくても全列をデコードする必要があり、統計による読み飛ばしもできない。分析のための保存は Parquet・ORC に変換し、Avro は取り込み・メッセージ・メタデータ（Iceberg の Manifest など）に使う、という分担が一般的。
+読み手のスキーマにないフィールドは、値を生成せずに読み飛ばせる。ただし、Avro は行指向で、読み手は必要な値を行のデータブロックから取得する。列単位で独立に読み出せる配置や、統計でデータブロックを読み飛ばすための列統計はない。分析のための保存は Parquet・ORC に変換し、Avro は取り込み・メッセージ・メタデータ（Iceberg の Manifest など）に使う、という分担が一般的。
 
 ## 6. シナリオの見方
 
@@ -80,6 +79,6 @@ Amazon EMR on EC2 に Hadoop クラスタを作成し、S3 に保存した Avro 
 - [EMR のカスタム JAR ステップ](https://docs.aws.amazon.com/emr/latest/ReleaseGuide/emr-launch-custom-jar-cli.html)
 - [Apache Avro AvroKeyInputFormat](https://avro.apache.org/docs/1.12.0/api/java/org/apache/avro/mapreduce/AvroKeyInputFormat.html)
 
-自前例は Linux の Hadoop ノード群で YARN と HDFS を運用し、利用者がジョブを投入する。例示の Map 出力は HDFS の別パスへ保存する。AWS 例は AWS が EMR・EC2・S3 基盤を運用し、利用者がクラスター、ジョブ、HDFS の作業データと権限を管理する。S3 からのステージングは別途行う前提で、具体的なコピー手順・ネットワークと依存バージョンの実動作は未検証。いずれも公式資料を組み合わせた代表例である。
+自前例は Linux の Hadoop ノード群で YARN と HDFS を運用し、利用者がジョブを投入する。例示の Map 出力は HDFS の別パスへ保存する。AWS 例は AWS が EMR・EC2・S3 基盤を運用し、利用者がクラスター、ジョブ、HDFS の作業データと権限を管理する。S3 からのステージングは別途行う前提で、具体的なコピー手順やネットワーク構成、導入時に選ぶ依存バージョンを使った実環境での動作は未検証。いずれも公式資料を組み合わせた代表例である。
 
 - [Hadoop MapReduce Tutorial](https://hadoop.apache.org/docs/stable/hadoop-mapreduce-client/hadoop-mapreduce-client-core/MapReduceTutorial.html)

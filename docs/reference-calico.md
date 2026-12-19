@@ -14,7 +14,7 @@ Calico は Kubernetes などに使うネットワークとネットワークポ�
 - Felix: エンドポイントのあるノードごとに動き、経路・ACL・インターフェースの設定をカーネルに反映する。状態の異常も報告する。
 - BIRD: BGP デーモン。Felix がカーネルの経路表に入れた経路を他のノードへ配る。大規模ではルートリフレクターにもなる。
 - confd: データストアの BGP 設定を見て BIRD の設定ファイルを作り、再読込させる。
-- Typha: データストアと Felix・confd の間に入り、状態をキャッシュして 1 本の接続で多数のクライアントに変更を配る。既定でインストールされるが、既定では設定されない。
+- Typha: データストアと Felix・confd の間に入り、状態をキャッシュし、接続を集約して各クライアントに変更を配る。Operator で導入する Calico には Typha が含まれる。マニフェスト導入では配布物と設定により異なる。
 - calico-node: Felix・BIRD・confd をまとめて各ノードで動かす。`CALICO_NETWORKING_BACKEND=none` のポリシー専用モードでは BIRD と confd は動かない。
 - calico-kube-controllers: Kubernetes API を監視し、policy・namespace・serviceaccount・workloadendpoint・node の各コントローラーで Calico リソースを更新する。
 - データストア: Kubernetes API（追加のデータストアが不要）か etcd（非 Kubernetes 環境や複数クラスタ向け）。
@@ -24,9 +24,9 @@ Calico は Kubernetes などに使うネットワークとネットワークポ�
 
 ## 3. ネットワークポリシー
 
-NetworkPolicy は namespace に属し、同じ namespace のエンドポイントだけを対象にする。GlobalNetworkPolicy は namespace を持たず、Pod・VM・ホストのインターフェースなど任意のエンドポイントに適用できる。エンドポイントはワークロードエンドポイント（Pod や VM）とホストエンドポイントに分かれる。
+Calico の NetworkPolicy は namespace に属し、同じ namespace のワークロードエンドポイントを選ぶ。Calico の GlobalNetworkPolicy は namespace に属さず、Pod や VM などのワークロードエンドポイントに加え、ホストエンドポイントも選べる。Kubernetes 標準の NetworkPolicy は別の API で、Pod を対象にする。
 
-`spec.selector` で対象を選び、規則の source・destination に selector・namespaceSelector・CIDR（`nets`）を書く。ingress と egress は別々に定義し、`types` を省略すると規則の有無から決まる。動作は Allow、Deny、Log。`order` は小さい値から先に評価する。Kubernetes の Pod は Kubernetes の意味づけに従い、ポリシーが当たると許可した通信だけが通る。それ以外のエンドポイントは、ポリシーが無くても既定で拒否になる。変更は新しい接続に即座に効き、既存の接続は再接続後に反映される。Pass の動作と tiers の評価は取得した資料に記載がなく未確認。
+`spec.selector` で対象を選び、規則の source・destination に selector・namespaceSelector・CIDR（`nets`）を指定できる。ingress と egress は別々に定義し、`types` を省略した場合は ingress / egress 規則から方向が決まる。該当 tier とその中のポリシーは `order` の小さいものから評価する。Allow と Deny は評価を終え、Log は記録して次の規則に進む。Pass は同じ tier の残りを飛ばし、次の対象 tier、該当 tier がなければエンドポイントの profile に評価を渡す。標準の Kubernetes NetworkPolicy の許可は加算される。既存接続への反映を即時と仮定せず、変更後は新しい接続で確認する。
 
 [Calico network policy](https://docs.tigera.io/calico/latest/network-policy/get-started/calico-policy/calico-network-policy)
 
@@ -46,10 +46,10 @@ CNI プラグインは各ノードに入り、標準の CNI 設定から呼ば�
 
 | 機能 | 具体的な担い手 |
 | --- | --- |
-| 管理者 | kubectl・calicoctl |
+| 管理者 | kubectl / calicoctl |
 | データストアとポリシー | Kubernetes API サーバーに保存した NetworkPolicy と Calico のリソース |
 | 状態の配信 | calico-typha |
-| 規則・経路の反映、BGP | calico-node（Felix・BIRD・confd） |
+| 規則・経路の反映、BGP | calico-node (Felix, BIRD, confd) |
 | データプレーン | Linux カーネル（iptables） |
 | Pod の接続 | Calico CNI プラグインと IPAM |
 

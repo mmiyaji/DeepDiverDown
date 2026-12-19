@@ -43,7 +43,7 @@ AWS IoT Greengrass の公式チュートリアルを基に、Java を備えた U
 
 AWS がクラウドサービスの基盤を運用し、利用者は配備・データ・権限を操作する。利用者は現場ゲートウェイの OS と各コンポーネントの設定・更新を管理する。この構成は複数の公式資料を組み合わせた未検証例であり、実在の導入例ではない。
 
-ゲートウェイの IoT ポリシー、成果物アクセス用 IAM ロール、クライアントの認証とブローカーの接続先を設定する。ローカル MQTT 接続の可否は証明書とオフライン認証設定に依存する。切断中の観測値保持と再送は、選んだ QoS、スプールとアプリ側の保存設定に依存する。
+ゲートウェイの IoT ポリシー、成果物アクセス用 IAM ロール、クライアントの認証とブローカーの接続先を設定する。クラウド切断中のクライアント認証には、対応版で有効にしたオフライン認証と、事前確認済みの信頼情報が必要になる。MQTT bridge の AWS IoT Core 側は QoS 1 で、現場側の QoS とは別である。観測値の保持と再送はスプールの設定・容量やアプリ側の保存に依存し、すべてのメッセージを保持する保証はない。
 
 - [Greengrass nucleus component](https://docs.aws.amazon.com/greengrass/v2/developerguide/greengrass-nucleus-component.html)
 - [Greengrass client device tutorial](https://docs.aws.amazon.com/greengrass/v2/developerguide/client-devices-tutorial.html)
@@ -52,3 +52,6 @@ AWS がクラウドサービスの基盤を運用し、利用者は配備・デ�
 - [Greengrass MQTT bridge](https://docs.aws.amazon.com/greengrass/v2/developerguide/mqtt-bridge-component.html)
 - [Greengrass core connectivity and system service](https://docs.aws.amazon.com/greengrass/v2/developerguide/configure-greengrass-core-v2.html)
 - [AWS IoT Core credential provider](https://docs.aws.amazon.com/iot/latest/developerguide/authorizing-direct-aws.html)
+
+- [Greengrass MQTT bridge delivery](https://docs.aws.amazon.com/greengrass/v2/developerguide/mqtt-bridge-component.html)
+- [Greengrass offline authentication](https://docs.aws.amazon.com/greengrass/v2/developerguide/offline-authentication.html)

@@ -69,7 +69,7 @@ nodes:
     x: 20
     'y': 1.5
     parallel: 'N'
-    description: segment.bytes か segment.ms で閉じた、書き換えない過去のセグメント。
+    description: segment.bytes か segment.ms で閉じた過去のセグメント。通常の追記は行わないが、ログ圧縮では置き換わることがある。
     evidence:
       - type: doc
         ref: docs/reference-kafka-log-segments.md#§3
@@ -91,7 +91,7 @@ nodes:
     tier: flow
     x: 0
     'y': 5
-    description: offset を指定して取得する。コミット済みの範囲までを読める。
+    description: offset を指定して取得する。この図の read_uncommitted では High Watermark の手前まで読める。
     evidence:
       - type: doc
         ref: docs/reference-kafka-log-segments.md#§5
@@ -216,7 +216,7 @@ scenarios:
           - seg2-new
         links:
           - fetch
-        note: 読み出し。Consumer が位置から、コミット済みの範囲までを取得する。
+        note: 読み出し。この図では read_uncommitted の Consumer が現在位置から High Watermark の手前までを取得する。
       - marks:
           - label: コミット済みの位置
             at:
@@ -259,8 +259,8 @@ scenarios:
           - expire
         note: 削除。アクティブセグメントが閉じて新しくなり、期限切れの古いセグメントがファイルごと消える。
 fileLayout:
-  file: orders-0/（パーティション P0 のログ・リーダー Broker）
-  note: パーティションのログはセグメントファイルの並び。帯の幅はバイト数の比率（数値は説明用）。新しいバッチは見やすさのため大きめに描いている。
+  file: orders-0/
+  note: パーティション P0 のリーダー Broker にあるログ。パーティションのログはセグメントファイルの並び。帯の幅はバイト数の比率（数値は説明用）。新しいバッチは見やすさのため大きめに描いている。
   markers:
     - label: Consumer 1 の位置
       at:
@@ -311,7 +311,7 @@ fileLayout:
       label: Segment …01048576
       kind: log
       node: closed
-      description: オフセット 1,048,576〜2,097,151。segment.bytes（既定 1 GiB）に達して閉じたセグメント。以後は読み取り専用。
+      description: オフセット 1,048,576〜2,097,151。segment.bytes（既定 1 GiB）に達して閉じたセグメント。ここには通常の追記を行わない。
       children:
         - id: seg1-log
           label: .log（レコードバッチ）
@@ -348,23 +348,23 @@ fileLayout:
           node: active
           children:
             - id: seg2-read
-              label: 既読
+              label: コミット済み offset より前
               bytes: 629145600
               kind: log
               node: active
-              description: Consumer Group がコミット済みの範囲。ログからは消えず、保持期限まで残る。
+              description: Consumer Group のコミット済み offset より前の範囲。offset をコミットしてもレコードは消えず、この図では保持設定に従って削除される。
             - id: seg2-unread
-              label: 未読
+              label: コミット済み offset 基準の lag
               bytes: 125829120
               kind: log
               node: consumer
-              description: コミット済みの位置から High Watermark までの、まだ読まれていない範囲（コンシューマーラグ）。
+              description: この図の lag は、コミット済み offset と High Watermark の差。Consumer の現在位置が先に進んでいる場合があるため、すべてが未読とは限らない。
             - id: seg2-new
               label: 新しいバッチ
               bytes: 25165824
               kind: new
               node: producer
-              description: Producer が今追記したレコードバッチ。全 ISR に複製されて High Watermark を越えるまで、Consumer からは見えない。
+              description: Producer が送り、リーダーが追記したレコードバッチ。この図では、全 ISR が受け取り、High Watermark がバッチの最終 offset を越えるまで Consumer からは見えない。
               sample: |-
                 RecordBatch {
                   baseOffset: 2,866,112, records: 512
@@ -394,7 +394,7 @@ unknowns:
     refs:
       - active
   - id: UNK-02
-    text: High Watermark という語の定義の出典は未確認。コミット済みの範囲は Design のページに基づく。
+    text: この図は read_uncommitted の読み取り境界を示す。read_committed の Last Stable Offset の位置は図示しない。
     refs:
       - leader
 gates:

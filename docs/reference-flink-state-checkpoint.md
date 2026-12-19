@@ -26,9 +26,9 @@ Flink の stable 版ドキュメントを基準に、状態の置き場所、チ
 
 ## 4. チェックポイントの手順
 
-- バリアが Source で注入され、レコードを追い越さずに流れる。各 Operator は、複数の入力があるとき全入力のバリアがそろうまで待つ（アライメント）。
-- 全 Sink がバリアを受けると、チェックポイントが完了する。
-- アライメントを省く at-least-once や、unaligned checkpoint（`execution.checkpointing.unaligned.enabled`）もある。unaligned は exactly-once と同時実行 1 が条件。
+- チェックポイントコーディネーターが開始を指示し、Source タスクがストリームにバリアを挿入する。アラインド方式ではバリアはレコードを追い越さず、複数入力の Operator は全入力のバリアがそろうまで待つ。
+- 必要なタスクすべてがスナップショットを取得し、その完了をコーディネーターに通知すると、チェックポイントが完了する。Sink へのバリアの到着だけでは完了しない。
+- at-least-once ではアライメントを省く。unaligned checkpoint（`execution.checkpointing.unaligned.enabled`）はこれとは異なり、アライメントを待たずに処理中のバッファも保存する。unaligned は exactly-once モードかつ同時チェックポイント数 1 が条件。
 
 ## 5. 保存先と設定
 
@@ -40,17 +40,17 @@ Flink の stable 版ドキュメントを基準に、状態の置き場所、チ
 
 - 状態の exactly-once は、チェックポイントからの復元と、Source の巻き戻し（例：Kafka の offset）で成り立つ。Source は決められた位置に巻き戻せる必要がある。
 - KafkaSource の offset の Kafka への commit は監視用で、復旧には使わない。
-- KafkaSink の `DeliveryGuarantee` は NONE（既定）、AT_LEAST_ONCE、EXACTLY_ONCE。EXACTLY_ONCE は Kafka のトランザクションに書いてチェックポイントで確定する。`setTransactionalIdPrefix` が必須で、Kafka のクラスタ内で一意にする。読む側が確定済みだけを読むよう `isolation.level` を設定する。`transaction.timeout.ms` は、最大のチェックポイント時間と再起動時間の和以上にする。
+- KafkaSink の `DeliveryGuarantee` は NONE（既定）、AT_LEAST_ONCE、EXACTLY_ONCE。EXACTLY_ONCE では KafkaSink が Kafka のトランザクションに書き、チェックポイントの完了通知を受けてからコミットする。`setTransactionalIdPrefix` が必須で、Kafka のクラスタ内で一意にする。読む側が確定済みだけを読むよう `isolation.level` を設定する。`transaction.timeout.ms` は、最大のチェックポイント時間と再起動時間の和以上にする。
 - 外部システムまで含めた保証は、Source と Sink のコネクタに依存する。
 
 ## 7. 復旧とセーブポイント
 
-- 最新の完了したチェックポイントを選び、データフローを再配置し、状態を復元し、Source をその位置に戻す。増分の場合は全体スナップショットと以降の増分から再構築する。
+- 最新の完了したチェックポイントを選び、データフローを再配置し、状態を復元し、Source をその位置に戻す。RocksDB の増分チェックポイントは、選んだチェックポイントの状態ハンドルが参照するファイルから復元する。他のチェックポイントと共有する SST ファイルも参照され得る。
 - セーブポイントは手動で取り、新しいチェックポイントが完了しても期限切れにならない。プログラムやクラスタの更新に使える。
 
 ## 8. シナリオ
 
-JobMaster がバリアを注入する → Operator が全入力のバリアを待って状態を保存先へ書く → 完了後に Sink のトランザクションが確定する → 障害時は最新の完了点から状態と入力位置を戻す。
+アラインド方式の例：コーディネーターの指示で Source がバリアを挿入する → Operator が全入力のバリアを待って状態を保存する → 必要なタスクの完了通知がそろってチェックポイントが完了し、KafkaSink がトランザクションをコミットする → 障害時は最新の完了点から状態と入力位置を戻す。
 
 ## 9. 実装例：EKS 上の Flink・RocksDB・S3・MSK
 

@@ -12,7 +12,7 @@ Beam はパイプラインの起動コードを手元で実行し、ソース・
 
 ## 3. 投入と検証
 
-グラフは JSON に変換して Dataflow サービスへ送る。サービスが検証するとジョブになり、投入元にジョブ ID が返る。ジョブ ID は監視に使う。
+Dataflow のライフサイクル資料では、実行グラフを JSON に変換してサービスへ送る。サービスが検証するとジョブになり、投入元には監視に使うジョブ ID が返る。ここでは開発端末から直接投入する例を示す。テンプレートの起動やポータブルランナーの内部通信の表現を示す図ではない。
 
 出典 [Dataflow pipeline lifecycle](https://docs.cloud.google.com/dataflow/docs/pipeline-lifecycle)
 
@@ -34,7 +34,7 @@ Beam はパイプラインの起動コードを手元で実行し、ソース・
 
 ## 7. 実装例：Java Beam ジョブを Dataflow へ投入（Google Cloud）
 
-開発端末の Java Beam SDK で実行グラフを作り、Dataflow Runner で投入する。依存ファイルのステージングと一時領域には Cloud Storage を使う。Dataflow サービスが検証・最適化し、Dataflow が管理する Compute Engine ワーカーが処理して BigQuery に書く。
+開発端末の Apache Beam Java SDK 2.78.0 で実行グラフを作り、Dataflow Runner で投入する例。Dataflow のサポート表で Java コア SDK と Google Cloud I/O の該当モジュールがサポートされることを確認した版である。依存ファイルのステージングと一時領域には Cloud Storage を使う。Dataflow サービスが検証・最適化し、管理する Compute Engine ワーカーが処理して BigQuery に書く。この組み合わせの実動作を検証したわけではない。
 
 | 機能 | 担い手 |
 | --- | --- |
@@ -57,3 +57,6 @@ Google は Dataflow と各サービスの基盤を運用し、利用者はジョ
 - [Dataflow documentation](https://cloud.google.com/dataflow/docs/overview)
 - [Dataflow のワーカーとステージング](https://docs.cloud.google.com/dataflow/docs/request-quotas)
 - [Dataflow monitoring interface](https://cloud.google.com/dataflow/docs/guides/using-monitoring-intf)
+
+- [Dataflow pipeline lifecycle](https://docs.cloud.google.com/dataflow/docs/pipeline-lifecycle)
+- [Dataflow SDK support status](https://docs.cloud.google.com/dataflow/docs/support/sdk-version-support-status)

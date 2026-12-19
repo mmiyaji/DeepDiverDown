@@ -16,7 +16,7 @@ GROUP BY c.region;
 
 `ATTACH 'md:';` または `duckdb.connect("md:my_db")` で接続する。環境変数 `motherduck_token` があれば自動で使われる。接続の資料によると、最初の接続では MotherDuck 拡張を読み込み、署名を検証し、カタログのメタデータを取得するので時間がかかる。
 
-MotherDuck は利用者・サービスアカウント・エージェントごとに専用の Duckling（分離された DuckDB インスタンス）を割り当てる。Duckling は待機状態にあり、約 100 ms で起動すると MotherDuck は説明している（提供元の説明で、実測は含まない）。カタログはデータベース、スキーマ、表、ビューを持つ。MotherDuck に読み込んだデータは MotherDuck のストレージに保存される。
+MotherDuck は利用者やサービスアカウント、エージェントに専用の Duckling（分離された DuckDB インスタンス）を提供する。提供元によると 1 つ以上を割り当て、起動は約 100 ms（本資料での実測ではない）。カタログはデータベース、スキーマ、表、ビューを持つ。MotherDuck に読み込んだデータは MotherDuck のストレージに保存される。
 
 ## 3. Dual Execution の分割
 
@@ -42,7 +42,7 @@ MotherDuck は利用者・サービスアカウント・エージェントごと
 - 利用者定義のカスタム Python UDF とネイティブ UDF は使えない。
 - PostgreSQL や SQLite などをサーバー側で ATTACH することは使えない。
 - カスタム拡張とコミュニティ拡張は使えない。
-- 対応する DuckDB の版は Cloud regions の頁を参照する旨の記載のみで、2.0 系への対応は未確認。接続の資料には、v1.5.2 より前のクライアントは `session_name` の代わりに `session_hint` を使うとの記載がある。
+- MotherDuck はクラウド側で DuckDB 2.0 を提供している。対応するローカルクライアントはサーバーと同じ版である必要はない。接続の資料には、v1.5.2 より前のクライアントは `session_name` の代わりに `session_hint` を使うとの記載がある。
 
 「DuckDB を fork せず拡張で実装している」という説明は、アーキテクチャの資料からは確認できなかった。接続の資料は MotherDuck 拡張の読み込みに触れており、アーキテクチャの資料は「DuckDB のエンジンを継承する」と書く。両者の関係は未確認として扱う。
 

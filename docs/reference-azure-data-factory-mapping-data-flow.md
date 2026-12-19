@@ -2,7 +2,7 @@
 
 ## 1. 対象
 
-パイプラインの Data Flow アクティビティが、Spark クラスターでソースから変換、シンクまでを実行する流れを扱う。Azure IR のコンピューティング設定、クラスターの起動と TTL を含む。
+Azure Data Factory の Mapping Data Flow を対象とし、パイプラインで管理 Spark がソースから変換、シンクまでを実行する流れを示す。Azure IR のコンピューティング設定、クラスターの起動と TTL を含む。Fabric の Dataflow Gen2 にも Spark ベースの Mapping Data Flow 変換があるが、Fabric の実行・接続構成はこの図の対象外である。
 
 ## 2. Data Flow アクティビティ
 
@@ -14,7 +14,7 @@ Azure IR に、コンピューティングの種類、コア数、TTL（Time to 
 
 ## 4. Spark クラスターの起動と再利用
 
-ADF は Data Flow の実行時に、Azure IR の設定で Spark クラスターを用意する。クラスターは ADF が管理し、利用者は内部のホストへ直接アクセスしない。TTL を設定すると、実行後もその間はクラスターが残り、次の実行で再利用できる。TTL を使わない実行では、そのつどクラスターの起動を待つ。再利用の判定条件と起動時間は未確認である。
+ADF は Data Flow の実行時に、Azure IR の設定で Spark クラスターを用意する。クラスターは ADF が管理し、利用者は内部のホストへ直接アクセスしない。TTL を設定すると、連続して順番に実行する Data Flow でウォームコンピューティングを再利用できる場合がある。各アクティビティは独立し、実行ごとに新しい Spark コンテキストを使う。並行する Data Flow アクティビティは個別の Spark クラスターで動く。具体的な起動時間と再利用の可否はこの構成では未検証。
 
 ## 5. ソースから変換、シンクまで
 
@@ -22,7 +22,7 @@ ADF は Data Flow の実行時に、Azure IR の設定で Spark クラスター�
 
 ## 6. シナリオ
 
-アクティビティが Data Flow の定義と Azure IR を指定する。IR の設定でクラスターを起動するか、TTL 内の既存クラスターを再利用し、変換グラフを渡す。Spark がソースを読み、変換を適用し、シンクが出力先へ書く。
+アクティビティが Data Flow の定義と Azure IR を指定する。IR の設定でクラスターを起動する。TTL が有効で順次実行される場合はウォームコンピューティングを再利用できることがあり、新しい Spark コンテキストへ変換グラフを渡す。Spark がソースを読み、変換を適用し、シンクが出力先へ書く。
 
 ## 7. 実装例：ADF の Azure IR と ADLS Gen2
 
@@ -47,3 +47,6 @@ Microsoft が運用するのは Spark クラスターを含む ADF のサービ�
 - [Mapping data flows in Azure Data Factory](https://learn.microsoft.com/en-us/azure/data-factory/concepts-data-flow-overview)
 - [Mapping data flow performance and tuning guide](https://learn.microsoft.com/en-us/azure/data-factory/concepts-data-flow-performance)
 - [Data Flow activity in Azure Data Factory](https://learn.microsoft.com/en-us/azure/data-factory/control-flow-execute-data-flow-activity)
+
+- [Data flow cluster reuse and parallel execution](https://learn.microsoft.com/en-us/azure/data-factory/concepts-data-flow-performance-pipelines)
+- [ADF and Fabric Data Factory comparison](https://learn.microsoft.com/en-us/fabric/data-factory/compare-fabric-data-factory-and-azure-data-factory)

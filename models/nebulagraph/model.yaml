@@ -18,8 +18,8 @@ nodes:
   metad: {label: Meta Service（metad）, kind: service, tier: flow, x: 13, y: 1.5, description: スキーマ、権限、パーティションの位置を管理する。metad 同士は Raft で複製し、リーダーだけが応答する。, evidence: [{type: doc, ref: docs/reference-nebulagraph.md#§3}]}
   storaged: {label: Storage Service（storaged）, kind: service, tier: flow, x: 13, y: 7.5, description: 分散 KVStore。グラフ操作を KV 操作に変換してパーティションを読み書きする。, evidence: [{type: doc, ref: docs/reference-nebulagraph.md#§6}]}
   space: {label: スペース（グラフ空間）, kind: db, tier: flow, x: 19, y: 1.5, description: 分離されたデータの単位。partition_num・replica_factor・vid_type は作成後に変更できない。, evidence: [{type: doc, ref: docs/reference-nebulagraph.md#§4}]}
-  partition: {label: パーティション, kind: db, tier: flow, x: 19, y: 5.5, description: 頂点 ID の剰余によるハッシュで割り当てる。エッジは out-key と in-key の 2 つで保存する。, evidence: [{type: doc, ref: docs/reference-nebulagraph.md#§4}]}
-  raft: {label: パーティションごとの Raft グループ, kind: service, tier: flow, x: 19, y: 9.5, description: リーダーが読み書きを受け、書き込みは過半数のレプリカが Raft-wal を受け取ると成功する。, evidence: [{type: doc, ref: docs/reference-nebulagraph.md#§5}]}
+  partition: {label: パーティション, kind: db, tier: flow, x: 19, y: 5.5, description: 頂点 ID の数値またはハッシュ値をパーティション数で割った余りで割り当てる。エッジは out-key と in-key の 2 つの論理キーで保存する。, evidence: [{type: doc, ref: docs/reference-nebulagraph.md#§4}]}
+  raft: {label: パーティションごとの Raft グループ, kind: service, tier: flow, x: 19, y: 9.5, description: リーダーの書き込みは、そのパーティションの投票レプリカの過半数に複製してコミットする。, evidence: [{type: doc, ref: docs/reference-nebulagraph.md#§5}]}
   rocksdb: {label: RocksDB, kind: db, tier: flow, x: 25, y: 7.5, description: storaged のローカルストレージエンジン。data_path のパスごとにインスタンスができる。, evidence: [{type: doc, ref: docs/reference-nebulagraph.md#§6}]}
 links:
   - {id: send-query, from: client, to: graphd, label: nGQL を送信, evidence: [{type: doc, ref: docs/reference-nebulagraph.md#§7}]}
@@ -35,12 +35,12 @@ scenarios:
     evidence: [{type: doc, ref: docs/reference-nebulagraph.md#§5}]
     steps:
       - {links: [send-query, get-meta], note: graphd が nGQL を解析し、metad のスキーマと照合する。}
-      - {links: [rw-data, replicate], note: 対象パーティションのリーダーへ書き込み、過半数のレプリカが Raft-wal を受け取ると成功とする。}
+      - {links: [rw-data, replicate], note: 対象パーティションのリーダーへ書き込み、そのパーティションの投票レプリカの過半数に複製してコミットする。}
       - {links: [store-kv], note: 各レプリカが RocksDB に保存する。}
 requirements:
   - {id: NG-01, kind: usecase, title: 問い合わせとストレージを分けて拡張する, text: graphd と storaged は別プロセスで、それぞれ独立に増減できる。, links: [send-query, rw-data], evidence: [{type: doc, ref: docs/reference-nebulagraph.md#§1}]}
 unknowns:
-  - {id: UNK-01, text: graphd が状態を持たないかどうか、graphd の既定ポートは今回取得した資料で未確認。, refs: [graphd]}
+  - {id: UNK-01, text: 公式 3.8.0 の例では graphd のクライアントポートは 9669。永続グラフデータは Storage Service が保持するが、各クライアント接続とセッションは graphd が扱う。, refs: [graphd]}
   - {id: UNK-02, text: Learner レプリカの扱いは今回取得した資料になく未確認。, refs: [raft]}
 gates: {maxDrift: 0, maxHigh: 0}
 implementations:

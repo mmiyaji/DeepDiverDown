@@ -14,11 +14,11 @@ Delta は MVCC で複数バージョンを保持し、読み手はトランザ�
 
 ## 4. Checkpoint
 
-Checkpoint は指定バージョンまでの有効なアクションをまとめる。読み手は最新の完全な Checkpoint と、その後の JSON ログを使って、長いログ全体を毎回再生せずに表の状態を復元できる。出典 [Delta Transaction Log Protocol](https://github.com/delta-io/delta/blob/master/PROTOCOL.md)
+Checkpoint は指定バージョンまでの有効なアクションをまとめる。読み手は対象バージョン以前の完全な Checkpoint を使い、その後の JSON コミットを対象バージョンまで再生する。使える Checkpoint がなくても完全なコミット履歴が残っていれば復元できる。出典 [Delta Transaction Log Protocol](https://github.com/delta-io/delta/blob/master/PROTOCOL.md)
 
 ## 5. 時点読み取り
 
-過去のバージョンを選ぶと、その時点のスナップショットを再構成できる。古いログやデータの削除は保持期間と vacuum の運用に依存するため、このモデルでは固定しない。出典 [Delta Transaction Log Protocol](https://github.com/delta-io/delta/blob/master/PROTOCOL.md)
+過去のバージョンを選ぶと、その時点のスナップショットを再構成できる。復元に必要なログが残り、その時点で参照していたデータファイルも残っている場合に読める。ログとデータファイルの保持は別に管理される。出典 [Delta Transaction Log Protocol](https://github.com/delta-io/delta/blob/master/PROTOCOL.md)
 
 ## 6. シナリオの見方
 

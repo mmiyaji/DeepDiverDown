@@ -21,7 +21,7 @@ Snowsight から Cortex Agent に売上と関連文書を尋ねる例。モデ�
 
 Snowflake が Cortex Agent、Search、Warehouse とデータサービスの基盤を運用し、利用者は Agent の設定、Semantic View、文書の公開範囲、ロールと権限、監視設定を管理する。公開されないモデル実行基盤や外部 LLM の配置は仮定しない。複数の公式資料を組み合わせた未検証の代表例であり、対象リージョン・権限・モデルと検索結果を導入時に検証する。
 
-Agent を呼ぶロールに Agent と各ツールの利用に必要な権限を付与する。Cortex Analyst の SQL にはセッションロールの権限が適用される。ここで使う通常の Cortex Search は所有者権限で検索するため、Search の利用を許可されたロールが検索できる文書の範囲を、索引の入力と Search サービスへの権限で限定する。Agent の監視データからは、ログに含まれる利用者の質問やツール応答が参照され得る。マスキング前のイベントを読める権限は承認した監査用途に絞る。
+Agent を呼ぶロールに Agent と各ツールの利用に必要な権限を付与する。Cortex Analyst の SQL にはセッションで有効なロールの権限が適用され、有効なセカンダリロールも含む。ここで使う通常の Cortex Search は所有者権限で検索するため、Search の利用を許可されたロールが検索できる文書の範囲を、索引の入力と Search サービスへの権限で限定する。Agent の監視データからは、ログに含まれる利用者の質問やツール応答が参照され得る。マスキング前のイベントを読める権限は承認した監査用途に絞る。
 
 - [Cortex Agent のツール設定](https://docs.snowflake.com/en/user-guide/snowflake-cortex/cortex-agents-manage)
 - [Cortex Agent の認証と権限](https://docs.snowflake.com/en/user-guide/snowflake-cortex/cortex-agents-setup)

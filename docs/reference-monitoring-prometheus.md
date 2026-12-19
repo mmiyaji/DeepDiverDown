@@ -37,6 +37,6 @@ EKS の EC2 ノード上で Prometheus 形式のメトリクスを公開する�
 
 EKS 制御プレーンは AWS 管理 VPC にあり、利用者は公開 API・クラスタ設定を操作するが制御プレーンのサーバーへ直接アクセスしない。AWS がマネージドスクレイパーや AMP、Grafana、SNS の基盤を運用し、利用者は設定、権限、データとアラートの内容を管理する。これらを独立サービスとして EKS ノードの外に置く。複数の公式資料を組み合わせた未検証の例で、サービスの対応バージョンとネットワークを導入時に確認する。
 
-スクレイパーは EKS クラスタのプライベート API アクセス、対象の発見設定、サブネットと IAM 権限を構成する。Grafana は AMP をデータソースに追加し、ワークスペースの認証とアクセス権を設定する。Alertmanager の SNS 通知と購読先は別途設定する。図はセルフホストの Prometheus サーバーをそのまま AWS サービスに置き換えたものではなく、管理対象の異なる代替例である。
+スクレイパーは EKS クラスタのプライベート API アクセス、対象の発見設定、サブネットと IAM 権限を構成する。Grafana は AMP をデータソースに追加し、ワークスペースの認証とアクセス権を設定する。AMP の Alertmanager が直接受け渡せる通知先は同一 AWS アカウントの SNS トピックに限られ、トピックへの発行権限と購読先は別途設定する。図はセルフホストの Prometheus サーバーをそのまま AWS サービスに置き換えたものではなく、管理対象の異なる代替例である。
 
 [EKS Control Plane](https://docs.aws.amazon.com/eks/latest/best-practices/control-plane.html)、[AMP managed collectors for EKS](https://docs.aws.amazon.com/prometheus/latest/userguide/AMP-collector-how-to.html)、[Amazon Managed Grafana と Prometheus](https://docs.aws.amazon.com/grafana/latest/userguide/amazon-prometheus-data-source.html)、[AMP Alertmanager](https://docs.aws.amazon.com/prometheus/latest/userguide/AMP-alert-manager.html)、[EKS managed node groups](https://docs.aws.amazon.com/eks/latest/userguide/managed-node-groups.html)。

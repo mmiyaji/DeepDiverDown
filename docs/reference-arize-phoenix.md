@@ -2,7 +2,7 @@
 
 ## 1. 概要
 
-Phoenix は LLM アプリの実験、評価、障害調査のための OSS の可観測性基盤である。トレース、評価、データセット、実験、プロンプト管理、Playground を備える。ライセンスは Elastic License 2.0（ELv2）で、一部のコードは特許で保護されると GitHub の README に記載されている。自前運用に利用料や機能制限はなく、データは自分の環境に置け、エアギャップ環境でも動かせると公式は述べる。取得日は 2026年11月28日。
+Phoenix は LLM アプリの実験、評価、障害調査向けのソース公開型の可観測性基盤である。トレース、評価、データセット、実験、プロンプト管理、Playground を備える。ライセンスは Elastic License 2.0（ELv2）で、主要な機能を第三者向けのホスト型・マネージドサービスとして提供することには制限がある。一部のコードは特許で保護されると GitHub の README に記載されている。公式によると、自前運用ではソフトウェアの利用料や機能制限はなく、データを自分の環境に置いて、エアギャップ環境でも動かせる。資料の当初取得日は 2026年11月28日。
 
 - [Phoenix (GitHub)](https://github.com/Arize-ai/phoenix)
 - [Phoenix self-hosting](https://arize.com/docs/phoenix/self-hosting)
@@ -31,13 +31,13 @@ Phoenix は Web UI、トレースコレクター、SQL データベースから�
 
 ## 5. 評価・データセット・実験・プロンプト
 
-GitHub の README は次の機能を挙げる。評価は LLM を使った応答・検索の品質評価。データセットはバージョン付きの例の集合で、実験・評価・ファインチューニングに使う。実験はプロンプト・モデル・検索の変更を追跡して比べる。プロンプト管理はバージョン管理、タグ付け、テスト。Playground はモデル比較、パラメーター調整、記録済み LLM 呼び出しの再実行に使う。評価と Playground は外部の LLM を呼ぶ前提で、対応プロバイダーの一覧は未確認。組み込みの AI エージェント（PXI）とリモート MCP サーバーも README に挙がるが、詳細は未確認。
+GitHub の README は評価、データセット、実験、プロンプト管理と Playground を紹介している。応答や検索の評価には LLM による判定のほか、コードによる検査や人手の評価も使える。データセットはバージョン付きの例の集合で、実験・評価・ファインチューニングに使う。実験はプロンプト・モデル・検索の変更を追跡して比べる。プロンプト管理はバージョン管理、タグ付け、テスト。Playground はモデル比較、パラメーター調整、記録済み LLM 呼び出しの再実行に使う。LLM を使う評価と Playground のモデル実行は設定したモデル提供先に接続する。提供先はホスト型に限らず、Ollama や vLLM などを利用したローカル環境も選べる。組み込みの AI エージェント（PXI）とリモート MCP サーバーも README に挙がるが、詳細は未確認。
 
 - [Phoenix (GitHub)](https://github.com/Arize-ai/phoenix)
 
 ## 6. 認証
 
-認証は OAuth2、LDAP、ローカルアカウントに対応し、ロールベースのアクセス制御がある。`PHOENIX_HOST` の既定は `127.0.0.1`（Docker イメージと Helm チャートでは `::`）で、`PHOENIX_ENABLE_AUTH` が未設定のとき、ループバック以外のアドレスでは認証が自動で有効になる。初期管理者 `admin@localhost` の既定パスワードは `admin`（`PHOENIX_DEFAULT_ADMIN_INITIAL_PASSWORD`）で、本番では変更が必要。`PHOENIX_ENABLE_AUTH` 自体の既定値は取得した資料に記載がなく未確認。
+認証は OAuth2、LDAP、ローカルアカウントに対応し、ロールベースのアクセス制御がある。`PHOENIX_HOST` の既定は `127.0.0.1`（Docker イメージと Helm チャートでは `::`）。Phoenix v21 以降では、`PHOENIX_ENABLE_AUTH` が未設定の場合、バインド先がループバック以外なら認証が有効になり、ループバックなら無効になる。初期管理者 `admin@localhost` の既定パスワードは `admin`（`PHOENIX_DEFAULT_ADMIN_INITIAL_PASSWORD`）で、本番では変更が必要。`PHOENIX_ENABLE_AUTH` 自体の既定値は取得した資料に記載がなく未確認。
 
 - [Phoenix configuration](https://arize.com/docs/phoenix/self-hosting/configuration)
 - [Phoenix self-hosting](https://arize.com/docs/phoenix/self-hosting)
@@ -49,6 +49,6 @@ GitHub の README は次の機能を挙げる。評価は LLM を使った応答
 | LLM アプリ・計装 | OpenInference 計装を組み込んだアプリ |
 | コレクター・画面・認証・評価・実験・プロンプト | Phoenix サーバー（Docker Hub のコンテナ） |
 | SQL データベース | PostgreSQL（14 以上） |
-| LLM プロバイダー | 評価・Playground が呼ぶ外部のモデル |
+| 設定したモデル提供先 | LLM による評価や Playground から呼ぶモデル。ローカルまたはホスト型 |
 
-利用者が自前のサーバーで Phoenix、PostgreSQL、OS を運用する構成。公式資料に基づく代表例であり、導入事例や動作検証済みの構成ではない。デプロイ手段には Docker、Compose、Helm、AWS CloudFormation、Railway・Render・Google Cloud Run・Azure のテンプレートも挙がる。公式のマネージド版は取得した資料で確認できず、実装例に含めていない。実運用の台数、TLS、バックアップ、版は未確認。
+利用者が自前のサーバーで Phoenix、PostgreSQL、OS を運用する構成。公式資料に基づく代表例であり、導入事例や動作検証済みの構成ではない。デプロイ手段には Docker、Compose、Helm、AWS CloudFormation、Railway・Render・Google Cloud Run・Azure のテンプレートも挙がる。公式の接続設定は Phoenix Cloud の URL を扱うが、その内部構成や現行プランはこの例の対象外であり、Arize AX は別製品である。実運用の台数、TLS、バックアップ、版は未確認。

@@ -32,7 +32,7 @@ Adaptive ECU 上で POSIX 対応 OS とアプリ・機能クラスタを実行�
 
 ## 5. 実装例：R24-11 仕様に基づく Adaptive / Classic ECU の連携
 
-AUTOSAR R24-11 が示す信号・サービス変換を、別々の ECU の境界が見えるように配置した仕様例。Adaptive Application は POSIX 対応のマシン上のプロセスとして起動し、Classic ECU とのサービス通信には Ethernet 上の SOME/IP を選ぶ。
+AUTOSAR R24-11 の公開仕様では、信号・サービス変換の配置は車両アーキテクチャの選択であり、Classic 側のゲートウェイ ECU と Adaptive 側のマシンのどちらも候補となる。この図は別々の論理境界を説明するために Classic 側の変換と Ethernet 上の SOME/IP を選んだ概念例で、配備や実車接続の手順ではない。
 
 | 機能配置 | この仕様ベースの例での担い手 |
 |---|---|
@@ -48,3 +48,5 @@ Adaptive ECU と Classic ECU を別のハードウェアとして示し、Ethern
 - [AUTOSAR Adaptive R24-11 Software Architecture](https://www.autosar.org/fileadmin/standards/R24-11/AP/AUTOSAR_AP_EXP_SWArchitecture.pdf)
 - [AUTOSAR Classic R24-11 Layered Software Architecture](https://www.autosar.org/fileadmin/standards/R24-11/CP/AUTOSAR_CP_EXP_LayeredSoftwareArchitecture.pdf)
 - [AUTOSAR Adaptive R24-11 Release Overview](https://www.autosar.org/fileadmin/standards/R24-11/AP/AUTOSAR_AP_TR_ReleaseOverview.pdf)
+
+- [AUTOSAR R24-11 Glossary: Signal-to-Service Translation](https://www.autosar.org/fileadmin/standards/R24-11/FO/AUTOSAR_FO_TR_Glossary.pdf)

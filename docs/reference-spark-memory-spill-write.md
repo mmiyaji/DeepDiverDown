@@ -11,7 +11,7 @@ Executor の execution / storage メモリ、spill、partition と出力ファ�
 - **Execution / Storage 領域**：計算用と cache 用のメモリを管理する。cache の保護領域もある。
 - **ローカルディスクへの spill**：必要に応じ中間データを退避し、後で読み戻す。
 - **書き込み前の分配**：partition と分布に応じ shuffle や sort を行う。
-- **並列 writer**：task が出力ファイルを書き、ファイル数やサイズは分配や表 partition に影響される。
+- **並列 writer**：task が出力を担当する。表 partition の分布やファイルの切り替えにより、1 つの task が複数ファイルを作る場合がある。
 - **出力ファイルと表**：Iceberg 等では commit とファイルの後処理を管理する。
 
 ## 3. 処理と注意点
@@ -31,9 +31,9 @@ Executor の execution / storage メモリ、spill、partition と出力ファ�
 
 JVM heap 内の unified memory は execution と storage が利用する。execution が必要とする場合、保護対象を超える cache を退避できる一方、storage は execution の使用中メモリを追い出せない。
 
-sort・aggregation・shuffle はメモリが足りない場合にディスクへ spill する。JVM heap 以外の native / Python メモリとコンテナー memory overhead は別途必要。
+対応する sort・aggregation・shuffle の処理は、実行メモリに収まらない中間データをディスクへ spill できる。すべての演算やメモリ不足を救うものではない。JVM heap 外の native や Python プロセスのメモリも見込む。Spark の Executor コンテナー用 memoryOverhead は YARN・Kubernetes の設定であり、この Standalone 例へ同じ式をそのまま適用しない。
 
-Iceberg の書き込みでは distribution-mode によって要求する分配が変わり、各 task が各 table partition に書く。ファイルサイズは task の処理量と partition 分布の双方に左右される。
+Iceberg の書き込みでは distribution-mode によって要求する分配が変わる。ファイルは 1 つの task と 1 つの table partition に収まり、task が複数の partition に書いたり、同じ partition 内でファイルを切り替えたりすると複数ファイルになる。圧縮 Parquet などでは保存時の表現が実行時の行表現と異なるため、Spark の task が処理するバイト数や AQE の目標サイズは、出力ファイルのバイト数を保証しない。
 
 ## 4. 実装例：Spark Standalone
 

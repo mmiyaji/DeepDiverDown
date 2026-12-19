@@ -6,7 +6,7 @@ Amazon EKS の API 受付、AWS が管理する Kubernetes コントロールプ
 出典 [EKS Control Plane](https://docs.aws.amazon.com/eks/latest/best-practices/control-plane.html)・[Managed node groups](https://docs.aws.amazon.com/eks/latest/userguide/managed-node-groups.html)
 
 ## 2. マネージド境界
-AWS が API server、scheduler、controller manager、etcd を含むコントロールプレーンの可用性・スケール・障害ノード交換を管理する。利用者は Kubernetes オブジェクト、IAM、VPC、ワークロード、ノードグループの設定を管理する。マネージドノードグループではノードのプロビジョニング、ドレイン、更新・終了も EKS が自動化するが、EC2、Auto Scaling、ネットワークは利用者アカウント側の資源である。
+AWS が API server、scheduler、controller manager、etcd を含むコントロールプレーンの可用性・スケール・障害ノード交換を管理する。利用者は Kubernetes オブジェクト、IAM、VPC、ワークロード、ノードグループの設定を管理する。マネージドノードグループでは EKS がノードの作成・更新・終了を自動化する。計画更新のドレインと障害時の修復は別で、同じ手順を保証しない。EC2、Auto Scaling、ネットワークは利用者アカウントの資源である。
 
 出典 [EKS Control Plane](https://docs.aws.amazon.com/eks/latest/best-practices/control-plane.html)・[Managed node groups](https://docs.aws.amazon.com/eks/latest/userguide/managed-node-groups.html)
 
@@ -21,7 +21,7 @@ AWS が API server、scheduler、controller manager、etcd を含むコントロ
 出典 [Managed node groups](https://docs.aws.amazon.com/eks/latest/userguide/managed-node-groups.html)・[EKS User Guide](https://docs.aws.amazon.com/eks/latest/userguide/what-is-eks.html)
 
 ## 5. 更新・置換
-コントロールプレーン更新と managed node group 更新は別操作である。ノードグループ更新を開始すると EKS はノードを順次置き換え、Pod をドレインして可用性を保つ。ノード障害時は有効化した node auto repair が検知したノードを置換する。Pod の PDB、容量、更新設定は利用者が検証すべき前提である。
+コントロールプレーン更新と managed node group 更新は別操作である。計画的なローリング更新では EKS がノードを段階的に置換して Pod を退避させる。PDB などで所定時間内に退避できなければ更新が失敗し得る。強制更新は PDB を守らず Pod を削除できる。別途有効化する node auto repair は障害の条件と設定に応じて置換、再起動、または処置なしとなる。計画更新と同じドレインや中断なしを保証しない。利用者は PDB、容量、更新設定を確認する。
 
 出典 [Update a managed node group](https://docs.aws.amazon.com/eks/latest/userguide/update-managed-node-group.html)・[Managed node groups](https://docs.aws.amazon.com/eks/latest/userguide/managed-node-groups.html)
 
@@ -34,7 +34,7 @@ AWS が API server、scheduler、controller manager、etcd を含むコントロ
 1. **受付** — 運用者が EKS/Kubernetes API に Deployment の desired state を送る。
 2. **配置** — コントロールプレーンが Pod を managed node group の利用可能な EC2 ノードへ割り当て、ECR からイメージを取得する。
 3. **公開** — Service/Load Balancer がワークロードを外部へ公開する。
-4. **置換** — ノード更新または auto repair が対象ノードをドレインし、新ノードを登録して Pod を再配置する。
+4. **置換** — この例では計画的なローリング更新で Pod を退避し、利用可能なノードへ再配置する。障害時の自動修復は別の処理である。
 
 ## 8. 参考資料
 - [EKS Control Plane](https://docs.aws.amazon.com/eks/latest/best-practices/control-plane.html)

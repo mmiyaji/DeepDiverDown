@@ -42,7 +42,7 @@ Linux x86-64 の開発ホストで QEMU/KVM を使う。公式配布サイトの
 
 利用者が Linux 開発ホスト、QEMU、イメージと VNC を管理する。ゲストの仮想デバイスは物理車載 ECU ではなく、この例には対向 ECU や車載物理ネットワークを仮定しない。複数の公式資料を組み合わせた構成で、本リポジトリでは動作検証していない。
 
-この説明は Unagi 21.0.0 の Qt IVI イメージを対象にする。別の AGL リリースやボード用イメージでは機能やデバイス構成が変わる。ゲストの仮想デバイスで IVI を確認する例で、実車への接続や安全認証とは別である。
+この説明は Unagi 21.0.0 の qemux86-64 向け Qt IVI イメージを対象にする。配布マニフェストは applaunchd、systemd、agl-compositor、Homescreen の同梱を示す。これらの役割を別のリリースやボード用イメージに一般化しない。ゲスト内の IVI の参考構成であり、実車への接続や安全認証を示さない。
 
 - [AGL Unagi quickstart](https://docs.automotivelinux.org/en/unagi/01_Getting_Started/01_Quickstart/01_Using_Ready_Made_Images/)
 - [AGL Unagi 21.0.0 Qt IVI image manifest](https://download.automotivelinux.org/AGL/release/unagi/21.0.0/qemux86-64/deploy/images/qemux86-64/agl-ivi-demo-qt-qemux86-64.manifest)

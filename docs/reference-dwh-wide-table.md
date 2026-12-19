@@ -8,13 +8,13 @@
 
 ## 2. 1行の意味と複製される項目
 
-平坦なワイドテーブルは `(注文ID, 明細ID)` を粒度とし、顧客地域や注文総額を各明細行に持つ。ネスト表では注文 ID を粒度とし、`ARRAY<STRUCT>` に注文明細を格納する。注文と明細を一緒に読んだり、明細数を数えたりする場合は、ネスト表で結合や再集計の一部を減らせる。用途やデータの大きさによって適した構造は変わる。
+平坦なワイドテーブルは 注文 ID と明細 ID の組 を粒度とし、顧客地域や注文総額を各明細行に持つ。ネスト表では注文 ID を粒度とし、`ARRAY<STRUCT>` に注文明細を格納する。注文と明細を一緒に読んだり、明細数を数えたりする場合は、ネスト表で結合や再集計の一部を減らせる。用途やデータの大きさによって適した構造は変わる。
 
 出典 [BigQuery: Use nested and repeated fields](https://docs.cloud.google.com/bigquery/docs/best-practices-performance-nested)、[BigQuery: Work with arrays](https://docs.cloud.google.com/bigquery/docs/arrays)
 
 ## 3. ファンアウトと二重計上
 
-2明細ある注文の総額列を明細行で合計すると 2,400 円になる。注文単位の総額は1注文1行にそろえてから集計する。同額の別注文があり得るため、金額に対する `SUM(DISTINCT ...)` では注文単位の重複を取り除けない。ネスト表でも `UNNEST` で明細を2行に展開した後は、親の総額が各行に現れる。注文総額は展開前、明細金額は明細粒度で集計する。
+2明細ある注文の総額列を明細行で合計すると 2,400 円になる。注文 ID ごとに1行にそろえてから、注文単位の総額を集計する。同額の別注文があり得るため、金額に対する `SUM(DISTINCT ...)` では注文単位の重複を取り除けない。ネスト表でも `UNNEST` で明細を2行に展開した後は、親の総額が各行に現れる。注文総額は展開前、明細金額は明細粒度で集計する。
 
 出典 [BigQuery: Use nested and repeated fields](https://docs.cloud.google.com/bigquery/docs/best-practices-performance-nested)、[BigQuery: Work with arrays](https://docs.cloud.google.com/bigquery/docs/arrays)
 
@@ -40,7 +40,7 @@
 
 Cloud Storage のヘッダー・明細・訂正 CSV を、同じロケーションの BigQuery ロードジョブで別々の入力表へ取り込む。配列は CSV から読み込まず、BigQuery の GoogleSQL ジョブで対象注文の全明細をまとめ、`ARRAY<STRUCT>` を生成する。スケジュールされたクエリは専用サービスアカウントを使い、ロードが完了したバッチを処理する。
 
-二つの公開テーブルを同じ基準で切り替える必要がある場合は、既存テーブルへの更新を同じ複数ステートメント トランザクションにまとめる。分析者は BigQuery Studio から注文用・明細用のビューを問い、運用者はジョブ履歴と処理済みバッチを照合する。
+二つの既存公開テーブルの更新を原子的に公開する場合は、両方を変更する DML を同じ複数ステートメント トランザクションにまとめる。永続テーブルを作成・置換する DDL は対象外で、別々に発行した分析クエリが同じ世代を見ることまでは保証しない。分析者は BigQuery Studio から注文用・明細用のビューを問い、運用者はジョブ履歴と処理済みバッチを照合する。
 
 - [Cloud Storage からの CSV ロード](https://docs.cloud.google.com/bigquery/docs/loading-data-cloud-storage-csv)
 - [BigQuery のスケジュールされたクエリ](https://docs.cloud.google.com/bigquery/docs/scheduling-queries)

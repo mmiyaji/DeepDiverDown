@@ -17,7 +17,7 @@ Apache Kafka 4.4 の公式ドキュメントを基準に、イベントが Produ
 ## 3. Producer の書き込み
 
 - Producer はメタデータから対象パーティションのリーダーを調べ、その Broker に直接送る。パーティションはキーのハッシュなどで選ぶ。
-- `acks` で成功とみなす条件を選ぶ。`acks=all` では ISR 全員が受けるまで応答を待つ。詳細は「Kafka：レプリケーションと ISR・障害復旧」。
+- `acks` で成功とみなす条件を選ぶ。`acks=all` では ISR 全員の追記確認を待ち、ISR が最小数を満たさないと成功しない。`acks=1` はリーダーの追記で応答し、読み出し可能なコミットを待つとは限らない。詳細は「Kafka：レプリケーションと ISR・障害復旧」。
 
 ## 4. Consumer Group の読み出しとオフセット
 
@@ -27,8 +27,8 @@ Apache Kafka 4.4 の公式ドキュメントを基準に、イベントが Produ
 ## 5. KRaft Controller とメタデータ
 
 - KRaft モードでは、Controller がクラスターのメタデータ（Topic、パーティション、リーダー、ISR）をメタデータログとして Raft で複製して持つ。`process.roles` で `broker`、`controller`、または両方を指定できる。
-- 重要な環境では Controller を専用ノードにする（combined モードは推奨されない）。Controller は 3 台か 5 台で、過半数が生きている間は動き続ける。
-- Broker と Controller は `controller.quorum.bootstrap.servers` で Controller に接続する。
+- 重要な環境では Controller を専用ノードにする（combined モードは推奨されない）。Controller は 3 台または 5 台が代表例で、クォーラムの稼働には過半数が相互に通信できる必要がある。
+- 動的クォーラムでは Broker と Controller が `controller.quorum.bootstrap.servers` のエンドポイントからクォーラムを見つける。この一覧で投票メンバーは決まらない。静的クォーラムでは `controller.quorum.voters` に各 Controller の ID とエンドポイントを列挙する。
 
 ## 6. ログの保存
 
@@ -37,8 +37,8 @@ Apache Kafka 4.4 の公式ドキュメントを基準に、イベントが Produ
 
 ## 7. リーダー障害からの切り替え
 
-- Broker が止まると、Controller が ISR に残るフォロワーから新しいリーダーを選ぶ。Producer と Consumer はメタデータを取り直して新しいリーダーへ接続する。
-- 書き込みを続けられるかは、残る ISR が `min.insync.replicas` を満たすかに依存する。
+- 図では Broker が止まっても ISR にフォロワーが残り、Controller がそこから新しいリーダーを選ぶ。Apache Kafka 4.0 で導入され、4.1 以降の新規クラスターで既定の ELR が有効な場合も ISR が優先される。ISR が空なら、条件を満たす ELR レプリカが選出される場合がある。Producer と Consumer はメタデータを取り直して新しいリーダーへ接続する。
+- 新リーダーの選出と、`acks=all` の書き込みが成功することは別で、後者には ISR が `min.insync.replicas` を満たす必要がある。ELR の厳密な最小 ISR の下では、ISR が不足するとハイウォーターマークも進まない。
 
 ## 8. 実装例：分離 KRaft クォーラムの Kafka（自前）
 

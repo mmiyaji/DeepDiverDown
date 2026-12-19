@@ -10,19 +10,19 @@
 
 ## 3. 対象パーティションと入力ファイルを選ぶ
 
-プランナーは `orders` のファイル一覧・サイズ・パーティション値を調べ、例えば `order_date=2026-11-23` のうち目標サイズ未満のファイルを候補にする。全表を毎回書き直すのではなく、到着が集中したパーティションやファイル数が閾値を超えたパーティションを対象にする。Iceberg の `rewrite_data_files` はパーティションを絞る `where` と、目標ファイルサイズなどのオプションを提供し、Delta の `OPTIMIZE ... WHERE` もパーティション述語で対象を限定できる。[出典: Apache Iceberg Spark Procedures - rewrite_data_files](https://iceberg.apache.org/docs/latest/spark-procedures/), [出典: Delta Lake Optimizations](https://docs.delta.io/optimizations-oss/)
+プランナーは `orders` のファイル一覧・サイズ・パーティション値を調べ、例えば `order_date=2026-11-23` のうち目標サイズ未満のファイルを候補にする。全表を毎回書き直すのではなく、到着が集中したパーティションやファイル数が閾値を超えたパーティションを対象にする。Iceberg の `rewrite_data_files` は条件に合う行を含む可能性があるファイルの候補を絞る `where` と、目標ファイルサイズなどのオプションを提供する。選ばれたファイルは条件に合う行だけでなく、ファイル自体を書き直す。一方、Delta の `OPTIMIZE ... WHERE` もパーティション述語で対象を限定できる。[出典: Apache Iceberg Spark Procedures - rewrite_data_files](https://iceberg.apache.org/docs/latest/spark-procedures/), [出典: Delta Lake Optimizations](https://docs.delta.io/optimizations-oss/)
 
 ## 4. bin-packing と任意の sort rewrite
 
-標準の **bin-packing** は小さい入力をまとめ、ほぼ均一なサイズの出力ファイルを作る。まずファイルオープン数とメタデータを減らしたい `orders` には、通常これが費用と効果のバランスを取りやすい。注文検索で `customer_id` や `order_status` の局所性を高めたい場合だけ、**sort rewrite**（Delta では Z-Ordering など）を選択肢にする。ただし sort はデータを並べ替える追加 CPU・I/O を使い、列を増やすほど局所性の効果が落ちる場合があるため、常に有効とは限らない。[出典: Apache Iceberg Procedures - binpack and sort](https://iceberg.apache.org/docs/nightly/spark-procedures/), [出典: Delta Lake Optimizations - Z-Ordering](https://docs.delta.io/optimizations-oss/)
+標準の **bin-packing** は小さい入力をまとめ、目標サイズに近い出力を目指す。個々のファイルがそのサイズになる保証はない。まずファイルオープン数とメタデータを減らしたい `orders` には、通常これが費用と効果のバランスを取りやすい。注文検索で `customer_id` や `order_status` の局所性を高めたい場合だけ、**sort rewrite**（Delta では Z-Ordering など）を選択肢にする。ただし sort はデータを並べ替える追加 CPU・I/O を使い、列を増やすほど局所性の効果が落ちる場合があるため、常に有効とは限らない。[出典: Apache Iceberg Procedures - binpack and sort](https://iceberg.apache.org/docs/nightly/spark-procedures/), [出典: Delta Lake Optimizations - Z-Ordering](https://docs.delta.io/optimizations-oss/)
 
 ## 5. 新ファイルを作り、メタデータを原子的にコミットする
 
-rewrite ジョブは入力を読み、新しいデータファイルをオブジェクトストレージへ一時的に書く。処理が完了したら、テーブル形式のメタデータ更新をコミットして、新ファイルを追加し、入力ファイルを現行スナップショットから外す。このコミットが読み取り側から見える切り替え点であり、読み取り中のクエリは開始時点の一貫したスナップショットを使える。Iceberg はスナップショットをメタデータ更新としてコミットし、Delta はログへ `add`/`remove` アクションを原子的にコミットする。[出典: Apache Iceberg Specification](https://iceberg.apache.org/spec/), [出典: Delta Transaction Log Protocol](https://github.com/delta-io/delta/blob/master/PROTOCOL.md)
+rewrite ジョブは入力を読み、新しいデータファイルをオブジェクトストレージに書く。この時点ではまだテーブルの新しい状態として公開されない。メタデータ更新がコミットされると、新ファイルが現行スナップショットに加わり、入力ファイルが外れる。図は部分進捗のコミットを使わない Iceberg の標準的な設定で、データファイルの再書き込みを 1 回でコミットする例である。部分進捗を有効にすると、書き直し全体の完了前にファイルグループを複数回に分けてコミットできる。読み取り中のクエリは、選択済みのスナップショットに必要なファイルが保持されている限り、その一貫した状態を引き続き使える。Iceberg はスナップショットをメタデータ更新としてコミットし、Delta はログへ `add`/`remove` アクションを原子的にコミットする。[出典: Apache Iceberg Specification](https://iceberg.apache.org/spec/), [出典: Delta Transaction Log Protocol](https://github.com/delta-io/delta/blob/master/PROTOCOL.md)
 
 ## 6. 旧ファイルはコミット直後に即削除しない
 
-コミット後、入力ファイルは現行スナップショットからは外れるが、過去の時点読み取り、同時実行中の読み取り、リトライの安全性に必要な期間がある。そのため、旧ファイルの物理削除はスナップショットの期限切れや保持期間、孤児ファイルの掃除と分けて運用する。保持を短くしすぎると時点読み取りや長時間クエリを壊し得る一方、長くしすぎるとストレージ費用が増える。具体的な日数は利用者の復旧・監査要件で決め、このモデルでは固定しない。[出典: Apache Iceberg Maintenance](https://iceberg.apache.org/docs/nightly/maintenance/), [出典: Delta Lake Optimizations - vacuum and retention](https://docs.delta.io/optimizations-oss/)
+コミット後も、Iceberg の保持対象スナップショットが参照する入力ファイルは削除しない。参照がなくなったファイルはスナップショット期限切れに伴う削除の対象になり得る。失敗した書き込みなどが残した孤児ファイルの掃除は別処理で、まだコミットしていない書き込みのファイルを消さないよう十分な猶予を設ける。保持期間は長時間クエリや時点読み取り、復旧・監査要件を考慮する。Delta の VACUUM は別の保持ルールに従う。このモデルでは具体的な日数を固定しない。[出典: Apache Iceberg Maintenance](https://iceberg.apache.org/docs/nightly/maintenance/), [出典: Delta Lake Optimizations - vacuum and retention](https://docs.delta.io/optimizations-oss/)
 
 ## 7. 実行頻度と費用を調整する
 
@@ -68,7 +68,7 @@ rewrite ジョブは入力を読み、新しいデータファイルをオブジ
 | 現行・過去スナップショットの読み取り | Amazon Athena のエンジン 3 |
 | 期限切れスナップショットとファイルの整理 | AWS Glue のスナップショット保持オプティマイザー |
 
-この例の再作成は binpack を使う。対象はファイル数・サイズなどの設定で決まり、出力の目安を `write.target-file-size-bytes` で設定できる。保持期間と最低保持数はコンパクションとは独立して設定する。保持のオプティマイザーはスナップショットを期限切れにする。`cleanExpiredFiles` を有効にすると、保持中のスナップショットが参照しない関連ファイルも整理する。
+この例の再作成は binpack を使う。対象はファイル数・サイズなどの設定で決まり、出力の目安を `write.target-file-size-bytes` で設定できる。保持期間と最低保持数はコンパクションとは独立して設定する。保持のオプティマイザーはスナップショットを期限切れにする。`cleanExpiredFiles` を有効にすると、保持中のスナップショットが参照しない関連ファイルも整理する。最適化対象のテーブルには専用の S3 保存先を使い、別のテーブルと共有しない。
 
 - [AWS Glue Streaming](https://docs.aws.amazon.com/glue/latest/dg/streaming-chapter.html)
 - [AWS Glue のコンパクション設定](https://docs.aws.amazon.com/glue/latest/dg/enable-compaction.html)

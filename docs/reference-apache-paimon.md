@@ -20,10 +20,10 @@ Flink SQL で `PRIMARY KEY (order_id) NOT ENFORCED` を宣言した Paimon テ�
 
 | 方式 | 下流が読める変更 |
 | --- | --- |
-| `none` | 別個の完全な変更ログを生成せず、増分スナップショットから upsert を読む。必要に応じて Flink が状態を保持して正規化できる。 |
+| `none` | 別個の完全な変更ログを作らず、増分スナップショットから upsert を読む。すべての入力を記録する監査ログではない。対応する主キー制約があれば Flink が状態を保持して正規化できるが、nullable な主キーには使えない。 |
 | `input` | 入力の変更を別ファイルに保存して転送する。前値が必要なら上流が供給する。 |
-| `lookup` | コンパクション時に旧値を取得し、結果の変更ログをコミットしてから読める。 |
-| `full-compaction` | フルコンパクションの結果間の差分から変更を生成する。 |
+| `lookup` | lookup コンパクションで旧値を取得する。結果の変更ログはそのコンパクションのコミット後に読める。`changelog-producer.ignore-update-before` を有効にすると `UPDATE_BEFORE` を省略する。 |
+| `full-compaction` | フルコンパクションの結果間の差分から変更を生成する。削除ベクトルを使うテーブルでは、このプロデューサーを使えない。 |
 
 キーの現在状態を決める設定は `merge-engine`、ストリーミングで下流に見える変更を決める設定は `changelog-producer`。図の 2 方式は、同じ入力を異なる設定で処理した場合を表す。
 
@@ -53,7 +53,7 @@ Flink SQL で `PRIMARY KEY (order_id) NOT ENFORCED` を宣言した Paimon テ�
 | バケット内の sorted run | warehouse 内のバケットファイル | テーブルの sorted run を保持する。 |
 | LSM コンパクション | Paimon コンパクション | 同一キーの更新を整理する。 |
 | コミット済みスナップショット | warehouse の snapshot メタデータ | コミット済みのファイル集合を記録する。 |
-| Changelog Producer | Paimon の lookup Changelog | `lookup` を選ぶと旧値を使い更新前後を出す。 |
+| Changelog Producer | Paimon の lookup Changelog | 図の `lookup` 設定では旧値を使い更新前後を出す。変更ログは lookup コンパクションのコミット後に読める。 |
 | 実装で追加 | Paimon ファイルカタログ設定 | `CREATE CATALOG` で warehouse を指定する。 |
 
 単一マシンで Flink の JobManager と TaskManager を起動し、SQL Client からジョブを投入する。TaskManager が Paimon Sink と読み取りを実行する。Flink のバージョンに対応する Paimon コネクタを配置し、同時実行に十分なスロットを用意する。公式 Quick Start は word count であり、図の注文データと lookup 設定はその応用例で動作未検証。SQL Client で検証用の更新を入力する。`file:` の warehouse は単一マシンの実験用。分散構成では実行タスクが同じ warehouse に到達できる共有ストレージを使う。`none` と `lookup` の出力差を比較するときは同じ入力の別テーブルを用意する。

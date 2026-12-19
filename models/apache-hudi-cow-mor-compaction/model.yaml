@@ -1,5 +1,5 @@
 name: Apache Hudi：Copy-on-Write と Merge-on-Read
-description: CoW は更新のたびにベースファイルを書き直し、MoR はログファイルへ追記してコンパクションでベースへ戻す。読み取りの経路も異なる。
+description: この更新例で、CoW は影響を受けるベースファイルの新しいバージョンを書く。MoR はデルタログに追記し、Snapshot query では論理的にマージする。新しいベースファイルへの保存はコンパクションが行う。
 parent: {model: apache-hudi, node: mor}
 reference:
   objectives:
@@ -15,12 +15,12 @@ nodes:
   input: {label: 更新イベント, kind: external, tier: flow, x: 0, y: 4.5, description: 同じレコードキーへの挿入・更新を届ける。, evidence: &wr [{type: doc, ref: "docs/reference-apache-hudi-cow-mor-compaction.md#§2"}]}
   writer: {label: Hudi 書き込みジョブ, kind: worker, tier: flow, x: 6, y: 4.5, description: 表の種類に応じてベースファイルまたはログファイルへ書く。, evidence: *wr}
   cow: {label: CoW のベースファイル, kind: file, tier: flow, x: 13, y: 0.5, description: 更新のたびに、該当ファイルの全レコードを新しいバージョンへ書き直す。, evidence: *wr}
-  log: {label: MoR のログファイル, kind: file, tier: flow, x: 13, y: 4.5, description: 更新を追記する。ベースファイルは書き換えない。, evidence: &mor [{type: doc, ref: "docs/reference-apache-hudi-cow-mor-compaction.md#§3"}]}
+  log: {label: MoR のログファイル, kind: file, tier: flow, x: 13, y: 4.5, description: この既存レコードの更新をデルタログに追記し、この書き込みではベースファイルを作り直さない。, evidence: &mor [{type: doc, ref: "docs/reference-apache-hudi-cow-mor-compaction.md#§3"}]}
   base: {label: MoR のベースファイル, kind: file, tier: flow, x: 13, y: 8.5, description: コンパクションまでは前のバージョンのまま残る。, evidence: *mor}
   plan: {label: コンパクションの計画, kind: file, tier: flow, x: 6, y: 9, description: タイムラインに compaction の instant として記録し、対象のファイルを決める。, evidence: &cp [{type: doc, ref: "docs/reference-apache-hudi-cow-mor-compaction.md#§4"}]}
   compactor: {label: コンパクション処理, kind: worker, tier: flow, x: 20, y: 8.5, description: ベースとログをマージして新しいベースファイルを書く。, evidence: *cp}
   snap: {label: Snapshot クエリ, kind: service, tier: flow, x: 20, y: 3, description: CoW はベースだけを読む。MoR はベースとログをマージして読む。, evidence: &rd [{type: doc, ref: "docs/reference-apache-hudi-cow-mor-compaction.md#§5"}]}
-  ro: {label: Read Optimized クエリ, kind: service, tier: flow, x: 24, y: 6, description: MoR のベースファイルだけを読み、コンパクション済みの内容を返す。, evidence: *rd}
+  ro: {label: Read Optimized クエリ, kind: service, tier: flow, x: 24, y: 6, description: 利用可能な最新の MoR ベースファイルを読み、デルタログにしかない更新は返さない。, evidence: *rd}
 links:
   - {id: receive, from: input, to: writer, label: 更新を受ける, evidence: *wr}
   - {id: cow-rewrite, from: writer, to: cow, label: ベースを書き直す（CoW）, evidence: *wr}
@@ -41,13 +41,13 @@ scenarios:
     steps:
       - {links: [receive], note: 同じレコードキーの更新が届く。}
       - {links: [cow-rewrite], note: CoW の表では、該当ベースファイルを更新込みで書き直す。書き込みの I/O が大きい。}
-      - {links: [mor-append], note: MoR の表では、ログファイルへ追記するだけでベースは変えない。}
+      - {links: [mor-append], note: この MoR の更新例では、デルタログへ追記し、ベースファイルは作り直さない。}
   - id: read-and-compact
     label: MoR の読み取りとコンパクション
     evidence: [{type: doc, ref: "docs/reference-apache-hudi-cow-mor-compaction.md#§4"}]
     steps:
-      - {links: [snap-base, snap-log], note: Snapshot クエリはベースとログをマージして最新の内容を返す。ログが長いほど読み取りの負担が増える。}
-      - {links: [ro-base], note: Read Optimized クエリはベースだけを読む。コンパクションまでの更新は見えない。}
+      - {links: [snap-base, snap-log], note: Snapshot クエリはベースとログを論理的にマージし、コミット済みの最新状態を返す。新しいベースファイルは書かず、マージするログが多いと読み取りの負担が増えやすい。}
+      - {links: [ro-base], note: Read Optimized クエリは利用可能な最新のベースファイルだけを読む。デルタログにしかない更新は見えない。}
       - {links: [schedule, run-plan, read-log, read-base, write-base], note: コンパクションがベースとログを新しいベースへまとめ、ログのマージを減らす。}
 unknowns:
   - {id: trigger, text: コンパクションを起動する条件と、書き込みと同じジョブで動かすか別ジョブにするかの選び方は未確認。, refs: [schedule, run-plan]}

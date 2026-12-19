@@ -20,7 +20,7 @@ Govern はドメイン、認定、メタデータスキャン、ポリシーな�
 
 ## 4. Secure とクエリ時の認可
 
-Secure でワークスペースロールと OneLake セキュリティロールを確認できる。ワークスペース内の他利用者の権限を確認できる範囲は Admin または Member などの役割による。OneLake の行・列の制御は対応エンジンで評価される。SQL 分析エンドポイントではユーザー ID アクセスモードが必要。認可済みの外部エンジンと Table Read API を使う行・列フィルタリングは公開プレビュー。
+Secure ではワークスペースロールや OneLake セキュリティロールを確認できる。別の利用者の権限を確認・設定できる範囲は担当ロールで異なる。OneLake の行・列制御は対応エンジンで評価され、SQL 分析エンドポイントのユーザー ID アクセスモードは一般提供。サードパーティーエンジン連携と Table Read API は公式に公開プレビューで、対応するアイテムと認可済みの連携が必要。
 
 [Secure Your Fabric Data](https://learn.microsoft.com/en-us/fabric/governance/secure-your-data)、[Read Data Secured with OneLake Security](https://learn.microsoft.com/en-us/fabric/onelake/security/read-secured-data)
 
@@ -36,7 +36,7 @@ OneLake catalog を使い、Fabric の Lakehouse と関連レポートを検索�
 | --- | --- | --- |
 | データ利用者 | レポートを探す分析担当者 | 認定、上流、利用条件を確認する。 |
 | 管理者・所有者 | Fabric ワークスペース管理者 | 資産の認定とユーザーの権限を設定する。 |
-| 資産の発見・ガバナンス状態の管理・アクセス権限の管理 | OneLake catalog（Explore・Govern・Secure） | 発見、運用状況、ロール管理を統合した入口。 |
+| 資産の発見・ガバナンス状態の管理・アクセス権限の管理 | OneLake catalog (Explore / Govern / Secure) | 発見、運用状況、ロール管理を統合した入口。 |
 | 分析アセット | Power BI レポート | カタログから探す分析アイテム。 |
 | データの実体 | OneLake の Lakehouse Delta テーブル | ワークスペースの Lakehouse に属し、OneLake にデータファイルと Delta ログを保存する。 |
 | ドメイン・ワークスペース | Fabric ドメイン・ワークスペース | アイテムの整理とワークスペースロールの範囲。 |
@@ -44,7 +44,7 @@ OneLake catalog を使い、Fabric の Lakehouse と関連レポートを検索�
 | 対応クエリエンジン | SQL 分析エンドポイント | ユーザー ID の実効権限でクエリを実行する。 |
 | 実装で追加 | Microsoft Entra ID | 利用者・グループの ID を認証する。 |
 
-Fabric ワークスペースの SQL 分析エンドポイントはユーザー ID アクセスモードで、サインインした利用者に適用される OneLake のロールを使って Lakehouse のテーブルを読み取る。接続には Fabric アイテムの権限も必要で、テーブルのデータ操作は読み取り専用。 [SQL 分析エンドポイント](https://learn.microsoft.com/en-us/fabric/data-engineering/lakehouse-sql-analytics-endpoint)、[SQL 分析エンドポイントの OneLake セキュリティ](https://learn.microsoft.com/en-us/fabric/onelake/security/sql-analytics-endpoint-onelake-security)。行・列のアクセス制御を適用したテーブルは、エンジンの対応範囲や認証モードを確認する。サードパーティーの認可済みエンジン経由は公開プレビュー。
+この例の SQL 分析エンドポイントはユーザー ID アクセスモードを選び、サインインした利用者の OneLake ロールで Lakehouse テーブルの読み取りを評価する。接続には関連する Fabric アイテムの Read 権限も必要で、エンドポイント経由の Lakehouse テーブルへの書き込みはできない。委任 ID モードは別の設定で、ワークスペースまたはアイテム所有者の ID で OneLake へ接続し、利用者のテーブルアクセスは SQL 側で制御する。[SQL 分析エンドポイント](https://learn.microsoft.com/en-us/fabric/data-engineering/lakehouse-sql-analytics-endpoint)、[SQL 分析エンドポイントの OneLake セキュリティ](https://learn.microsoft.com/en-us/fabric/onelake/security/sql-analytics-endpoint-onelake-security)。認可済みの外部エンジン経由は公開プレビュー。
 
 [OneLake Catalog Overview](https://learn.microsoft.com/en-us/fabric/governance/onelake-catalog-overview)、[OneLake Catalog Item Details](https://learn.microsoft.com/en-us/fabric/governance/onelake-catalog-item-details)、[Secure Your Fabric Data](https://learn.microsoft.com/en-us/fabric/governance/secure-your-data)、[Read Data Secured with OneLake Security](https://learn.microsoft.com/en-us/fabric/onelake/security/read-secured-data)、[OneLake security overview](https://learn.microsoft.com/en-us/fabric/onelake/security/fabric-onelake-security)
 

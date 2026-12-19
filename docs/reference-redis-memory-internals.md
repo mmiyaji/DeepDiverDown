@@ -8,7 +8,7 @@ Redis はキーから型付きの値へアクセスする。OBJECT ENCODING は�
 
 小さい Hash や Sorted Set などには listpack、整数だけの小さい Set には intset などのコンパクトな表現を用いる場合がある。サイズ・要素数の閾値を超えると別の表現へ変換されうる。List、Set、Sorted Set の構造は版により変化するため、特定のデータ型が常に一つのエンコーディングだとは扱わない。
 
-Redis 7.2 の Hash の実装例では、listpack 内に field と value を交互に格納する。要素数や値の長さ等の条件を超えると、field をキーとするハッシュテーブルへ変換する。メモリ効率のよい連続表現と、個別要素を探す構造のトレードオフがある。これは Redis 7.2 のソースに基づく例であり、他の版や他のデータ型にそのまま一般化しない。`OBJECT ENCODING key` と `MEMORY USAGE key` で実際のキーを確認できる。
+Redis 7.2 で listpack を使う Hash では、field と value を交互に格納する。field と value の組数が `hash-max-listpack-entries` を超えるか、どちらかのバイト長が `hash-max-listpack-value` を超えると、field をキーとするハッシュテーブルへ変換する。intset は整数のみの小さい Set などの表現であり、Hash には使わない。メモリ効率のよい連続表現と、個別要素を探す構造のトレードオフがある。これは Redis 7.2 のソースに基づく例であり、他の版や他のデータ型にそのまま一般化しない。`OBJECT ENCODING key` と `MEMORY USAGE key` で実際のキーを確認できる。
 
 ## 3. 運用と制約
 

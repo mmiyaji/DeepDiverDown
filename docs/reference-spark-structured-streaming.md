@@ -72,7 +72,7 @@ EMR Serverless の Spark アプリケーションにストリーミングジョ�
 | クエリの調整と分散集計 | EMR Serverless の Driver と Executor。Executor 上で State Store を更新する。 |
 | 結果出力・復旧領域 | S3 の Parquet 出力とクエリ固有の `checkpointLocation` を別々に用意する。 |
 
-Amazon EMR 7.1.0 以降の Spark アプリケーションで `STREAMING` モードのジョブを開始する。ワーカーは設定したプライベートサブネットに作られる ENI を介して MSK に接続する。S3 へのアクセスはジョブ実行ロールに付与し、MSK の到達性と認証を設定する。失敗時は EMR Serverless がジョブを再試行し、Spark が最新のチェックポイントから再開する。連続した失敗には再試行を停止するしきい値がある。
+Amazon EMR 7.1.0 以降の Spark アプリケーションでサービス側の `STREAMING` モードを指定する。この指定は Apache Spark の Real-Time トリガーとは別。ワーカーは設定したプライベートサブネットの ENI を介して MSK に接続する。S3 への権限はジョブ実行ロールに付与し、MSK への到達性と認証を構成する。失敗時は EMR Serverless がジョブを再試行し、Spark は再開可能なチェックポイントから復旧する。時間枠内で失敗が繰り返されると、サービスは再試行を打ち切る。
 
 公式資料
 

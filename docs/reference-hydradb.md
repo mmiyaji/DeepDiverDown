@@ -30,7 +30,7 @@ HydraDB の graph-node と graph-indexer が S3 互換オブジェクトスト�
 
 ## 5. 実装例：AWS の EKS・HydraDB Helm・S3
 
-公開 Helm チャートで EKS 上に `graph-node` と独立した `graph-indexer` を配置する。チャートが説明する AWS の IRSA 構成を使い、Pod のサービスアカウントに S3 へアクセスする IAM ロールを関連づける。Bolt / HTTPS の接続先と公開用 TLS を構成する。
+HydraDB v0.2.0 の公開 Helm チャートを用いた構成例。EKS 上に `graph-node` と独立した `graph-indexer` を配置し、チャートが説明する AWS IRSA で Pod のサービスアカウントに S3 用 IAM ロールを関連づける。Bolt / HTTPS の接続先と公開用 TLS を構成する。
 
 | 機能配置 | 実装での担い手 |
 |---|---|
@@ -40,11 +40,11 @@ HydraDB の graph-node と graph-indexer が S3 互換オブジェクトスト�
 
 EKS の制御プレーンは AWS 管理 VPC にあり、利用者は Kubernetes API と公開設定を操作できるがサーバーに直接アクセスしない。AWS は S3 基盤を運用し、利用者がデータ、バケット設定、権限と HydraDB を管理する。S3 と STS は EKS クラスタ外の独立サービスである。複数の公式資料を組み合わせた未検証の構成で、対象版・アクセス経路・復旧を導入時に検証する。
 
-Pod のローカル領域はキャッシュや一時処理に使う。HydraDB は AGPL-3.0 で、AWS は Kubernetes・仮想マシン・オブジェクトストレージを提供する。チャートの存在は構成の根拠となる。対象バージョンの運用実績、重大障害からの復旧、SLA は採用前の別評価となる。
+Pod のローカル領域はキャッシュや一時処理に使う。Helm 構成の根拠は AGPL-3.0 の v0.2.0 に限る。v0.6.0 は Elastic License 2.0 のソース公開版で、そのタグに同じ Helm チャートは含まれない。導入版のライセンス、運用実績、重大障害からの復旧、SLA は個別に評価する。
 
 - [EKS Control Plane](https://docs.aws.amazon.com/eks/latest/best-practices/control-plane.html)
-- [HydraDB Helm chart and AWS networking](https://github.com/hydra-db/hydradb/blob/main/charts/hydradb/README.md)
+- [HydraDB Helm chart and AWS networking](https://github.com/hydra-db/hydradb/blob/v0.2.0/charts/hydradb/README.md)
 - [HydraDB architecture](https://github.com/hydra-db/hydradb/blob/main/architecture.md)
-- [HydraDB AGPL-3.0 license](https://github.com/hydra-db/hydradb/blob/main/LICENSE)
+- [HydraDB v0.2.0 AGPL-3.0 license](https://github.com/hydra-db/hydradb/blob/v0.2.0/LICENSE)
 - [Amazon EKS managed node groups](https://docs.aws.amazon.com/eks/latest/userguide/managed-node-groups.html)
 - [IAM roles for service accounts](https://docs.aws.amazon.com/eks/latest/userguide/iam-roles-for-service-accounts.html)

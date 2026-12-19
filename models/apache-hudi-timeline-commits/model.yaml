@@ -1,5 +1,5 @@
 name: Apache Hudi：タイムラインとコミット
-description: 書き込みが .hoodie に requested・inflight・completed の instant を順に残し、読み取りは completed の instant でスナップショットを決める。
+description: 書き込みアクションが .hoodie のタイムラインで requested から inflight、completed と進む流れを示す。要求時刻はアクションを識別し、完了時刻は終了を示す。読み取りは完了済みコミットのスナップショットを使う。
 parent: {model: apache-hudi, node: timeline}
 reference:
   objectives:
@@ -12,12 +12,12 @@ sources: [docs/reference-apache-hudi-timeline-commits.md]
 evidence: [{type: doc, ref: "docs/reference-apache-hudi-timeline-commits.md#§1"}, {type: doc, ref: "docs/reference-apache-hudi-timeline-commits.md#§7"}]
 tiers: [{id: flow, label: instant の進行と読み取り, z: 0, size: [24, 10]}]
 nodes:
-  writer: {label: Hudi 書き込みジョブ, kind: worker, tier: flow, x: 0, y: 4, description: 1 回の書き込みに instant 時刻を 1 つ決め、データファイルとコミットを書く。, evidence: &tl [{type: doc, ref: "docs/reference-apache-hudi-timeline-commits.md#§2"}]}
+  writer: {label: Hudi 書き込みジョブ, kind: worker, tier: flow, x: 0, y: 4, description: 要求時刻で書き込みアクションを識別し、データファイルを書いてコミットする。完了時刻は別に記録される。, evidence: &tl [{type: doc, ref: "docs/reference-apache-hudi-timeline-commits.md#§2"}]}
   lock: {label: 並行書き込みのロック, kind: service, tier: flow, x: 0, y: 8, description: 複数の書き込みジョブが同じ表へコミットするときだけ使う。, evidence: &lk [{type: doc, ref: "docs/reference-apache-hudi-timeline-commits.md#§5"}]}
   requested: {label: requested の instant, kind: file, tier: flow, x: 9, y: 0.5, description: 計画を保持する。この時点ではデータは読み取り対象にならない。, evidence: *tl}
   inflight: {label: inflight の instant, kind: file, tier: flow, x: 9, y: 4, description: 書き込みの実行中を示す。失敗時はこの状態のまま残る。, evidence: *tl}
   completed: {label: completed の instant, kind: file, tier: flow, x: 9, y: 7.5, description: コミットの完了を示す。読み取りはこの状態の instant だけを見る。, evidence: *tl}
-  files: {label: データファイル, kind: table, tier: flow, x: 17, y: 1, description: ベースファイルとログファイル。ファイル名に書き込んだ instant 時刻を含む。, evidence: &df [{type: doc, ref: "docs/reference-apache-hudi-timeline-commits.md#§3"}]}
+  files: {label: データファイル, kind: table, tier: flow, x: 17, y: 1, description: ベースファイルとログファイル。図の書き込みでは、ファイル名に書き込みを識別する instant 時刻を使う。, evidence: &df [{type: doc, ref: "docs/reference-apache-hudi-timeline-commits.md#§3"}]}
   reader: {label: クエリエンジン, kind: service, tier: flow, x: 17, y: 6, description: 読み取りの開始時に completed の instant を選び、その時点のファイルだけを読む。, evidence: &rd [{type: doc, ref: "docs/reference-apache-hudi-timeline-commits.md#§4"}]}
 links:
   - {id: plan, from: writer, to: requested, label: 書き込みを計画, evidence: *tl}
@@ -33,8 +33,8 @@ scenarios:
     label: 書き込みのコミットと読み取り
     evidence: [{type: doc, ref: "docs/reference-apache-hudi-timeline-commits.md#§3"}]
     steps:
-      - {links: [plan, start], note: 書き込みジョブが instant 時刻を決め、requested を作って inflight へ進める。}
-      - {links: [write-files, check-conflict], note: データファイルを書く。複数の書き込みジョブがあるときはコミット前にロックで競合を確認する。}
+      - {links: [plan, start], note: 書き込みジョブが要求時刻を決め、requested の instant を作って inflight へ進める。}
+      - {links: [write-files, check-conflict], note: データファイルを書く。図の複数ライターの OCC 例では、コミットの区間をロックで調整し、そこで書き込みの競合を確認する。}
       - {links: [commit], note: inflight を completed にする。この瞬間からデータが読み取りに見える。}
       - {links: [pick, read-files], note: 読み取りは completed の instant を選び、その時点のファイルだけを読む。inflight の書き込みは対象外。}
   - id: failed-write
@@ -42,7 +42,7 @@ scenarios:
     evidence: [{type: doc, ref: "docs/reference-apache-hudi-timeline-commits.md#§6"}]
     steps:
       - {links: [plan, start, write-files], note: 書き込み中にジョブが止まり、inflight の instant が残る。}
-      - {links: [rollback], note: 次の書き込みが未完了の instant を巻き戻す。読み取りは巻き戻しの前後とも completed だけを見る。}
+      - {links: [rollback], note: 即時回収の単一ライター例では、次の書き込みが未完了の instant をロールバックする。複数ライターの遅延回収は、他のライターのハートビート期限切れを待つ。いずれも完了済みスナップショットに未完了の書き込みは含まれない。}
 unknowns:
   - {id: layout, text: タイムラインのファイル配置と名前は Hudi のバージョンで異なる。この図は instant の状態の順序だけを扱い、配置は未確認。, refs: [plan, start, commit]}
   - {id: lock-impl, text: ロックプロバイダーの実環境での動作と競合時の再試行は未検証。, refs: [check-conflict]}

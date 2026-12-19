@@ -2,15 +2,15 @@
 
 ## 1. 概要と図の対象
 
-Amazon Timestream は AWS のマネージド時系列データベースである。この図の対象は **Amazon Timestream for LiveAnalytics** である。AWS は 2025 年 6 月 20 日付で LiveAnalytics の新規顧客の受け付けを終了した。既存の顧客のワークロードは影響を受けず、有効な支払いアカウントの既存顧客は、そのアカウントの下でユーザーとリンクアカウントを追加できる。AWS は新規顧客に Timestream for InfluxDB を検討するよう案内している。2026 年 11 月 27 日に公式ページを取得した時点でも、この記載のままだった。
+Amazon Timestream は AWS のマネージド時系列データベースである。この図の対象は **Amazon Timestream for LiveAnalytics** である。AWS は 2025 年 6 月 20 日付で LiveAnalytics の新規顧客の受け付けを終了した。既存のワークロードはこの変更の影響を受けない。すでにサービスを利用中の有効な支払いアカウントの下では、新しいユーザーとリンクアカウントを追加できる。AWS は新規顧客に Timestream for InfluxDB を検討するよう案内している。2026 年 11 月 27 日に公式ページを取得した時点でも、この記載のままだった。
 
 [Amazon Timestream for LiveAnalytics availability change](https://docs.aws.amazon.com/timestream/latest/developerguide/AmazonTimestreamForLiveAnalytics-availability-change.html)
 
-LiveAnalytics の終了（サポート終了）日は、取得した公式ページに記載がなく未確認。
+新規顧客へのアクセス終了は、既存顧客向けサービスの終了を意味しない。取得した公式ページはサポート終了日を示していない。
 
 ## 2. LiveAnalytics と InfluxDB の関係
 
-Timestream for InfluxDB は別のエンジンで、オープンソース InfluxDB の 2.x ブランチを DB インスタンスとして動かす。インスタンスは VPC に置き、既定のポートは 8086、Multi-AZ ではスタンバイを別の AZ に 1 台置く。LiveAnalytics はサーバーレスでインスタンスを持たない。この図は LiveAnalytics だけを描き、InfluxDB は描かない。InfluxDB 3 系を Timestream が提供しているかは、取得した公式ページで確認できず未確認。InfluxDB の資料には、古いデータを LiveAnalytics に書き出して長期保存する案が書かれているが、公式の連携機能かどうかは未確認。
+Timestream for InfluxDB は LiveAnalytics とは別のエンジンである。InfluxDB 2.x の例では DB インスタンスを VPC に置き、既定のポートは 8086、Multi-AZ では別の AZ にスタンバイを置く。AWS は 2025 年 10 月 16 日に [Timestream for InfluxDB 3](https://aws.amazon.com/about-aws/whats-new/2025/10/amazon-timestream-influxdb-3/) の提供を告知し、Core と Enterprise を提供している。2.x の例の構成を 3 の全構成に当てはめない。LiveAnalytics はサーバーレスで、利用者が管理する DB インスタンスはなく、この図は LiveAnalytics だけを描く。InfluxDB の資料には、古いデータを LiveAnalytics に書き出して長期保存する案が書かれているが、公式の連携機能かどうかは未確認。
 
 [Timestream for InfluxDB](https://docs.aws.amazon.com/timestream/latest/developerguide/timestream-for-influxdb.html)
 
@@ -22,7 +22,7 @@ Timestream for InfluxDB は別のエンジンで、オープンソース InfluxD
 
 ## 4. 保持期間
 
-保持期間はテーブルごとに設定する。データの経過時間はデータポイントのタイムスタンプで計算する。メモリストアの保持期間を過ぎたデータは自動でマグネティックストアへ移り、マグネティックストアの保持期間を過ぎると完全に削除される。両方の合計が、データが保存される期間になる（例：メモリ 1 週間とマグネティック 1 年なら、到着から 1 年と 1 週間）。保持期間を延ばしても、マグネティックストアからメモリストアへデータは戻らない。
+保持期間はテーブルごとに設定する。データの経過時間はデータポイントのタイムスタンプで計算する。メモリストアの保持期間を過ぎたデータは自動でマグネティックストアへ移り、マグネティックストアの保持期間を過ぎると完全に削除される。通常どおりメモリストアから移るデータには両層の保持期間を累計で適用する（例：ほぼ同時刻に記録・到着した点では、メモリ 1 週間とマグネティック 1 年で合計 1 年と 1 週間）。マグネティックに直接入る遅延データに、到着時から同じ全期間を保証するものではない。保持期間を延ばしても、マグネティックストアからメモリストアへデータは戻らない。
 
 | 設定 | 最小 | 最大 | 既定 |
 | --- | --- | --- | --- |
@@ -35,7 +35,7 @@ Timestream for InfluxDB は別のエンジンで、オープンソース InfluxD
 
 書き込みは WriteRecords API で行う。AWS SDK、CLI のほか、AWS Lambda、AWS IoT Core、Amazon Managed Service for Apache Flink、Amazon Kinesis、Amazon MSK、Telegraf からも書ける。バッチロード機能もある。事前のスキーマ定義は不要で、ディメンションと測定値から列が自動で検出される。既定では先着優先で重複は拒否され、バージョンを指定した upsert もできる。1 リクエストは最大 100 レコードで、将来側は現在時刻から 15 分先まで受け付ける。
 
-メモリストアの保持期間より古い遅延データは、テーブルでマグネティックストア書き込みを有効にした場合だけ書ける。有効化には、テーブル作成時に拒否データの保存先として S3 バケット（MagneticStoreRejectedDataLocation）を指定し、呼び出し側に `s3:PutObject` の権限が必要である。マグネティックストアへの書き込みから読み取りまでの遅延は最大 6 時間で、メモリストアはサブ秒である。読み取りは結果整合である。
+メモリストアの保持期間より古い遅延データは、テーブルでマグネティックストア書き込みを有効にし、その保持期間内の場合に書ける。拒否データの S3 保存先（MagneticStoreRejectedDataLocation）の指定は任意で、指定した場合、呼び出し側にはそのバケットへの `s3:PutObject` 権限が必要である。マグネティックストアへの書き込みから読み取りまでの遅延は最大 6 時間で、メモリストアはサブ秒である。読み取りは結果整合である。
 
 [Writes](https://docs.aws.amazon.com/timestream/latest/developerguide/writes.html)
 

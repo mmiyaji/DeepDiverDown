@@ -6,11 +6,11 @@ Crawler はデータストアを走査して形式・スキーマを推測し、
 
 ## 2. Data Catalog
 
-Data Catalog はテーブル、ジョブ、接続などの技術メタデータを管理する。ETL ジョブは Catalog のテーブル定義をソースとターゲットとして利用する。出典 [AWS Glue components](https://docs.aws.amazon.com/glue/latest/dg/components-overview.html)
+Data Catalog はテーブル、ジョブ、接続などの技術メタデータを管理する。ETL ジョブは、設定に応じて Catalog のテーブル定義をソースやターゲットに利用できる。出典 [AWS Glue components](https://docs.aws.amazon.com/glue/latest/dg/components-overview.html)
 
 ## 3. ジョブの実行
 
-ETL Job はスクリプトに従ってデータを抽出・変換・ロードする。AWS Glue は Spark または Ray のサーバーレス実行環境をプロビジョニングし、実行資源を管理する。出典 [AWS Glue: How it works](https://docs.aws.amazon.com/glue/latest/dg/how-it-works.html)
+ETL Job はスクリプトに従ってデータを抽出・変換・ロードする。この例の Spark ジョブは、AWS Glue がサーバーレス実行資源を確保・管理する。AWS Glue for Ray は 2026 年 4 月 30 日から新規利用者の受付を終了しており、既存の利用者は引き続き使える。出典 [AWS Glue: How it works](https://docs.aws.amazon.com/glue/latest/dg/how-it-works.html)
 
 ## 4. Trigger と Workflow
 
@@ -55,3 +55,5 @@ Spark スクリプトは S3 に置き、ジョブにスクリプトのパスと 
 - [Logging and monitoring in AWS Glue](https://docs.aws.amazon.com/glue/latest/dg/logging-and-monitoring.html)
 
 Glue は Spark ジョブの実行リソースを AWS のサービスアカウントで確保・管理する。利用者はジョブスクリプト、ワーカー設定、Crawler、Workflow、データ、権限を設定し、Glue の API・コンソールで操作できる。内部の仮想リソースを直接操作する構成ではない。公式資料を組み合わせた注文データの例で、実動作は未検証。[AWS 共有責任](https://docs.aws.amazon.com/wellarchitected/latest/security-pillar/shared-responsibility.html)
+
+- [AWS Glue for Ray availability](https://docs.aws.amazon.com/glue/latest/dg/awsglue-ray-jobs-availability-change.html)

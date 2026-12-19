@@ -12,11 +12,13 @@ v3 の詳細は [Variant と Parquet shredding](reference-iceberg-v3-variant.md)
 
 ## 3. Manifest List と Manifest
 
-各スナップショットは Manifest List から複数の Manifest をたどる。Manifest はパーティション値や列統計を持つデータファイルの一覧で、クエリ計画時のプルーニングに使われる。出典 [Iceberg Terms](https://iceberg.apache.org/terms/)
+この図は v2・v3 の Manifest List を使う経路を示す。スナップショットから Manifest List を開き、必要な Manifest をたどる。v1 では Manifest List は任意で、スナップショットが Manifest の場所を直接列挙することもある。v4 で新しく作るスナップショットは代わりに root manifest を使う。root manifest はデータファイルやデータ Manifest などを参照できる。
+
+v2・v3 では、データ Manifest はデータファイルへの参照、パーティション値、利用できる統計を保持し、クエリ計画時のプルーニングに使われる。行単位の削除に関するファイルは、データ Manifest とは別の削除 Manifest が追跡する。v3 の deletion vector も削除 Manifest に記録される。出典 [Iceberg Terms](https://iceberg.apache.org/terms/)
 
 ## 4. データファイルの読み出し
 
-エンジンは Manifest のファイル情報と統計で不要なファイルを除外し、残った Parquet などのデータファイルをストレージから読む。スナップショットの内容は、その Manifest にある生存ファイルの集合である。出典 [Iceberg Specification](https://iceberg.apache.org/spec/)
+エンジンは Manifest のファイル情報や利用可能な統計で不要なファイルを除外し、残った Parquet などのデータファイルを読む。スナップショットが参照する生存データファイルを起点とし、該当する削除ファイルや deletion vector がある場合は適用して、クエリに返す行を決める。出典 [Iceberg Specification](https://iceberg.apache.org/spec/)
 
 ## 5. 時点読み取り
 
@@ -24,15 +26,15 @@ v3 の詳細は [Variant と Parquet shredding](reference-iceberg-v3-variant.md)
 
 ## 6. シナリオの見方
 
-「注文のスナップショットを読む」では、コミット済みメタデータから snapshot、Manifest List、Manifest を順にたどり、必要なデータファイルだけを読む。`snapshot-read` のリンクを順番に選択すると流れを追える。
+「注文のスナップショットを読む」では、コミット済みメタデータからスナップショット、Manifest List、Manifest の順にたどる。必要なデータファイルを読み、該当する削除があれば適用する。`snapshot-read` のリンクを順番に選択すると流れを追える。
 
 ## 7. スナップショットの履歴と失効
 
-データの追加・削除などの更新では新しいスナップショットが作られ、テーブルメタデータの `snapshots` と `snapshot-log` に履歴が残る。スキーマ変更などのメタデータ更新では、必ずしも新しいスナップショットは作られない。操作の種類（append、overwrite、delete、replace＝コンパクションなど）と追加・削除したファイル数が `summary` に記録される。`FOR TIMESTAMP AS OF` や `FOR VERSION AS OF` で過去のスナップショットを選ぶと、その版の Manifest List から当時の生存ファイルを読む。古いスナップショットは `expire_snapshots` で失効させ、失効した版だけが参照していたファイルを削除する。失効させた版へはタイムトラベルできない。出典 [Iceberg Maintenance](https://iceberg.apache.org/docs/latest/maintenance/)
+データの追加・削除などの更新では新しいスナップショットが作られ、テーブルメタデータの `snapshots` と `snapshot-log` に履歴が残る。スキーマ変更などのメタデータ更新では、必ずしも新しいスナップショットは作られない。操作の種類（append、overwrite、delete、replace＝コンパクションなど）と追加・削除したファイル数が `summary` に記録される。`FOR TIMESTAMP AS OF` や `FOR VERSION AS OF` で過去のスナップショットを選べる。図の v2・v3 の経路では、その版の Manifest List をたどって当時の生存ファイルを読む。古いスナップショットは `expire_snapshots` で失効させ、失効した版だけが参照していたファイルを削除する。失効させた版へはタイムトラベルできない。出典 [Iceberg Maintenance](https://iceberg.apache.org/docs/latest/maintenance/)
 
 ## 8. パーティションの進化と孤立ファイル
 
-パーティション仕様は変更でき（partition evolution）、変更はメタデータに新しい仕様を追加するだけで、既存のデータファイルは書き直さない。古いファイルは古い仕様（例：月）のまま残り、新しく書くファイルだけが新しい仕様（例：日）で置かれる。クエリは各ファイルに記録された仕様ごとにプルーニングする。また、スナップショットを失効させると、失効した版だけが参照していたファイルが削除される。どのメタデータからも参照されないまま残ったファイル（書き込み失敗の残骸など）は `remove_orphan_files` で掃除する。出典 [Iceberg Partitioning](https://iceberg.apache.org/docs/latest/partitioning/)、[Iceberg Maintenance](https://iceberg.apache.org/docs/latest/maintenance/)
+パーティション仕様は変更でき（partition evolution）、変更はメタデータに新しい仕様を追加するだけで、既存のデータファイルは書き直さない。古いファイルは古い仕様（例：月）のまま残り、新しく書くファイルだけが新しい仕様（例：日）で置かれる。図の v2・v3 では Manifest がパーティション仕様を持ち、ファイルのエントリには個々のパーティション値が入る。エンジンは Manifest の仕様に合わせて、それらの値を使ってプルーニングする。また、スナップショットを失効させると、失効した版だけが参照していたファイルが削除される。どのメタデータからも参照されないまま残ったファイル（書き込み失敗の残骸など）は `remove_orphan_files` で掃除する。出典 [Iceberg Partitioning](https://iceberg.apache.org/docs/latest/partitioning/)、[Iceberg Maintenance](https://iceberg.apache.org/docs/latest/maintenance/)
 
 ## 9. 実装例：Spark・Iceberg REST・RustFS
 
@@ -47,7 +49,7 @@ Apache Iceberg の Spark Quickstart に沿って、Spark と REST カタログ�
 | Data Files | RustFS の Parquet | クエリに必要なデータ本体。 |
 | 実装で追加 | REST Catalog コンテナ | Spark が使う現在のテーブルメタデータを解決する。 |
 
-テーブル作成の後、書き込みごとに Iceberg のスナップショットが公開される。カタログの REST エンドポイントを Spark に設定し、初期化処理で S3 互換バケットを用意する。ローカル確認用の認証情報と運用用の認証設定は分ける。
+この例では、テーブル作成後のデータを変更する書き込みのコミットで、新しい Iceberg スナップショットが公開される。カタログの REST エンドポイントを Spark に設定し、初期化処理で S3 互換バケットを用意する。ローカル確認用の認証情報と運用用の認証設定は分ける。
 
 [Apache Iceberg Specification](https://iceberg.apache.org/spec/)、[Spark and Iceberg Quickstart](https://iceberg.apache.org/spark-quickstart/)
 

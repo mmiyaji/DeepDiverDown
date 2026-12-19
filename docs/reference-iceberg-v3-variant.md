@@ -18,6 +18,8 @@ Variant 列はパーティションのソース列や identifier field に使え
 
 Apache Iceberg の 2026 年の解説は、Spark 4.0 での読み取りは Iceberg 1.10.0、Spark 4.0/4.1 の shredded 書き込みは 1.11.0 と説明する。Flink については同資料の記述時点で非 shredded 対応と将来の shredded 書き込みを区別している。採用時は製品・バージョンごとに再確認する。
 
+その後、[Apache Iceberg 1.12.0](https://iceberg.apache.org/blog/apache-iceberg-1.12.0-release/#data-types-variant-and-geospatial) で、対応する Flink 2.x ランタイムから Parquet の shredded Variant を書き込めるようになった。採用時は Flink と Iceberg ランタイムの組み合わせを確認する。
+
 ## 5. 実装例：Spark SQL 4.1・Iceberg 1.11・Parquet
 Spark 4.1 と対応する Iceberg 1.11 runtime を組み合わせ、format version 3 の表を作成する例。実行には互換 runtime、カタログ、ストレージの設定が必要。`write.parquet.shred-variants` は任意の書き込み設定で、各データファイルが推定する配置や統計の有無は同じとは限らない。
 

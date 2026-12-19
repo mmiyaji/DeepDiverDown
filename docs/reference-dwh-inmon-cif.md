@@ -14,7 +14,7 @@ Bill Inmon の Corporate Information Factory（CIF）が中心に据える統合
 
 ## 3. 正規化された統合 EDW
 
-CIF の EDW は統合済みで履歴を持つ詳細データの置き場で、この例は第3正規形（3NF）を使う。顧客属性は顧客表、注文単位の項目は注文表、明細単位の項目は注文明細表にあり、キーで関連付ける。返金取引も識別子を持ち、元の注文明細と関連付けて記録する。
+CIF の EDW は統合済みで履歴を持つ詳細データの置き場で、この例は第3正規形（3NF）を使う。顧客属性は顧客表、注文単位の項目は注文表、明細単位の項目は注文明細表にあり、キーで関連付ける。3NF は履歴を自動で保持しないため、この例では販売時点の顧客属性を再現できる履歴または保存値を明示的に用意する。返金取引も識別子を持ち、元の注文明細と関連付けて記録する。
 
 出典 [Bill Inmon: Data Warehousing 2.0](https://www.embarcadero.com/images/dm/technical-papers/bill-inmon-data-warehousing-2-0-whitepaper.pdf)、[Bill Inmon: A Tale of Two Architectures](https://williaminmon.substack.com/p/a-tale-of-two-architectures-kimball)
 
@@ -48,7 +48,7 @@ PostgreSQL に入力、統合 EDW、業務別の公開スキーマを用意し�
 
 Amazon RDS for PostgreSQL 16 の単一データベースに `landing`、`edw`、`sales`、`finance` のスキーマを用意する。Amazon EventBridge Scheduler が起動する ECS の Fargate タスクは、入力表に登録済みのバッチを取り込み、EDW への統合をコミットしてから営業・経理マートを更新する。スケジュールの起動権限と、RDS への接続および DB 内での更新権限を分ける。
 
-公開ビューは PostgreSQL の `REFRESH MATERIALIZED VIEW` で再計算する。並行読み取りを保つために `CONCURRENTLY` を選ぶ場合は、ビューが初期投入済みで、全行を対象とする列ベースの一意インデックスを持つことが前提になる。運用では入力バッチ ID で再実行を判定し、EDW とマートの更新状況を記録する。
+公開ビューは PostgreSQL の `REFRESH MATERIALIZED VIEW` で再計算する。並行読み取りを保つために `CONCURRENTLY` を選ぶ場合は、ビューが初期投入済みで、式や部分条件を使わない、全行を対象とした列ベースの一意インデックスを持つことが前提になる。同じビューの更新は同時に1件だけ。EDW のコミット後に別々に更新するだけでは、両マートが一斉に切り替わる保証はない。運用では入力バッチ ID で再実行を判定し、EDW とマートの更新状況を記録する。
 
 - [RDS for PostgreSQL への接続](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_ConnectToPostgreSQLInstance.html)
 - [EventBridge Scheduler で ECS タスクを実行](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/tasks-scheduled-eventbridge-scheduler.html)

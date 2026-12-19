@@ -3,12 +3,12 @@
 ## 1. 範囲
 Amazon Redshift のプロビジョンドクラスターを、クライアント、リーダーノード、コンピュートノード、データベース、Redshift Managed Storage（RMS）の関係として示す。Redshift サービスはクラスターの設定、監視、バックアップ、パッチ適用を管理する。
 
-Redshift Serverless は RPU で容量を指定する別の提供形態で、仕組みは「Amazon Redshift Serverless：RPU とスケーリング」に分ける。2026 年 11 月時点で、RA3 のほか RG インスタンスタイプが資料に現れるが、この図では未確認。
+Redshift Serverless は RPU で容量を指定する別の提供形態で、仕組みは「Amazon Redshift Serverless：RPU とスケーリング」に分ける。2026 年 11 月時点の AWS 資料では、RA3 と RG はいずれも RMS を使う。データレイクのクエリには、RA3 は Redshift Spectrum を使い、RG はクラスター自身の計算資源で動く統合エンジンを使う。この図は RA3 の例であり、RG での動作は検証していない。
 
 出典 [Amazon Redshift provisioned clusters overview](https://docs.aws.amazon.com/redshift/latest/mgmt/overview.html)
 
 ## 2. クラスター
-クラスターは1つのリーダーノードと1つ以上のコンピュートノードで構成される。クライアントはリーダーノードと通信し、コンピュートノードは外部アプリケーションから透過的に扱われる。
+図のような複数ノードの構成では、専用のリーダーノードがコンピュートノードとは別にある。単一ノードをサポートする構成では、同じノードがリーダーと計算の役割を兼ねる。クライアントはリーダーと通信し、コンピュートノードに直接接続しない。
 
 出典 [Data warehouse system architecture](https://docs.aws.amazon.com/redshift/latest/dg/c_high_level_system_architecture.html)
 
@@ -23,7 +23,7 @@ Redshift Serverless は RPU で容量を指定する別の提供形態で、仕�
 出典 [Architecture components of an Amazon Redshift data warehouse](https://docs.aws.amazon.com/prescriptive-guidance/latest/query-best-practices-redshift/data-warehouse-arch-components.html)
 
 ## 5. Redshift Managed Storage
-データウェアハウスのデータはコンピュートから分離されたRMSに保持できる。RMSはAmazon S3を使ってストレージを拡張し、コンピュートとストレージを独立して扱える。ローカルSSDは高性能なキャッシュとして自動利用される。
+RA3 と RG の RMS は AWS が管理する。ローカル SSD を高速なキャッシュに使い、長期の耐久ストレージには Amazon S3 を使う。計算とストレージの容量は独立に扱える。RMS の基盤として使われる S3 と、図の COPY で利用者が管理する着地バケットは別である。
 
 出典 [Data warehouse system architecture](https://docs.aws.amazon.com/redshift/latest/dg/c_high_level_system_architecture.html)
 

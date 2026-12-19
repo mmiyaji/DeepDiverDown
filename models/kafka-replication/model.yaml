@@ -1,9 +1,9 @@
 name: Kafka：レプリケーションと ISR・障害復旧
-description: リーダーとフォロワーの複製、ISR、acks、リーダー障害後の選出と再開を追う。
+description: リーダーとフォロワーの複製を追い、ISR、Producer の成功応答、コミット済みとして見える範囲を区別する。Broker 2 が ISR に残る例で、リーダー障害後の選出と書き込み再試行を説明する。
 reference:
   objectives:
     - リーダー、フォロワー、ISR、コミット済みの関係を説明する。
-    - acks=all と min.insync.replicas が書き込み応答にどう効くかを追う。
+    - acks=1 と acks=all の成功条件、および strict min ISR 規則でハイウォーターマークが進む条件を区別する。
     - リーダー障害から選出、再送、ISR 復帰までの流れを追う。
   sources:
     - title: Apache Kafka Design
@@ -175,7 +175,7 @@ scenarios:
         note: 複製。フォロワーがリーダーのログを取り込む。遅れて ISR を外れたフォロワーは、応答の待ち対象から外れる。
       - links:
           - ack
-        note: 応答。acks=all では ISR 全員が受け、ISR が min.insync.replicas を満たすと成功応答が返る。
+        note: 応答。acks=1 はリーダーへの追記で成功するが、コミット済みとして見えることは保証しない。acks=all は ISR 全員が受け、ISR の数が min.insync.replicas を満たすと成功する。strict min ISR 規則では ISR の数がこの設定を下回るとハイウォーターマークは進まない。
   - id: kafka-failover
     visual: replicas
     label: Broker 障害とリーダー切り替え
@@ -337,7 +337,7 @@ scenarios:
             sub: 新リーダー
         links:
           - elect
-        note: 選出。KRaft Controller が ISR に残る Broker 2 を P0 の新リーダーに選出する。
+        note: 選出。この例では、KRaft Controller が ISR に残る Broker 2 を P0 の新リーダーに選ぶ。ELR 有効時でも ISR が空でなければ ISR が優先される。
       - blocks:
           b1:
             - id: b1@1
@@ -445,7 +445,7 @@ scenarios:
         links:
           - retry
           - replicate-after
-        note: 再開。Producer はメタデータを更新して Broker 2 に再送し、Broker 3 が新リーダーからログを取得する。
+        note: 再試行。Producer はメタデータを更新して Broker 2 に再送し、Broker 3 は新リーダーからログを取得する。acks=all が成功するには ISR の数が min.insync.replicas を満たす必要があり、リーダーの選出だけでは成功は保証されない。
 blocks:
   - id: replicas
     title: P0 の複製（各 Broker のログ）

@@ -1,5 +1,5 @@
 name: Iceberg の分散スキャン：データ分散とファイル取得
-description: 隠しパーティションと 3 段階のメタデータ・プルーニングで読むファイルを減らし、Split に分けて Worker が並列に範囲 GET する流れを追います。
+description: 隠しパーティションと 3 段階のプルーニングで読み取りを減らし、Split に分けて Worker が並列に範囲 GET する例。絞り込みと取得範囲は実装とファイルの統計に依存する。
 reference:
   objectives:
     - 隠しパーティション（day・bucket 変換）がデータをどう分散し、どの述語で効くかを説明する。
@@ -85,7 +85,7 @@ nodes:
     x: 10
     'y': 1.5
     partitions: 6
-    description: split_offsets で分けた・まとめたスキャンタスク。target-size と open-file-cost で大きさが決まる。
+    description: ファイルを分割・統合したスキャンタスク。split_offsets は任意の境界情報で、実際の分割やまとめ方はエンジンと target-size・open-file-cost などの設定に依存する。
     evidence:
       - type: doc
         ref: docs/reference-iceberg-distributed-scan.md#§5
@@ -110,7 +110,7 @@ nodes:
     x: 9
     'y': 1.5
     parallel: 'N'
-    description: フッターを参照し、残った行グループの必要な列のバイト範囲を読み、解凍・復号する。
+    description: フッターを参照し、残った Row Group の必要な列を対象に範囲 GET する。辞書で符号化した値は辞書ページも使って復号する。実際の取得範囲はリーダーに依存する。
     evidence:
       - type: doc
         ref: docs/reference-iceberg-distributed-scan.md#§6
@@ -120,7 +120,7 @@ nodes:
     tier: storage
     x: 1
     'y': 0.5
-    description: metadata/snap-*.avro。Manifest ごとのパーティション要約（下限・上限・null）を持つ Avro ファイル。
+    description: format v2・v3 の metadata/snap-*.avro の例。Manifest ごとのパーティション要約（下限・上限・null）を持つ。v1 では Manifest List は任意で、v4 の新規スナップショットは root manifest を使う。
     evidence:
       - type: doc
         ref: docs/reference-iceberg-distributed-scan.md#§3
@@ -130,7 +130,7 @@ nodes:
     tier: storage
     x: 4
     'y': 0.5
-    description: metadata/*-m0.avro。データファイルの完全パス・パーティション値・列統計・ファイルサイズ・split_offsets を持つ Avro ファイル。
+    description: v2・v3 の metadata/*-m0.avro の例。データファイルの完全パス・パーティション値・ファイルサイズを持ち、記録されていれば列統計と split_offsets も使える。
     evidence:
       - type: doc
         ref: docs/reference-iceberg-distributed-scan.md#§3
@@ -140,7 +140,7 @@ nodes:
     tier: storage
     x: 7
     'y': 0.5
-    description: 位置削除・等値削除・削除ベクトル。計画時にデータファイルへ対応づける。
+    description: 計画時にデータファイルと削除情報を対応づける。v2 の位置削除・等値削除に対し、v3 の新規の位置削除は削除ベクトルを使う。更新前から残る位置削除ファイルは読め、v3 でも等値削除は使える。
     evidence:
       - type: doc
         ref: docs/reference-iceberg-distributed-scan.md#§4
@@ -303,7 +303,7 @@ scenarios:
           - open
           - footer
           - chunks
-        note: 各 Worker が並列に、フッター、続いて残った Row Group の必要な列だけを範囲 GET する。
+        note: 図の例では、各 Worker が並列にフッターと残った Row Group の必要な列の範囲を GET する。実際の取得範囲はリーダーに依存する。
       - links:
           - result
         note: 部分結果を集約して返す。
@@ -359,7 +359,7 @@ scenarios:
         note: Parquet 末尾のフッターを範囲 GET し、Row Group と列チャンクの位置・統計を得る。
       - links:
           - chunks
-        note: 残った Row Group の必要な列チャンクだけを取る。圧縮はページ単位なので範囲取得が成り立つ。
+        note: 図の例では、残った Row Group の必要な列チャンクの範囲を取得する。圧縮はページ単位で、辞書で符号化された値の復号には辞書ページも要る。
       - links:
           - decode
         note: zstd などを解凍し、辞書・RLE・差分エンコーディングをデコードして列の値に戻す。
@@ -377,7 +377,7 @@ requirements:
   - id: IS-02
     kind: usecase
     title: 並列な範囲取得
-    text: Split を Worker に配り、必要な列チャンクだけを範囲 GET で並列に取得する。
+    text: Split を Worker に配り、必要な列の範囲を並列に GET できる。実際に読む範囲と削減量はリーダーとファイルに依存する。
     links:
       - assign
       - footer

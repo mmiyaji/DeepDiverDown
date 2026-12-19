@@ -11,8 +11,8 @@ docs.risingwave.com の公式ドキュメントを基準に、Barrier で checkp
 
 - RisingWave は Chandy–Lamport アルゴリズムで checkpoint を作る。checkpoint はシステム全体の一貫した状態のスナップショットである。
 - **Barrier**：ストリームのデータフローに定期的に注入される同期の印。データと一緒に演算子を通り、状態の書き出しと checkpoint の完了を揃える。
-- Meta が Barrier を注入する。Streaming Node は状態を commit し、Barrier を下流へ渡す。すべての Barrier が集まり、状態がオブジェクトストレージへアップロードされると、一貫した checkpoint が完了する。
-- `barrier_interval_ms` の既定は 1000（1 秒ごとに Barrier）。`checkpoint_frequency` の既定は 1（Barrier ごとに checkpoint）。`ALTER SYSTEM SET` で全体に、`ALTER DATABASE` でデータベースごとに設定できる。資料は、遅延・スループット・負荷に影響するため、多くの利用者は既定値を使うよう勧める。
+- Meta が Barrier を注入する。Streaming Node は状態を commit し、Barrier を下流へ渡す。checkpoint 用の Barrier がすべて集まり、対応する状態のオブジェクトストレージへのアップロードと永続化が完了すると、一貫した checkpoint が確定する。
+- `barrier_interval_ms` の既定は 1000（1 秒ごとに Barrier）。`checkpoint_frequency` の既定は 1（Barrier ごとに checkpoint）。`ALTER SYSTEM SET` で全体に、`ALTER DATABASE` でデータベースごとに設定できる。設定は遅延・スループット・負荷に影響する。既定値は実際の checkpoint の完了時刻や障害後の復旧時間を保証しない。
 
 ## 3. 状態の永続化
 
@@ -30,8 +30,8 @@ docs.risingwave.com の公式ドキュメントを基準に、Barrier で checkp
 ## 5. Sink への配信
 
 - Sink デカップルは、Sink と出力先の間にバッファ用のキューを挟み、遅い出力先が RisingWave に影響しにくくする。資料は全 Sink で既定で有効と述べる。
-- checkpoint は約 1 秒ごとだが、デカップルした Sink は 10 checkpoint（約 10 秒）ごとに commit する（`commit_checkpoint_interval`）。デカップルしない Sink は checkpoint ごと、Iceberg は既定で 60 checkpoint ごと。出力先に見えるまで 10〜60 秒かかりうる。
-- 配信の保証：exactly-once は Iceberg（`is_exactly_once = true`、既定。Sink デカップルが前提）。Kafka（非トランザクション）・Kinesis・Elasticsearch・NATS は at-least-once。append-only の Sink は重複しうる。upsert の Sink は主キーで重複を除く。
+- 一般的なデカップル構成では、資料上の既定の commit 間隔は 10 checkpoint（`commit_checkpoint_interval`）。デカップルしない Sink は通常 checkpoint ごと、Iceberg は既定で 60 checkpoint ごと。実際の可視化は checkpoint の進み方、コネクタ設定、出力先に左右される。
+- 配信の保証：exactly-once は Iceberg（`is_exactly_once = true`、既定。Sink デカップルが前提）。Kafka（非トランザクション）・Kinesis・Elasticsearch・NATS は at-least-once。append-only の Sink は重複しうる。対応する upsert の Sink では、同じ主キーの再書き込みが同じ行に反映される。これは転送全体の exactly-once 保証ではない。
 
 ## 6. Meta のバックアップ
 
@@ -61,3 +61,5 @@ Meta が S3 へ snapshot を書く経路は、この例で加えた接続であ�
 - [RisingWave · FAQ (using RisingWave)](https://docs.risingwave.com/faq/faq-using-risingwave)
 - [RisingWave · Sink data from RisingWave](https://docs.risingwave.com/delivery/overview)
 - [RisingWave · Meta backup](https://docs.risingwave.com/operate/meta-backup)
+
+- [RisingWave fault tolerance](https://docs.risingwave.com/reference/fault-tolerance)

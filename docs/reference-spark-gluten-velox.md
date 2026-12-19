@@ -11,7 +11,7 @@ Spark の物理計画を Substrait に変換し、対応する演算をネイテ
 - **JNI 境界**：JVM とネイティブコードの間で計画と実行を橋渡しする。
 - **Velox ネイティブ実行**：C++ の列指向演算が対応する計画部分を処理する。
 - **Arrow / ColumnarBatch**：列指向データを受け渡す。
-- **Spark fallback と形式変換**：未対応箇所は Spark で実行し必要に応じ行・列を変換する。
+- **Spark fallback と形式変換**：この例ではネイティブ実行の対象外と判断された計画部分を Spark で実行し、必要に応じて行・列を変換する。
 - **Spark UI の実行指標**：native 側の指標も確認し fallback と変換の影響を調べる。
 
 ## 3. 処理と注意点
@@ -31,7 +31,7 @@ Spark の物理計画を Substrait に変換し、対応する演算をネイテ
 
 Spark の物理計画の対応部分を Substrait に変換し JNI を経由してネイティブ演算子へ渡す。Gluten は Arrow ベースの列バッチを Spark の Columnar API に返す。
 
-unsupported な演算子では Spark に fallback する。ColumnarToRow / RowToColumnar 境界が増えると変換コストが発生し、native 側だけの比較では全体性能を判断できない。
+バックエンドや設定が対応しない計画部分は Spark に戻る場合がある。これは計画上の fallback であり、任意のネイティブ実行エラーから CPU 側で透過的に再試行する保証ではない。ColumnarToRow / RowToColumnar 境界が増えると変換コストが発生し、native 側だけの比較では全体性能を判断できない。
 
 ネイティブメモリと spill、列形式 shuffle、Spark バージョン対応 shim、Spark UI に出る native metrics を合わせて評価する。
 

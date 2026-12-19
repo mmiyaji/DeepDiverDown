@@ -10,7 +10,7 @@ dbt プロジェクトは Git に置く。Fivetran はプロジェクトを取�
 
 ## 3. Integrated scheduling
 
-同じ Destination に属する接続や変換を上流として関連付ける。関連する同期が成功した後に dbt ジョブを実行する。上流の同期が失敗したときは、その下流の連動変換は実行しない。同じパイプラインでは同期と変換を順に実行するため、長時間の変換は次の同期を待たせることがある。[Transformation Scheduling](https://fivetran.com/docs/transformations/transformation-scheduling) [Transformations for dbt](https://fivetran.com/docs/transformations/dbt)
+Integrated scheduling では、同じ Destination の関連する接続や変換を上流として設定する。この図のように上流接続が 1 つなら、その同期の成功後に dbt ジョブを起動する。上流が複数あり同期時刻が重なる場合は、その時点で同期予定の関連接続を待つ。同期時刻が異なる場合は、より頻繁に同期する接続だけの成功後にも変換が動くことがあり、全上流の再同期を毎回待つわけではない。Integrated と Custom with Smart Syncing では、同じ変換パイプライン内の同期とジョブが順に実行されるため、長い変換が次の同期を遅らせることがある。この待機を別のパイプラインや独立したスケジュールに一般化しない。dbt ジョブの deployment.yml で設定できるスケジュールは Integrated と Cron のみで、Custom と Custom with Smart Syncing は Fivetran のダッシュボードで設定する。[Transformation Scheduling](https://fivetran.com/docs/transformations/transformation-scheduling) [Transformations for dbt](https://fivetran.com/docs/transformations/dbt)
 
 ## 4. SQL の実行場所
 

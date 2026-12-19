@@ -33,7 +33,7 @@ Langfuse の自己ホスト構成。Web と Worker、ClickHouse、PostgreSQL、R
 
 ## 5. 実装例：AWS の EKS / Fargate・Langfuse v4
 
-Langfuse の公式 AWS Terraform の構成例。EKS の Fargate に Helm chart v2 を使って Langfuse v4 の Web と Worker を配置する。ClickHouse の Kubernetes Operator と cert-manager も配置し、ClickHouse と Keeper の永続ボリュームを EFS CSI で割り当てる。Langfuse v4 の ClickHouse は 25.12 以降が必要。
+Langfuse の公式 AWS Terraform モジュールの例。EKS の Fargate に Helm chart v2 で Langfuse v4 の Web と Worker を配置する。図が扱うクラスタ内 ClickHouse の既定構成では、ClickHouse Kubernetes Operator と cert-manager を配置し、ClickHouse と Keeper の永続領域に EFS を使う。外部 ClickHouse を選ぶ構成では、このモジュールはそれらの Operator、cert-manager、クラスタ内 ClickHouse と専用 EFS を作らない。Langfuse v4 の ClickHouse 要件は 25.12 以降。
 
 | 機能配置 | 実装での担い手 |
 |---|---|

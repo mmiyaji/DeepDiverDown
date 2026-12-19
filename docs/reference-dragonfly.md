@@ -2,7 +2,7 @@
 
 ## 1. 概要
 
-Dragonfly は Redis と Memcached の API に互換のインメモリデータストアである。1 プロセス・マルチスレッドで動き、キー空間をスレッドごとのシャードに分ける。README は約 185 の Redis コマンド（Redis 5.0 API 相当）と 13 の Memcached コマンドへの対応を挙げている。2026 年 11 月時点の公式資料に基づく。
+Dragonfly は Redis と Memcached のクライアントプロトコルに対応するインメモリデータストアである。1 プロセス・マルチスレッドで動き、キー空間をスレッドごとのシャードに分ける。必要なコマンドと振る舞いは採用版で確認する。固定のコマンド数を全バージョンの互換性とみなさない。
 
 [GitHub: dragonflydb/dragonfly](https://github.com/dragonflydb/dragonfly)
 
@@ -26,7 +26,7 @@ Dragonfly は Redis と Memcached の API に互換のインメモリデータ�
 
 ## 5. フォークなしのスナップショット
 
-スナップショットは fork を使わず、エントリごとのバージョンカウンターとシャードごとのエポックで時点の一貫性を保つ。開始時に各シャードがエポックを記録し、それ以前のエントリを走査して直列化する。更新時の書き込みフックが、変更前の値（conservative）または変更後の値（relaxed）をシンクへ送る。conservative はバックアップ向け、relaxed はレプリケーションの全量同期向け。出力は RDB 互換形式で、各シャードが自分のデータを直列化する。README は bgsave 中にメモリ増加が見えなかったと報告している。シャードごとのファイルを使う独自形式は、スナップショットの資料では TBD とされている。`--snapshot_cron` で定期実行し、`--dbfilename` と `--dir` で保存先を決める。
+スナップショットは fork を使わず、エントリのバージョンとシャードのエポック、更新時の書き込みフックを使う。設計資料ではバックアップ向けとレプリケーション全量同期向けの処理を区別する。現在の SAVE の資料では Dragonfly 独自形式が既定で、SAVE RDB で RDB 形式を選べる。`--snapshot_cron` で定期実行し、`--dbfilename` と `--dir` で保存先を設定する。メモリ増加が観測されなかったというプロジェクト報告は、別の負荷条件での保証ではない。
 
 [Snapshotting](https://www.dragonflydb.io/docs/managing-dragonfly/snapshotting)、[Server Configuration Flags](https://www.dragonflydb.io/docs/managing-dragonfly/flags)
 
@@ -55,7 +55,9 @@ Dragonfly は Redis と Memcached の API に互換のインメモリデータ�
 | クライアント | Redis・Memcached クライアント |
 | 接続・I/O | dragonfly プロセスの I/O スレッド（io_uring） |
 | データ保持 | シャードごとの DashTable |
-| 永続化 | ローカルディスクの RDB 形式スナップショット |
+| 永続化 | ローカルディスクのスナップショット（この例は RDB 形式を選択） |
 | 複製 | レプリカの Dragonfly サーバー |
 
 代表的な構成であり、導入事例や動作検証済みの構成ではない。推奨のスペックや台数は未確認。
+- [Dragonfly SAVE and snapshot formats](https://www.dragonflydb.io/docs/command-reference/server-management/save)
+- [Dragonfly documented upgrade and license scope](https://www.dragonflydb.io/docs/managing-dragonfly/upgrading)

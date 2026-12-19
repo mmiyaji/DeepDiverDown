@@ -24,7 +24,7 @@ Hive、Trino はメタストアの Thrift URI を設定して接続する。Trin
 
 ## 5. Iceberg など新しい形式の Hive カタログ方式
 
-Iceberg の HiveCatalog では、Iceberg のテーブルプロパティと HMS 上の Hive のテーブルプロパティを同期する。現在のメタデータ JSON の場所は `metadata_location` で指す。HMS にパーティションは作らず、Iceberg 側のパーティション仕様に変換される。Hive 連携は Hive 2.3.10、3.1.3 以降が対象。ロックや同時更新の扱いは未確認。
+Iceberg の HiveCatalog では、Iceberg のテーブルプロパティと HMS 上の Hive のテーブルプロパティを同期する。現在のメタデータ JSON の場所は `metadata_location` で指す。HMS にパーティションは作らず、Iceberg 側のパーティション仕様に変換される。HiveCatalog の連携対象は Hive 2.3.10 または 3.1.3 以降。Hive クエリエンジンでの実行は別で、Hive 2.x・3.x は Iceberg 1.6.1 のランタイムコネクタ、Hive 4.0.0 以降は同梱の連携を使う。ロックや同時更新の実動作は未検証。
 
 [Iceberg Hive integration](https://iceberg.apache.org/docs/latest/hive/)
 

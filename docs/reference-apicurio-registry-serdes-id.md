@@ -35,15 +35,15 @@ Serializer は、レコードごとに `groupId`・`artifactId`・`version` を�
 | `apicurio.registry.id-handler` | ID の書き方。既定は `Default4ByteIdHandler`（4 バイト）。`Legacy8ByteIdHandler` は 8 バイトの整数。 |
 | `apicurio.registry.headers.enabled` | 既定 `false`。`true` なら ID をメッセージのヘッダーに入れる。 |
 
-既定ではペイロードに、先頭からマジックバイト、ID、データの順に載る。Deserializer は先頭のマジックバイトを見て、あればペイロードから ID を読み、なければヘッダーから読む。マジックバイトの値とヘッダーのキー名は、確認した資料に書かれていない（未確認）。Deserializer は、アーティファクトの座標の戦略や ID の置き場所の設定を要らない。メッセージから分かるためである。
+ペイロード方式の例では、先頭のマジックバイト（3.4.1 の実装では 0x00）、ID、形式ごとのデータの順に載る。3.4.1 の Deserializer は、ヘッダーハンドラーを有効にしてヘッダーが渡された場合、ヘッダーの有効な参照を先に使う。参照がなければペイロードのマジックバイトを調べ、一致すればペイロードから ID を読む。先頭バイトだけでヘッダーの ID が自動で見つかるわけではなく、ヘッダー方式は双方の設定を合わせる。
 
 ## 5. Deserializer：ID から writer schema を取り出す
 
-1. ID の場所を判定し、ID を読む。
+1. 有効なヘッダーハンドラーがあればヘッダー参照を先に試し、なければマジックバイトのあるペイロードから ID を読む。
 2. `use-id` の種類で Registry に問い合わせる。結果はキャッシュする。
-3. 取得に失敗すると、`apicurio.registry.retry-count`（既定 3）回、`retry-backoff-ms`（既定 300）の間隔で再試行する。
-4. なお失敗するときは、`apicurio.registry.fallback.provider` が指すフォールバックのアーティファクト（`fallback.group-id`・`artifact-id`・`version`）を使える。いずれも既定値はない。
-5. データを復号する。Avro では `apicurio.registry.avro-datum-provider`（既定 `DefaultAvroDatumProvider`）が Generic・Specific・Reflect を扱い、`apicurio.registry.use-specific-avro-reader=true` で Specific を選ぶ。Protobuf は `apicurio.registry.deserializer.value.return-class` を指定しなければ `DynamicMessage` を返す。
+3. 3.4.1 のスキーマキャッシュ層は、既定で HTTP 429 だけを `apicurio.registry.retry-count`（既定 3）回まで、`apicurio.registry.retry-backoff-ms`（既定 300 ms）の間隔で再試行する。`apicurio.registry.retry.transient-errors=true` で HTTP 502・503・504 や再試行可能な接続障害も対象にできる。下位の HTTP クライアントの再試行とは別である。
+4. 通常のスキーマ解決が失敗したとき、設定済みの `apicurio.registry.fallback.provider` は代替の参照を返せる。既定のプロバイダーを使う場合も有効な代替座標（`fallback.group-id`・`artifact-id`・`version`）が必要で、代替アーティファクトが自動で選ばれるわけではない。
+5. データを復号する。Avro では `apicurio.registry.avro-datum-provider`（既定 `DefaultAvroDatumProvider`）が Generic・Specific・Reflect を扱い、`apicurio.registry.use-specific-avro-reader=true` で Specific を選ぶ。Protobuf は `apicurio.registry.deserializer.value.return-class` を指定しなければ `DynamicMessage` を返す。Protobuf の本体には設定により型参照やメッセージインデックスがメッセージ本体の前に付くため、ペイロードを常に ID の直後から生の Protobuf として扱わない。
 
 ## 6. キャッシュ
 

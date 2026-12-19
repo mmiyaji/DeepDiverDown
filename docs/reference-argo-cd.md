@@ -14,7 +14,7 @@ Application で Git の対象とデプロイ先、同期方針を指定する。
 
 ## 3. 自動同期とセルフヒール
 
-自動同期を有効にすると、Git に新しいリビジョンが入り Application が OutOfSync になったときに同期できる。実クラスタの変更だけで再同期を起動するには、例の単一ソース構成では `selfHeal` も有効にする。Git から消したリソースを同期時に削除する `prune` は別の設定である。
+自動同期を有効にすると、Git に新しいリビジョンが入り Application が OutOfSync になったときに同期できる。実クラスタの変更だけで再同期を起動するには、例の単一ソース構成では `selfHeal` も有効にする。Git から消したリソースを同期時に削除する `prune` は別の設定である。セルフヒールは同じリビジョンで検出した差分を直す動作であり、失敗した同期の無条件な再試行を保証しない。失敗時は同期結果と再試行設定を確認する。
 
 出典 [Argo CD Automated Sync Policy](https://argo-cd.readthedocs.io/en/stable/user-guide/auto_sync/)
 
@@ -41,7 +41,7 @@ Application で Git の対象とデプロイ先、同期方針を指定する。
 
 Helm はマニフェストの生成に使い、同期は Application Controller が行う。手変更を戻すには自動同期だけでなく selfHeal の設定も確かめる。
 
-repo-server には対象リポジトリを参照できる GitHub App の資格情報を設定する。運用側の Argo CD サービスアカウントには EKS Pod Identity で管理ロールを関連付け、対象クラスタ用の IAM ロールを引き受けさせる。対象 EKS ではアクセスエントリと Kubernetes RBAC で同期権限を割り当て、対象の API へプライベートに到達できるネットワークを用意する。AppProject でも許可するソース、配置先とリソースを制限する。Git のマージ承認は GitHub 側の責務で、Argo CD は同期ポリシーに従い適用する。
+repo-server には対象 Git リポジトリを参照できる GitHub App の資格情報を設定する。EKS API の認証は別経路で、運用 EKS の Pod Identity を使い、Application Controller、ApplicationSet Controller と Argo CD Server の対象サービスアカウントに管理ロールを関連付ける。管理ロールが引き受ける対象クラスタ用 IAM ロールを登録し、対象 EKS のアクセスエントリと Kubernetes RBAC で必要な同期権限だけを割り当てる。対象の API へプライベートに到達できるネットワークを用意し、AppProject でも許可するソース、配置先とリソースを制限する。Git のマージ承認は GitHub 側の責務で、Argo CD は同期ポリシーに従い適用する。
 
 両 EKS の制御プレーンは AWS 管理 VPC にあり、利用者は Kubernetes API と公開設定を操作できるが、制御プレーンのサーバーには直接アクセスしない。利用者が EC2 ノード上の Argo CD、Redis、対象アプリ、IAM と RBAC を設定・運用する。GitHub は AWS の外にある。 これは複数の公式資料を組み合わせた代表構成であり、実在の導入例や動作検証済みの構成ではない。対応バージョン、ネットワーク、認証と権限は導入時に検証する。
 

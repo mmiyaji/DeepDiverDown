@@ -2,9 +2,12 @@
 
 ## 1. 管理 API とテーブル操作
 
-Polaris は Iceberg REST Catalog を実装する。管理者は管理 API でカタログ、Principal、ロール、権限を設定し、処理エンジンは Iceberg REST API で namespace やテーブルを操作する。本図は内部カタログと AWS S3 を使う構成を扱う。2026 年 11 月時点の公式ダウンロードページで最新の版は 1.9.0（2026 年 11 月 14 日公開）で、本図の参照版と一致する。
+Polaris は Iceberg REST Catalog を実装する。管理者は管理 API でカタログ、Principal、ロール、権限を設定し、処理エンジンは Iceberg REST API で namespace やテーブルを操作する。本図は内部カタログと AWS S3 を使う構成例で、2026 年 11 月 14 日公開の Polaris 1.9.0 の資料に基づく。1.9.1 は同年 11 月 29 日に公開されたが、本図の参照版や未検証の構成を置き換えるものではない。
 
 [Apache Polaris 1.9.0 Documentation](https://polaris.apache.org/releases/1.9.0/)、[Using the Polaris REST APIs with curl](https://polaris.apache.org/guides/rest-api/)
+
+- [Apache Polaris 1.9.0 release](https://polaris.apache.org/downloads/1.9.0/)
+- [Apache Polaris 1.9.1 release](https://polaris.apache.org/downloads/1.9.1/)
 
 ## 2. テーブル解決と書き込み
 

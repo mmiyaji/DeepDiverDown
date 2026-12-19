@@ -6,7 +6,7 @@
 出典 [What is dbt?](https://docs.getdbt.com/docs/introduction)
 
 ## 2. 入力とモデル
-dbt はウェアハウス内の raw データに対する SQL select を再利用可能なモデルとして管理し、依存関係を DAG として扱う。
+この例の dbt Core では、ウェアハウス内の raw データを読む SQL SELECT を再利用できるモデルとして定義し、依存関係を DAG で表す。モデルの言語や対応範囲はエンジンとアダプターで異なる。
 
 ## 3. 実行
 コンパイルした SQL を対象データプラットフォームで実行し、staging から mart のテーブルやビューを作る。
@@ -65,3 +65,5 @@ EventBridge Scheduler で ECS タスクを定期起動し、Fargate コンテナ
 - [dbt build コマンド](https://docs.getdbt.com/reference/commands/build)
 
 AWS は Scheduler、ECS、Fargate、ECR、Secrets Manager と Redshift のサービス基盤を運用する。利用者はスケジュール、タスク定義、コンテナ、データ、資格情報と権限を設定する。Fargate の内部ホストへ直接アクセスする構成ではない。公式資料を組み合わせた例であり、実動作は未検証。[AWS 共有責任](https://docs.aws.amazon.com/wellarchitected/latest/security-pillar/shared-responsibility.html)
+
+- [About the dbt Fusion engine](https://docs.getdbt.com/docs/fusion/about-fusion)

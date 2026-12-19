@@ -10,7 +10,7 @@ Scheduler は常駐サービスとして動き、新しい DAG Run が必要な 
 
 ## 3. Task Instance の選定と提出
 
-Scheduler は DAG Run の一部を調べ、実行可能な Task Instance を選ぶ。選定ではプールや並行数の上限を守る。1 回の反復で scheduled にする数は、空いているプールスロットまでである。選ばれた Task Instance は設定された Executor に提出される。この区間は、複数の Scheduler でもプール行のロック（`SELECT ... FOR UPDATE`）で 1 つずつ通る。
+Scheduler は DAG Run を調べ、実行可能になった Task Instance を scheduled にする。Executor へ提出する際は、プールの使用可能なスロットと並行数の上限を確認し、対象の Task Instance を queued にする。このキュー投入のクリティカルセクションは、プールテーブルの行ロック（`SELECT ... FOR UPDATE` に相当）で複数 Scheduler が同時に通らないようにする。
 
 Task Instance の標準的な状態遷移は `none` → `scheduled` → `queued` → `running` → `success` である。失敗時は `failed` か、再試行が残る場合の `up_for_retry` になる。`up_for_retry` は後で再スケジュールされる。
 
@@ -20,7 +20,7 @@ Task Instance の標準的な状態遷移は `none` → `scheduled` → `queued`
 
 ## 5. 状態の書き込み
 
-Worker は Task を実行し、状態を報告する。Airflow 3 の概要図の実装例に合わせ、報告は API Server の Execution API を経由してメタデータ DB に保存するとした。Airflow 2 系の書き込み経路は未確認である。Scheduler が停止したと判定されると、`scheduler_health_check_threshold` に基づき、その Scheduler の running と queued のタスクを別の Scheduler が引き取る。
+Worker は Task を実行し、状態を報告する。Airflow 3 のこの例では、報告が API Server の Execution API を経由してメタデータ DB に保存される。Airflow 2 系の書き込み経路はこの図の対象外である。`scheduler_health_check_threshold` は Scheduler のハートビートを監視するしきい値である。停止した Scheduler の引き継ぎ対象を調べ、Executor が引き取れる Task Instance は引き継ぐ。引き取れないものは再スケジュールできるよう状態をリセットする。
 
 ## 6. 参考資料
 
@@ -48,3 +48,6 @@ Worker は Task を実行し、状態を報告する。Airflow 3 の概要図の
 - [Airflow Scheduler](https://airflow.apache.org/docs/apache-airflow/stable/administration-and-deployment/scheduler.html)
 - [Airflow Celery Executor](https://airflow.apache.org/docs/apache-airflow-providers-celery/stable/celery_executor.html)
 - [Airflow Architecture Overview](https://airflow.apache.org/docs/apache-airflow/stable/core-concepts/overview.html)
+
+- [Airflow 3.4.1 Scheduler](https://airflow.apache.org/docs/apache-airflow/3.4.1/scheduler.html)
+- [Airflow 3.4.1 orphan task recovery](https://github.com/apache/airflow/blob/3.4.1/airflow-core/src/airflow/jobs/scheduler_job_runner.py)

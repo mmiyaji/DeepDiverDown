@@ -55,7 +55,7 @@ nodes:
     tier: flow
     x: 18
     y: 8
-    description: "次の同期の開始位置を決める。進捗位置の内部の保存先は未確認。"
+    description: "次の同期の読み始めを示す論理的な進捗の目印。内部の保管先や WAL の物理 LSN・論理スロット位置との対応は未確認。"
     evidence: [{type: doc, ref: "docs/reference-fivetran-postgresql-cdc.md#§3"}]
   target:
     label: "同期先テーブル"
@@ -63,7 +63,7 @@ nodes:
     tier: flow
     x: 22
     y: 3
-    description: "履歴を保持し、主キーを使って追加、更新、削除を反映する。"
+    description: "初回に読み取った行を保存し、主キーで挿入・更新を反映する。この例では論理レプリケーションで捕捉した削除をソフトデリートで示す。"
     evidence: [{type: doc, ref: "docs/reference-fivetran-postgresql-cdc.md#§3"}]
 links:
   - {id: historical-read, from: source, to: initial, label: "選択したテーブルの既存行を渡す", evidence: [{type: doc, ref: "docs/reference-fivetran-postgresql-cdc.md#§1"}]}
@@ -86,7 +86,7 @@ unknowns:
 gates: {maxDrift: 0, maxHigh: 0}
 implementations:
   - id: postgres-snowflake
-    label: "RDS for PostgreSQL の WAL を Snowflake に同期"
+    label: "RDS for PostgreSQL の WAL 由来の論理変更を Snowflake に同期"
     description: "Amazon RDS for PostgreSQL の論理レプリケーションを使う。Fivetran SaaS が Snowflake に注文テーブルの履歴と変更をロードする構成例。"
     sources:
       - {title: "Fivetran PostgreSQL Connector", url: https://fivetran.com/docs/connectors/databases/postgresql}
@@ -119,7 +119,7 @@ implementations:
         x: 3.3
         y: 6
         realizes: [log]
-        description: "対象行は publication で選ぶ。RDS が WAL を保持し、論理スロットと pgoutput で変更を Fivetran に渡す。"
+        description: "Publication は公開する表と操作の範囲を決める。RDS が論理スロットに必要な WAL を保持し、pgoutput でデコードした変更を Fivetran に渡す。"
         management: {type: customer, scope: "利用者が論理レプリケーションと pgoutput スロットを設定し、WAL 保持量を監視する。"}
         evidence: [{type: doc, ref: "docs/reference-fivetran-postgresql-cdc.md#§5"}]
       cdc-connection:
@@ -140,7 +140,7 @@ implementations:
         x: 4
         y: 6
         realizes: [cursor]
-        description: "次回の同期で WAL のどこから読むかを管理する。物理的な保管先は未確認。"
+        description: "次回の同期の読み始めを管理する論理的な進捗。物理 WAL LSN や論理スロット位置との対応、内部の保管先は未確認。"
         evidence: [{type: doc, ref: "docs/reference-fivetran-postgresql-cdc.md#§5"}]
       cdc-compute:
         label: "Snowflake Warehouse"
@@ -159,7 +159,7 @@ implementations:
         x: 3.5
         y: 6
         realizes: [target]
-        description: "主キーで行を突き合わせる。論理レプリケーションで受け取った削除は、通常の同期モードでは _fivetran_deleted で示す。"
+        description: "全主キー列を publication に含め、Fivetran ユーザーにその読み取りを許可する。同期先では主キーで行を突き合わせ、この例のソフトデリートモードでは論理レプリケーションの削除を _fivetran_deleted = TRUE で示す。"
         evidence: [{type: doc, ref: "docs/reference-fivetran-postgresql-cdc.md#§5"}]
     links:
       - {id: cdc-connect, from: cdc-connection, to: cdc-rds, label: "PostgreSQL ユーザーで TLS 接続", evidence: [{type: doc, ref: "docs/reference-fivetran-postgresql-cdc.md#§5"}]}
@@ -175,7 +175,7 @@ implementations:
       - {kind: cloud, provider: snowflake, label: "Snowflake アカウント", tier: [snowflake], nodes: [cdc-compute, cdc-table]}
     layout2d:
       tiers:
-        - {id: diagram, label: "RDS の履歴と WAL から Snowflake へ", z: 0, size: [32, 13]}
+        - {id: diagram, label: "RDS の初回データと論理変更を Snowflake へ", z: 0, size: [32, 13]}
       nodes:
         cdc-rds: {tier: diagram, x: 4, y: 3}
         cdc-wal: {tier: diagram, x: 4, y: 9}

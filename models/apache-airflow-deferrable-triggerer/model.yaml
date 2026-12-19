@@ -15,7 +15,7 @@ evidence: [{type: doc, ref: "docs/reference-apache-airflow-deferrable-triggerer.
 tiers: [{id: flow, label: 待機の引き渡しと再開, z: 0, size: [24, 9]}]
 nodes:
   first-run: {label: 最初の実行（Worker）, kind: worker, tier: flow, x: 0, y: 1, description: オペレーターが defer() を呼んで終了し、Worker スロットを手放す。, evidence: &ev2 [{type: doc, ref: "docs/reference-apache-airflow-deferrable-triggerer.md#§2"}]}
-  meta: {label: メタデータ DB, kind: db, tier: flow, x: 8, y: 4, description: deferred の Task Instance と Trigger、完了イベントを保持する。, evidence: *ev2}
+  meta: {label: メタデータ DB, kind: db, tier: flow, x: 8, y: 4, description: deferred の Task Instance とシリアライズした Trigger を保持する。通常の再開イベントのペイロードは Task Instance の再開引数に保存する。, evidence: *ev2}
   triggerer: {label: Triggerer, kind: service, tier: flow, x: 16, y: 1, description: 1 つの asyncio イベントループで多数の Trigger を動かす。, evidence: &ev3 [{type: doc, ref: "docs/reference-apache-airflow-deferrable-triggerer.md#§3"}, {type: doc, ref: "docs/reference-apache-airflow-deferrable-triggerer.md#§5"}]}
   trigger: {label: Trigger の非同期処理, kind: worker, tier: flow, x: 20, y: 4, description: 待機条件を await で確認し、成立したら TriggerEvent を yield する。, evidence: *ev3}
   external: {label: 待機対象の外部システム, kind: external, tier: flow, x: 20, y: 8, description: ジョブ、ファイル、API など、完了を待つ対象。, evidence: *ev3}
@@ -27,7 +27,7 @@ links:
   - {id: assign, from: meta, to: triggerer, label: Trigger を取得, evidence: *ev3}
   - {id: run-trigger, from: triggerer, to: trigger, label: asyncio で実行, evidence: *ev3}
   - {id: poll, from: trigger, to: external, label: 完了を非同期に確認, evidence: *ev3}
-  - {id: event, from: trigger, to: meta, label: TriggerEvent を記録, evidence: *ev3}
+  - {id: event, from: trigger, to: meta, label: 再開引数にイベントのペイロードを保存, evidence: *ev3}
   - {id: wake, from: meta, to: scheduler, label: イベント済みの Task Instance を読む, evidence: *ev4}
   - {id: resubmit, from: scheduler, to: executor, label: 再度提出, evidence: *ev4}
   - {id: assign-worker, from: executor, to: resume, label: 実行を割り当て, evidence: *ev4}
@@ -39,7 +39,7 @@ scenarios:
     steps:
       - {links: [defer], note: オペレーターが defer() を呼び、Worker スロットを手放して deferred になる。}
       - {links: [assign, run-trigger, poll], note: Triggerer が Trigger を asyncio で動かし、待機対象を確認する。}
-      - {links: [event, wake], note: 条件が成立すると TriggerEvent が記録され、Scheduler が拾う。}
+      - {links: [event, wake], note: 条件が成立すると、通常の再開イベントのペイロードが再開引数に保存される。Task Instance は scheduled になり、Scheduler がキューに入れる。}
       - {links: [resubmit, assign-worker, finish], note: Worker で next_method が呼ばれ、戻ると Task が完了する。}
 unknowns:
   - {id: unk-ver, text: 再開時の経路（API Server 経由の有無など）はバージョン依存で未確認。, refs: [event, finish]}
@@ -49,7 +49,7 @@ gates: {maxDrift: 0, maxHigh: 0}
 implementations:
   - id: onprem
     label: 自前の Celery Executor・Triggerer・PostgreSQL
-    description: 自前 Linux 上で Scheduler、Celery Worker、Triggerer を別プロセスで動かす。deferred の状態と TriggerEvent は PostgreSQL を介して共有する。
+    description: 自前 Linux 上で Scheduler、Celery Worker、Triggerer を別プロセスで動かす。PostgreSQL に deferred の状態と再開引数を保存する。TriggerEvent の独立した永続ログはこの例では想定しない。
     sources:
       - {title: Deferring Operators and Triggers, url: https://airflow.apache.org/docs/apache-airflow/stable/authoring-and-scheduling/deferring.html}
       - {title: Airflow Celery Executor, url: https://airflow.apache.org/docs/apache-airflow-providers-celery/stable/celery_executor.html}
@@ -58,7 +58,7 @@ implementations:
     nodes:
       af-worker1: {label: Celery Worker（最初の実行）, kind: worker, tier: diagram, x: 4, y: 2, realizes: [first-run], parallel: N, description: defer() の呼び出しまで実行し、スロットを手放す。, evidence: &ei [{type: doc, ref: "docs/reference-apache-airflow-deferrable-triggerer.md#§7"}]}
       af-worker2: {label: Celery Worker（再開）, kind: worker, tier: diagram, x: 4, y: 7, realizes: [resume], parallel: N, description: next_method を呼んで Task を終える。, evidence: *ei}
-      af-db: {label: PostgreSQL メタデータ DB, svc: postgresql:server, kind: db, tier: diagram, x: 11, y: 4.5, realizes: [meta], description: deferred の状態、Trigger、TriggerEvent を保存する。, evidence: *ei}
+      af-db: {label: PostgreSQL メタデータ DB, svc: postgresql:server, kind: db, tier: diagram, x: 11, y: 4.5, realizes: [meta], description: deferred の状態とシリアライズした Trigger、Task Instance の再開引数を保存する。, evidence: *ei}
       af-triggerer: {label: Airflow Triggerer, kind: service, tier: diagram, x: 18, y: 2, realizes: [triggerer, trigger], description: asyncio のイベントループで Trigger を動かす。, evidence: *ei}
       af-target: {label: 待機対象の外部システム, kind: external, tier: diagram, x: 18, y: 8, realizes: [external], description: 運用者の環境にある待機対象。, evidence: *ei}
       af-scheduler: {label: Airflow Scheduler と CeleryExecutor, kind: service, tier: diagram, x: 11, y: 9, realizes: [scheduler, executor], description: イベント済みの Task Instance を再度 Worker に送る。, evidence: *ei}

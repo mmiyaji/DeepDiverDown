@@ -12,7 +12,7 @@ RisingWave は、データベースやイベントストリームから継続的
 
 資料は 4 種類のノードを挙げる。
 
-- **Frontend（Serving Node）**：ステートレスな PostgreSQL 互換ノード。クライアント接続を受け、SQL を解析・バインド・最適化する。バッチクエリは自分で実行し、ストリーミングクエリの計画は Meta へ渡す。軽い問い合わせ（点参照など）は local、結合や集約を含む問い合わせは distributed モードで動く。
+- **Frontend（Serving Node）**：ステートレスな PostgreSQL 互換ノード。クライアント接続を受け、SQL を解析・バインド・最適化する。ストリーミングクエリの計画は Meta へ渡す。バッチクエリは local モードでは Frontend で、distributed モードでは Serving ワーカーノードで実行される。点参照は local、複数の結合・集約を伴う複雑な問い合わせは distributed の例である。
 - **Compute（Streaming Node）**：ストリームグラフを実行し、集約や結合の状態を保つ。専用（Streaming のみ・Serving のみ）にも、両方を担う hybrid（既定）にもできる。
 - **Meta**：全データベースオブジェクトのメタデータを管理し、ストリーミングジョブを Compute に配置する。Barrier と checkpoint を起動し、障害時の復旧を扱い、コンパクションタスクを生成する。
 - **Compactor**：LSM ツリーのストレージをバックグラウンドで整理し、読み取りを速くして領域を回収する。
@@ -31,22 +31,22 @@ RisingWave は、データベースやイベントストリームから継続的
 
 | 対象 | RisingWave 内のデータ | 問い合わせ |
 | --- | --- | --- |
-| Source（`CREATE SOURCE`） | 持たない。外部システムへの接続の定義だけ | Kafka・S3・Iceberg は直接可。CDC は不可 |
+| Source（`CREATE SOURCE`） | 持たない。外部システムへの接続の定義だけ | Kafka・S3・Iceberg は直接問い合わせ可能。CDC Source の直接問い合わせは不可 |
 | Table（`CREATE TABLE`、コネクタ付きも可） | 持つ。コネクタ付きではオフセット等も追跡する | 可 |
 | マテリアライズドビュー | 結果を持つ | 可 |
 | Sink（`CREATE SINK`） | 持たない。結果を外部へ継続的に配信する | 不可 |
 
-- CDC（PostgreSQL・MySQL など）は、更新と削除を正しく反映するために Table で取り込む。
-- Sink の入力は既存の Source・Table・マテリアライズドビューか、クエリである。資料は、マテリアライズドビューを Sink の上流にするのが通常で、Source を直接の上流にはできないと述べる。
+- CDC（PostgreSQL・MySQL など）で更新・削除を反映するには、問い合わせ可能な Table に取り込む。対応コネクタでは共有 CDC Source を定義し、そこから複数の Table を作成できる。
+- この図では、マテリアライズドビューを外部 Sink の上流にする。Table やクエリを入力にする方法もある。Source を直接指定できる組み合わせは、対象バージョンとコネクタで未検証。
 - これらは Streaming Job と呼ばれる継続的な SQL 処理である。
 
 ## 5. データの流れ
 
 1. クライアントが SQL を Frontend に送る。
-2. バッチクエリは、Frontend が計画をフラグメントに分け、並列に実行して結果をまとめて返す。
+2. バッチクエリは Frontend が計画し、実行結果を返す。分散実行ではフラグメントを Serving ワーカーノードで並列に処理する。
 3. ストリーミングクエリは、Frontend が計画して Meta へ渡し、Meta が Actor を Compute に割り当てる。履歴のデータをバックフィルして上流に追いついた後、増分処理に進む。
 4. 更新はストリームグラフを流れ、マテリアライズドビューに反映される。`SELECT` は最新の結果を返す。
-5. Meta は既定で 1000 ms ごとに Barrier を送る。全 Compute が状態を保存して Barrier を集め終えると、一貫した checkpoint になる。
+5. Barrier の生成間隔は既定で 1000 ms。checkpoint 用の Barrier をすべて集め、対応する状態の永続化が完了すると、一貫した checkpoint が確定する。生成間隔は実際の反映時間を保証しない。
 6. 障害後は、Meta が最後の checkpoint から Actor を作り直す。Meta はコンパクションタスクを作り、Compactor に割り当てる。
 
 ## 6. 動く場所

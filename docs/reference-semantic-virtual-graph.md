@@ -32,7 +32,7 @@ Ontop と PostgreSQL JDBC ドライバー、R2RML マッピング、OWL 定義�
 | 元の表と SQL 実行 | Amazon RDS for PostgreSQL |
 | 問い合わせ | SPARQL クライアントと内部 Application Load Balancer |
 
-内部ロードバランサーは IP 型のターゲットグループで Fargate タスクへ転送する。タスクのセキュリティグループから RDS の PostgreSQL ポートへのアクセスを許可する。DB の資格情報はイメージに含めず、起動時に設定する。この例では対象の表またはビューを参照する読み取り専用の DB ユーザーを使用する。Ontop がリクエストごとに SQL を発行して、結果を SPARQL の応答として返す。
+内部ロードバランサーは IP 型のターゲットグループで Fargate タスクへ転送する。タスクのセキュリティグループから RDS の PostgreSQL ポートへのアクセスを許可する。DB の資格情報はイメージに含めず、起動時に設定する。この例では対象の表またはビューを参照する読み取り専用の DB ユーザーを使用する。Ontop は対応範囲のデータ問い合わせを SQL に変換し、結果を SPARQL の応答として返す。
 
 - [Ontop コンテナの構成](https://ontop-vkg.org/tutorial/endpoint/endpoint-docker.html)
 - [Ontop の PostgreSQL 接続](https://ontop-vkg.org/guide/databases/postgres)

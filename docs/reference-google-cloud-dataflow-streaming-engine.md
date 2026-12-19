@@ -6,7 +6,7 @@
 
 ## 2. Streaming Engine
 
-Streaming Engine なしでは、ランナーがすべてのパイプラインステップをワーカー VM 上で実行し、VM の CPU、メモリ、Persistent Disk を使う。Streaming Engine を使うと、パイプライン実行がワーカー VM から Dataflow サービスのバックエンドへ移る。ワーカーの CPU、メモリ、Persistent Disk の使用量が減り、vCPU 数の少ないマシンタイプと小さなブートディスクで足りる。サービスの更新はパイプラインの再デプロイなしで適用される。
+Streaming Engine を使わないストリーミングジョブでは、パイプラインのステップをワーカー VM 側で実行する。Streaming Engine を有効にすると、一部の処理を Dataflow サービスのバックエンドに移すが、ユーザーコードなどの実行には引き続きワーカー VM を使う。ワーカーの CPU、メモリ、Persistent Disk の使用量を抑えられる場合がある。小さいマシンタイプやブートディスクは目安で、必要なサイズは処理負荷による。サービス自体の更新を適用するために、パイプラインを再デプロイする必要はない。
 
 サービス側へ移る処理の内訳（状態、タイマー、シャッフル）は、取得した公式ページに個別の記述がなく未確認である。
 
@@ -14,13 +14,13 @@ Streaming Engine なしでは、ランナーがすべてのパイプラインス
 
 ## 3. 有効化と制約
 
-Python 3 の SDK 2.21.0 以降（CMEK なし、ワーカーがジョブと同じリージョン）と Go の SDK 2.33.0 以降では、新しいストリーミングパイプラインで既定で有効になる。Java は起動時のパラメーターで有効にする。動作中のパイプラインは更新できず、drain して設定し直して再実行する。オープンなウィンドウの入力データは、バッファ済み要素とカスタム状態を含めて 1 キーあたり 60 GB までで、超えるとパイプラインが停止状態になり、システム遅延が大きくなる。ワーカーのゾーンは `--zone` で指定できず、`--region` を指定する。
+Python 3 の Beam SDK 2.21.0 以降では、CMEK を使わずワーカーとジョブが同じリージョンにある新規ストリーミングジョブで Streaming Engine が既定で有効になる。Python SDK 2.45.0 以降は Dataflow Portable Runner（旧 Runner v2）のみで、ストリーミングで Streaming Engine を無効にできない。Go SDK 2.33.0 以降では Streaming Engine が既定で有効である。Java SDK 2.10.0 以降は Streaming Engine に対応し、2.11.0 以降では起動時に --enableStreamingEngine を使う。Java でも Portable Runner を使うストリーミングには Streaming Engine が必要である。稼働中の非 Streaming Engine ジョブに後から有効化するには、drain して設定を変え、新しく起動する。その制約はすべての更新に当てはまるわけではない。Streaming Engine の稼働中ジョブではワーカー数の最小値と最大値をジョブ ID を変えずに更新できる。コードや対応外の設定の変更には、互換性を確認した置換ジョブを使う。開いたウィンドウの入力は、バッファ済み要素とカスタム状態を含めて 1 キーあたり 60 GB までで、超えるとジョブが進まずシステム遅延が増える。ゾーンは `--zone` で固定せず、`--region` でサポート対象のリージョンを指定する。
 
 出典 [Dataflow Streaming Engine](https://docs.cloud.google.com/dataflow/docs/streaming-engine)
 
 ## 4. 水平オートスケーリング
 
-ストリーミングジョブでは、ワーカーの CPU 使用率とパイプラインの並列度をもとにワーカー数を増減する。カスタムの無界ソースは、Java の `getSplitBacklogBytes()` または `getTotalBacklogBytes()` でバックログを報告できる。Streaming Engine を使うジョブでは水平オートスケーリングが既定で有効になり、遅延ティアでバックログのしきい値を設定できる。Streaming Engine を使わないストリーミングジョブでは、アルゴリズムを `THROUGHPUT_BASED` にして最大ワーカー数を設定する。Streaming Engine では、より細かい単位でワーカー数を変えられる。
+ストリーミングジョブの水平オートスケーラーは CPU 使用率、処理の並列度、入力バックログなどをもとにワーカー数を調整する。カスタムの無界ソースは Java の `getSplitBacklogBytes()` または `getTotalBacklogBytes()` でバックログを報告できる。Streaming Engine を使うジョブでは水平オートスケーリングが既定で有効で、遅延ティアはバックログの継続時間に対する感度を調整する。一定の遅延や即時のスケールを保証する設定ではない。Streaming Engine を使わないストリーミングジョブで有効にするには、アルゴリズムを `THROUGHPUT_BASED` にし、最大ワーカー数を設定する。Streaming Engine は、より細かい単位でワーカー数を変えられる。
 
 出典 [Dataflow Horizontal Autoscaling](https://docs.cloud.google.com/dataflow/docs/horizontal-autoscaling)・[Dataflow Streaming Engine](https://docs.cloud.google.com/dataflow/docs/streaming-engine)
 
@@ -36,7 +36,7 @@ Python 3 の SDK 2.21.0 以降（CMEK なし、ワーカーがジョブと同じ
 
 ## 7. 実装例：Streaming Engine を有効にした Java ストリーミングジョブ（Google Cloud）
 
-Pub/Sub から読む Java の Beam ストリーミングジョブを、Streaming Engine を有効にして Dataflow へ投入する。Dataflow が管理する Compute Engine ワーカーが処理し、BigQuery に書く。ジョブの投入と最適化は [ジョブの最適化とワーカー](reference-google-cloud-dataflow-job-optimization.md) を参照する。
+Apache Beam Java SDK 2.78.0 を例に、Pub/Sub から読むストリーミングジョブで Streaming Engine を有効にして Dataflow へ投入する。管理される Compute Engine ワーカーでユーザーコードを実行し、サービス側で一部の処理を担う。結果は BigQuery に書く。この組み合わせの実動作は未検証。投入と最適化は [ジョブの最適化とワーカー](reference-google-cloud-dataflow-job-optimization.md) を参照する。
 
 | 機能 | 担い手 |
 | --- | --- |
@@ -59,3 +59,7 @@ Streaming Engine が移す処理の内訳、Pub/Sub 入力でのバックログ�
 - [Dataflow Horizontal Autoscaling](https://docs.cloud.google.com/dataflow/docs/horizontal-autoscaling)
 - [Dataflow documentation](https://cloud.google.com/dataflow/docs/overview)
 - [Dataflow monitoring interface](https://cloud.google.com/dataflow/docs/guides/using-monitoring-intf)
+
+- [Dataflow Portable Runner (formerly Runner v2)](https://docs.cloud.google.com/dataflow/docs/portable-runner)
+- [Dataflow streaming job updates](https://docs.cloud.google.com/dataflow/docs/guides/updating-a-pipeline)
+- [Apache Beam 2.78.0 release](https://beam.apache.org/blog/beam-2.78.0/)

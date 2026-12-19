@@ -8,7 +8,7 @@ Apache AGE は PostgreSQL の拡張で、同じデータベースでリレーシ
 
 ## 2. 対応する PostgreSQL バージョン
 
-GitHub の README は PostgreSQL 11、12、13、14、15、16、17、18 に対応すると記す。一方、マニュアルのセットアップ頁は 11〜15 までの記載で、資料間で食い違う。最新リリースは v1.8.0（README のバッジ）。リリースページには PG ごとのタグ（例：PG18/v1.8.0、PG17/v1.7.0、PG15 と PG14 の v1.6.0、PG13 と PG14 の v1.5.0）が並び、PG11・12 のタグは見当たらない。PG15 の v1.8.0 などはリリース候補（rc0）の扱いで、正式版かどうかはタグからは判断できない。マニュアルの 11〜15 は README やリリースと比べて古い記載とみられるが、更新日は未確認。
+GitHub の README は PostgreSQL 11〜18 のソース対応を記載するが、マニュアルのセットアップ頁には 11〜15 とある。配備時は対象の PostgreSQL メジャー版に合う AGE のリリースと正式版・候補版の区別を確認する。調査時点の公式ダウンロードページで PostgreSQL 18 向けの安定版は AGE 1.7.0。GitHub Releases では PG18 用 1.8.0 に Latest と表示されるがタグ名は PG18/v1.8.0-rc0 であり、PG15/v1.8.0-rc0 には Pre-release と表示される。配備先の安定版として選ぶときは公式ダウンロードページでも確認する。README の対応範囲だけでは、同じ AGE 版の正式成果物がすべての PostgreSQL メジャー版にあるとは限らない。本例のビルドと接続は未検証。
 
 [apache/age (GitHub)](https://github.com/apache/age) / [AGE Manual: Setup](https://age.apache.org/age-manual/master/intro/setup.html)
 
@@ -32,7 +32,7 @@ GitHub の README は PostgreSQL 11、12、13、14、15、16、17、18 に対応
 
 ## 5. 頂点・辺の保存
 
-各グラフの名前空間に親テーブル `_ag_label_vertex` と `_ag_label_edge` ができる。頂点ラベルは `create_vlabel()`、辺ラベルは `create_elabel()` で `<グラフ名>."<ラベル名>"` というテーブルとして作られ、Cypher の `CREATE` でも自動で作られる。ラベルテーブルの列名は、マニュアルの取得範囲に記載がなく未確認。
+各グラフの名前空間に親テーブル `_ag_label_vertex` と `_ag_label_edge` ができる。頂点ラベルは `create_vlabel()`、辺ラベルは `create_elabel()` で `<graph_name>."<label_name>"` というテーブルとして作られ、Cypher の `CREATE` でも自動で作られる。ラベルテーブルの列名は、マニュアルの取得範囲に記載がなく未確認。
 
 [AGE Manual: Graphs](https://age.apache.org/age-manual/master/intro/graphs.html)
 
@@ -61,7 +61,7 @@ SELECT * FROM cypher('graph_name', $$ ... $$) AS (result1 agtype, result2 agtype
 ## 8. 制限
 
 - SQL の式の中では Cypher を使えない。SELECT 句に `cypher()` を置くと "cypher(...) in expressions is not supported" になる。サブクエリにする。
-- 非自動コミットのクライアント（psycopg v3、JDBC など）では、`create_graph` や `cypher` の書き込みはコミットするまで他のセッションから見えない。
+- 自動コミットを無効にした接続では、`create_graph` や `cypher` による書き込みはコミットまで他のセッションから見えない。psycopg 3 は既定で自動コミットが無効、pgJDBC の新規接続は既定で有効。アプリケーションやプールの接続設定で確認する。
 - インデックスと openCypher の対応範囲の公式な制限一覧は今回の資料になく未確認。
 
 [apache/age (GitHub)](https://github.com/apache/age) / [AGE Manual: Cypher Query Format](https://age.apache.org/age-manual/master/intro/cypher.html)
@@ -76,3 +76,7 @@ SELECT * FROM cypher('graph_name', $$ ... $$) AS (result1 agtype, result2 agtype
 | グラフの登録情報・頂点・辺 | ag_catalog とグラフの名前空間のテーブル |
 
 代表的な構成であり、導入事例や動作検証済みの構成ではない。ノード台数、レプリケーション、クラウドのマネージド提供は未確認。
+
+- [Official Apache AGE releases](https://github.com/apache/age/releases)
+- [psycopg transaction handling](https://www.psycopg.org/psycopg3/docs/basic/transactions.html)
+- [JDBC connection and auto-commit contract](https://docs.oracle.com/en/java/javase/21/docs/api/java.sql/java/sql/Connection.html)

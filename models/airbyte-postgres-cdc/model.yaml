@@ -40,17 +40,17 @@ scenarios:
     steps:
       - {links: [resume, snapshot], note: 保存済みの同期位置がないため、対象表の既存行を読む。}
       - {links: [extract, send, commit], note: 同期ジョブが初回のレコードを複製先へ運ぶ。}
-      - {links: [confirm, save], note: コミットを確認した位置を次回用に保存する。}
+      - {links: [confirm, save], note: Destination からの確認がプラットフォームに届いたら、再開用のチェックポイントとして保存する。}
   - id: incremental
     label: 次回同期はログ位置から読む
     evidence: [{type: doc, ref: docs/reference-airbyte-postgres-cdc.md#§2}]
     steps:
       - {links: [restore, resume], note: 前回の確定済み State を読み取り担当へ渡す。}
       - {links: [change, scope-log, read-log], note: 対象表の論理変更を保存済み位置から取得する。}
-      - {links: [extract, send, commit, confirm, save], note: 複製先へのコミット後に State を更新する。}
+      - {links: [extract, send, commit, confirm, save], note: Destination のコミット確認をプラットフォームが受け取り、State を保存する。}
 requirements:
   - {id: CDC-01, kind: usecase, title: 既存行と変更を複製する, text: 初回の表読取と後続の論理変更読み取りで対象データを送る。, links: [snapshot, read-log, send, commit], evidence: [{type: doc, ref: docs/reference-airbyte-postgres-cdc.md#§1}]}
-unknowns: [{id: UNK-01, text: 実環境のバージョン構成と停止中に必要な WAL 容量は未確認。, refs: [log, state]}]
+unknowns: [{id: UNK-01, text: 実環境のコネクター版と PostgreSQL の互換性、停止中に書き込みが続く場合に必要な WAL 容量、スロット喪失時の再同期は未検証。, refs: [log, state]}]
 gates: {maxDrift: 0, maxHigh: 0}
 implementations:
   - id: self-managed-postgres
@@ -72,7 +72,7 @@ implementations:
       cdc-source: {label: Airbyte Postgres Source, svc: 'airbyte:postgres-source', kind: worker, tier: diagram, x: 9, y: 6, realizes: [reader], description: SELECT で初回スナップショットを読み、CDC モードで論理変更を受け取る。, evidence: [{type: doc, ref: docs/reference-airbyte-postgres-cdc.md#§4}]}
       cdc-run: {label: Airbyte Connection・同期ジョブ, kind: workflow, tier: diagram, x: 15, y: 6, realizes: [run], description: 設定した間隔で同期ワークロードを起動し、データと State を仲介する。, evidence: [{type: doc, ref: docs/reference-airbyte-postgres-cdc.md#§4}]}
       cdc-destination: {label: Airbyte Postgres Destination, svc: 'airbyte:postgres-destination', kind: worker, tier: diagram, x: 21, y: 6, realizes: [writer], description: 主キーを使う Incremental Append + Deduped で対象表へ書く。, evidence: [{type: doc, ref: docs/reference-airbyte-postgres-cdc.md#§4}]}
-      cdc-config-db: {label: Airbyte 設定 DB の State, kind: db, tier: diagram, x: 28, y: 2, realizes: [state], description: コミットが確認された同期位置を接続単位で保持する。, evidence: [{type: doc, ref: docs/reference-airbyte-postgres-cdc.md#§4}]}
+      cdc-config-db: {label: Airbyte 設定 DB の State, kind: db, tier: diagram, x: 28, y: 2, realizes: [state], description: この構成では、プラットフォームが Destination の確認を受けた同期 State を設定 DB に保存する。PostgreSQL の論理レプリケーションスロットとは別に管理する。, evidence: [{type: doc, ref: docs/reference-airbyte-postgres-cdc.md#§4}]}
       cdc-target: {label: 分析用 PostgreSQL サーバー, svc: 'postgresql:server', kind: db, tier: diagram, x: 28, y: 7.5, realizes: [target], description: Postgres Destination の接続先。複製したデータを分析用スキーマに保存する。, evidence: [{type: doc, ref: docs/reference-airbyte-postgres-cdc.md#§4}]}
     links:
       - {id: cdc-runtime, from: cdc-host, to: cdc-run, label: 管理・同期ワークロードを実行, evidence: [{type: doc, ref: docs/reference-airbyte-postgres-cdc.md#§4}]}

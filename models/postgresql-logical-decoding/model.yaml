@@ -29,7 +29,7 @@ tiers:
 nodes:
   orders: {"label":"注文トランザクション","kind":"db","tier":"database","x":0,"y":1.5,"description":"orders の更新をコミットする。","evidence":[{"type":"doc","ref":"docs/reference-postgresql-logical-decoding.md#§2"}]}
   wal: {"label":"WAL","kind":"queue","tier":"database","x":3,"y":1.5,"description":"永続化のための更新記録を保持する。LSN は WAL 上の位置。","evidence":[{"type":"doc","ref":"docs/reference-postgresql-logical-decoding.md#§2"}]}
-  slot: {"label":"論理スロット","kind":"db","tier":"database","x":6,"y":0.4,"description":"接続とは独立して進捗を持ち、必要な WAL を保持する。","evidence":[{"type":"doc","ref":"docs/reference-postgresql-logical-decoding.md#§3"}]}
+  slot: {"label":"論理スロット","kind":"db","tier":"database","x":6,"y":0.4,"description":"この例の永続スロットは接続終了後も進捗を保持し、必要な WAL の保持に使う。","evidence":[{"type":"doc","ref":"docs/reference-postgresql-logical-decoding.md#§3"}]}
   publication: {"label":"Publication","kind":"service","tier":"database","x":6,"y":2.6,"description":"公開するテーブルと操作を定義する。","evidence":[{"type":"doc","ref":"docs/reference-postgresql-logical-decoding.md#§2"}]}
   decoder: {label: 論理デコーダと出力プラグイン, kind: worker, tier: database, x: 10, 'y': 1.5, description: WAL から行変更を復元し、公開された論理形式で渡す。, evidence: [{type: doc, ref: docs/reference-postgresql-logical-decoding.md#§2}]}
   connector: {label: 変更データ捕捉タスク, kind: worker, tier: client, x: 7, 'y': 1.5, description: 行変更を購読し、下流のイベントログに発行する。, evidence: [{type: doc, ref: docs/reference-postgresql-logical-decoding.md#§2}]}
@@ -44,7 +44,7 @@ links:
   - {id: publish, from: connector, to: kafka, label: 変更イベントを下流へ発行, evidence: [{type: doc, ref: docs/reference-postgresql-logical-decoding.md#§2}]}
   - {id: feedback, from: connector, to: slot, label: 受信済み位置を通知する, evidence: [{type: doc, ref: docs/reference-postgresql-logical-decoding.md#§3}]}
   - {id: persist, from: connector, to: offset, label: 処理済みオフセットを保存する, evidence: [{type: doc, ref: docs/reference-postgresql-logical-decoding.md#§4}]}
-  - {id: resume, from: offset, to: connector, label: 最後の記録位置から再開する, evidence: [{type: doc, ref: docs/reference-postgresql-logical-decoding.md#§4}]}
+  - {id: resume, from: offset, to: connector, label: 最後の記録位置を使って再開を要求する, evidence: [{type: doc, ref: docs/reference-postgresql-logical-decoding.md#§4}]}
 scenarios:
   - id: stream-update
     label: 注文 42 の更新を Kafka へ配信する
@@ -112,7 +112,7 @@ scenarios:
         highlight:
           - event
   - id: restart
-    label: コネクタの停止後に T2 を再配信する
+    label: コネクタの停止後に T2 が再配信され得る
     visual: restart
     evidence:
       - type: doc
@@ -153,7 +153,7 @@ scenarios:
           - decode
           - stream
           - publish
-        note: 有効なスロットと WAL が残っているため、保存済みの位置から T2 を受け取り直し、Kafka に発行し得る。
+        note: 保存済みオフセットをもとに要求する LSN とスロットの confirmed_flush_lsn のうち、進んでいる方から再開する。有効なスロットと必要な WAL が残り、再開位置が T2 を飛ばさなければ、T2 を再受信して Kafka に発行し得る。
         blocks:
           wal:
             - id: tx-1

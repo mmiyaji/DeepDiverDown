@@ -16,11 +16,11 @@ tiers:
 nodes:
   source: {label: データソース, kind: external, tier: flow, x: 1, y: 5, description: バッチ・ストリームの元データ。Snowflake、BigQuery、Redshift、S3 などは外部テーブルとして接続もできる。, evidence: [{type: doc, ref: docs/reference-hopsworks.md#§2}]}
   pipeline: {label: 特徴量パイプライン, kind: worker, tier: flow, x: 7, y: 5, description: Python または Spark で特徴量を計算して書く。Python クライアントの書き込みはストリーム API だけ。, evidence: [{type: doc, ref: docs/reference-hopsworks.md#§3}]}
-  kafka: {label: Kafka トピック, kind: service, tier: flow, x: 13, y: 3, description: ストリーム API の書き込みを受ける。配信は at-least-once で、後段の処理で実質 1 回にそろえる。, evidence: [{type: doc, ref: docs/reference-hopsworks.md#§3}]}
+  kafka: {label: Kafka トピック, kind: service, tier: flow, x: 13, y: 3, description: ストリーム API の書き込みを受ける。配送は at-least-once。後段の経路ごとに重複を処理し、二つのストアの同時コミットは仮定しない。, evidence: [{type: doc, ref: docs/reference-hopsworks.md#§3}]}
   onlinefs: {label: OnlineFS, kind: service, tier: flow, x: 19, y: 1.5, description: Kafka の内容をオンラインストアへ冪等に upsert する。, evidence: [{type: doc, ref: docs/reference-hopsworks.md#§3}]}
   dstream: {label: Hudi DeltaStreamer ジョブ, kind: worker, tier: flow, x: 19, y: 8.5, description: Kafka の内容をオフラインの Hudi テーブルへ書く。コミット時に重複を除く。, evidence: [{type: doc, ref: docs/reference-hopsworks.md#§3}]}
   online: {label: オンラインストア（RonDB）, kind: db, tier: flow, x: 25, y: 2, description: エンティティごとの最新値だけを持つ。event_time と TTL を付けると複数行も持てる。, evidence: [{type: doc, ref: docs/reference-hopsworks.md#§2}]}
-  offline: {label: オフラインストア, kind: db, tier: flow, x: 25, y: 8, description: 履歴を持ち、学習データとバッチ推論の取得元になる。Hudi テーブルとして書く（概要図の表記は Delta で、版による違いは未確認）。, evidence: [{type: doc, ref: docs/reference-hopsworks.md#§2}]}
+  offline: {label: オフラインストア, kind: db, tier: flow, x: 25, y: 8, description: 履歴を持ち、学習データとバッチ推論の取得元になる。この例の書き込み先は Hudi テーブルであり、オフラインストア全体が一律に Hudi とは限らない。, evidence: [{type: doc, ref: docs/reference-hopsworks.md#§2}]}
   fview: {label: フィーチャービュー, kind: service, tier: flow, x: 31, y: 5, description: 複数のフィーチャーグループの特徴量を結合した論理的な入口。変換関数を持ち、学習と推論で同じ変換を使う。, evidence: [{type: doc, ref: docs/reference-hopsworks.md#§4}]}
   train: {label: 学習・バッチ推論, kind: worker, tier: flow, x: 37, y: 2, description: フィーチャービューから学習・検証・テストのデータを作り、モデルを学習する。, evidence: [{type: doc, ref: docs/reference-hopsworks.md#§4}]}
   serving: {label: モデルの登録と配備（KServe）, kind: service, tier: flow, x: 37, y: 8, description: モデルレジストリに登録し、KServe で配備する。推論リクエストは Kafka に記録できる。, evidence: [{type: doc, ref: docs/reference-hopsworks.md#§5}]}
@@ -56,8 +56,8 @@ scenarios:
 requirements:
   - {id: HW-01, kind: usecase, title: 学習と推論で同じ特徴量定義と変換を使う, text: フィーチャービューが学習データとオンラインの特徴量ベクトルの両方を供給し、変換関数を共有する。, links: [l-data, l-vec], evidence: [{type: doc, ref: docs/reference-hopsworks.md#§4}]}
 unknowns:
-  - {id: UNK-01, text: オフラインストアの形式は、書き込み API の資料が Hudi、概要図が Delta と表記しており、版ごとの違いは未確認。, refs: [offline, dstream]}
-  - {id: UNK-02, text: 履歴を時点で正しく結合する仕組み（point-in-time join）の詳細は取得した資料に記載がなく未確認。, refs: [fview]}
+  - {id: UNK-01, text: 書き込み API の資料でこの例のオフライン書き込み先は Hudi である。概要図の Delta 表記を含め、実際に使う形式は構成と版を確認する。, refs: [offline, dstream]}
+  - {id: UNK-02, text: 公式のオフライン API では、event_time を持つフィーチャーグループから、学習時の観測時刻より新しくない最新の特徴量を時点結合で得る。, refs: [fview]}
   - {id: UNK-03, text: Flink の対応、Arrow Flight によるオフラインクエリ、HopsFS の役割は取得した資料に記載がなく未確認。, refs: [pipeline, offline]}
   - {id: UNK-04, text: 稼働台数、ノード構成、Kafka・RonDB の具体的な配置は未確認。, refs: [kafka, online]}
 gates: {maxDrift: 0, maxHigh: 0}
@@ -74,11 +74,11 @@ implementations:
     nodes:
       hw-source: {label: 元データ, kind: external, tier: diagram, x: 1, y: 5, realizes: [source], description: バッチ・ストリームの元データ。Snowflake、BigQuery、Redshift、S3 などは外部テーブルとして接続もできる。, evidence: [{type: doc, ref: docs/reference-hopsworks.md#§6}]}
       hw-pipeline: {label: Spark・Python の特徴量ジョブ, kind: worker, tier: diagram, x: 7, y: 5, realizes: [pipeline], description: Python または Spark で特徴量を計算して書く。Python クライアントの書き込みはストリーム API だけ。, evidence: [{type: doc, ref: docs/reference-hopsworks.md#§6}], management: {type: customer, scope: "Customer operates the hosts, Hopsworks installation and configuration."}}
-      hw-kafka: {label: Kafka, kind: service, tier: diagram, x: 13, y: 3, realizes: [kafka], description: ストリーム API の書き込みを受ける。配信は at-least-once で、後段の処理で実質 1 回にそろえる。, evidence: [{type: doc, ref: docs/reference-hopsworks.md#§6}], management: {type: customer, scope: "Customer operates the hosts, Hopsworks installation and configuration."}}
+      hw-kafka: {label: Kafka, kind: service, tier: diagram, x: 13, y: 3, realizes: [kafka], description: ストリーム API の書き込みを受ける。配送は at-least-once。後段の経路ごとに重複を処理し、二つのストアの同時コミットは仮定しない。, evidence: [{type: doc, ref: docs/reference-hopsworks.md#§6}], management: {type: customer, scope: "Customer operates the hosts, Hopsworks installation and configuration."}}
       hw-onlinefs: {label: OnlineFS, kind: service, tier: diagram, x: 19, y: 1.5, realizes: [onlinefs], description: Kafka の内容をオンラインストアへ冪等に upsert する。, evidence: [{type: doc, ref: docs/reference-hopsworks.md#§6}], management: {type: customer, scope: "Customer operates the hosts, Hopsworks installation and configuration."}}
       hw-dstream: {label: Hudi DeltaStreamer, kind: worker, tier: diagram, x: 19, y: 8.5, realizes: [dstream], description: Kafka の内容をオフラインの Hudi テーブルへ書く。コミット時に重複を除く。, evidence: [{type: doc, ref: docs/reference-hopsworks.md#§6}], management: {type: customer, scope: "Customer operates the hosts, Hopsworks installation and configuration."}}
       hw-online: {label: RonDB（オンライン）, kind: db, tier: diagram, x: 25, y: 2, realizes: [online], description: エンティティごとの最新値だけを持つ。event_time と TTL を付けると複数行も持てる。, evidence: [{type: doc, ref: docs/reference-hopsworks.md#§6}], management: {type: customer, scope: "Customer operates the hosts, Hopsworks installation and configuration."}}
-      hw-offline: {label: Hudi テーブル（オフライン）, kind: db, tier: diagram, x: 25, y: 8, realizes: [offline], description: 履歴を持ち、学習データとバッチ推論の取得元になる。Hudi テーブルとして書く（概要図の表記は Delta で、版による違いは未確認）。, evidence: [{type: doc, ref: docs/reference-hopsworks.md#§6}], management: {type: customer, scope: "Customer operates the hosts, Hopsworks installation and configuration."}}
+      hw-offline: {label: Hudi テーブル（オフライン）, kind: db, tier: diagram, x: 25, y: 8, realizes: [offline], description: 履歴を持ち、学習データとバッチ推論の取得元になる。この例の書き込み先は Hudi テーブルであり、オフラインストア全体が一律に Hudi とは限らない。, evidence: [{type: doc, ref: docs/reference-hopsworks.md#§6}], management: {type: customer, scope: "Customer operates the hosts, Hopsworks installation and configuration."}}
       hw-fview: {label: フィーチャービュー API, kind: service, tier: diagram, x: 31, y: 5, realizes: [fview], description: 複数のフィーチャーグループの特徴量を結合した論理的な入口。変換関数を持ち、学習と推論で同じ変換を使う。, evidence: [{type: doc, ref: docs/reference-hopsworks.md#§6}], management: {type: customer, scope: "Customer operates the hosts, Hopsworks installation and configuration."}}
       hw-train: {label: 学習ジョブ, kind: worker, tier: diagram, x: 37, y: 2, realizes: [train], description: フィーチャービューから学習・検証・テストのデータを作り、モデルを学習する。, evidence: [{type: doc, ref: docs/reference-hopsworks.md#§6}], management: {type: customer, scope: "Customer operates the hosts, Hopsworks installation and configuration."}}
       hw-serving: {label: KServe とモデルレジストリ, kind: service, tier: diagram, x: 37, y: 8, realizes: [serving], description: モデルレジストリに登録し、KServe で配備する。推論リクエストは Kafka に記録できる。, evidence: [{type: doc, ref: docs/reference-hopsworks.md#§6}], management: {type: customer, scope: "Customer operates the hosts, Hopsworks installation and configuration."}}
@@ -145,11 +145,11 @@ implementations:
     nodes:
       hc-source: {label: 元データ, kind: external, tier: diagram, x: 1, y: 5, realizes: [source], description: バッチ・ストリームの元データ。Snowflake、BigQuery、Redshift、S3 などは外部テーブルとして接続もできる。, evidence: [{type: doc, ref: docs/reference-hopsworks.md#§7}]}
       hc-pipeline: {label: Spark・Python の特徴量ジョブ, kind: worker, tier: diagram, x: 7, y: 5, realizes: [pipeline], description: Python または Spark で特徴量を計算して書く。Python クライアントの書き込みはストリーム API だけ。, evidence: [{type: doc, ref: docs/reference-hopsworks.md#§7}]}
-      hc-kafka: {label: Kafka, kind: service, tier: diagram, x: 13, y: 3, realizes: [kafka], description: ストリーム API の書き込みを受ける。配信は at-least-once で、後段の処理で実質 1 回にそろえる。, evidence: [{type: doc, ref: docs/reference-hopsworks.md#§7}]}
+      hc-kafka: {label: Kafka, kind: service, tier: diagram, x: 13, y: 3, realizes: [kafka], description: ストリーム API の書き込みを受ける。配送は at-least-once。後段の経路ごとに重複を処理し、二つのストアの同時コミットは仮定しない。, evidence: [{type: doc, ref: docs/reference-hopsworks.md#§7}]}
       hc-onlinefs: {label: OnlineFS, kind: service, tier: diagram, x: 19, y: 1.5, realizes: [onlinefs], description: Kafka の内容をオンラインストアへ冪等に upsert する。, evidence: [{type: doc, ref: docs/reference-hopsworks.md#§7}]}
       hc-dstream: {label: Hudi DeltaStreamer, kind: worker, tier: diagram, x: 19, y: 8.5, realizes: [dstream], description: Kafka の内容をオフラインの Hudi テーブルへ書く。コミット時に重複を除く。, evidence: [{type: doc, ref: docs/reference-hopsworks.md#§7}]}
       hc-online: {label: RonDB（オンライン）, kind: db, tier: diagram, x: 25, y: 2, realizes: [online], description: エンティティごとの最新値だけを持つ。event_time と TTL を付けると複数行も持てる。, evidence: [{type: doc, ref: docs/reference-hopsworks.md#§7}]}
-      hc-offline: {label: Hudi テーブル（オフライン）, kind: db, tier: diagram, x: 25, y: 8, realizes: [offline], description: 履歴を持ち、学習データとバッチ推論の取得元になる。Hudi テーブルとして書く（概要図の表記は Delta で、版による違いは未確認）。, evidence: [{type: doc, ref: docs/reference-hopsworks.md#§7}]}
+      hc-offline: {label: Hudi テーブル（オフライン）, kind: db, tier: diagram, x: 25, y: 8, realizes: [offline], description: 履歴を持ち、学習データとバッチ推論の取得元になる。この例の書き込み先は Hudi テーブルであり、オフラインストア全体が一律に Hudi とは限らない。, evidence: [{type: doc, ref: docs/reference-hopsworks.md#§7}]}
       hc-fview: {label: フィーチャービュー API, kind: service, tier: diagram, x: 31, y: 5, realizes: [fview], description: 複数のフィーチャーグループの特徴量を結合した論理的な入口。変換関数を持ち、学習と推論で同じ変換を使う。, evidence: [{type: doc, ref: docs/reference-hopsworks.md#§7}]}
       hc-train: {label: 学習ジョブ, kind: worker, tier: diagram, x: 37, y: 2, realizes: [train], description: フィーチャービューから学習・検証・テストのデータを作り、モデルを学習する。, evidence: [{type: doc, ref: docs/reference-hopsworks.md#§7}]}
       hc-serving: {label: KServe とモデルレジストリ, kind: service, tier: diagram, x: 37, y: 8, realizes: [serving], description: モデルレジストリに登録し、KServe で配備する。推論リクエストは Kafka に記録できる。, evidence: [{type: doc, ref: docs/reference-hopsworks.md#§7}]}

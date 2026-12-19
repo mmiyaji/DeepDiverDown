@@ -1,5 +1,5 @@
 name: Debezium の基本アーキテクチャ
-description: 既存行と変更ログを CDC イベントとして配信し、保存したオフセットから再開する。
+description: 既存行と変更ログを CDC イベントとして配信する。初期スナップショットの完了後は、必要な論理スロットと WAL が残り、設定に合う有効なオフセットがあれば、その位置から再開できる。
 reference:
   objectives:
     - 初期スナップショットと変更ログ捕捉を区別する。
@@ -19,7 +19,7 @@ nodes:
   connector: {label: CDC コネクター, kind: worker, tier: flow, x: 6, y: 1.5, drill: debezium-snapshot-streaming, description: スナップショットと変更をイベント化する。, evidence: [{type: doc, ref: docs/reference-debezium.md#§2}, {type: doc, ref: docs/reference-debezium.md#§4}]}
   worker: {label: コネクター実行基盤, kind: service, tier: control, x: 5, y: 1.5, description: データ取り込みのタスクを起動・管理する。, evidence: [{type: doc, ref: docs/reference-debezium.md#§4}]}
   topic: {label: CDC イベントの配信先, kind: queue, tier: flow, x: 10, y: 1.5, description: CDC イベントを保持する。, evidence: [{type: doc, ref: docs/reference-debezium.md#§4}]}
-  offset: {label: CDC オフセット, kind: db, tier: control, x: 10, y: 1.5, drill: debezium-offset-recovery, description: ログの読み取り位置を保持する。, evidence: [{type: doc, ref: docs/reference-debezium.md#§5}]}
+  offset: {label: CDC オフセット, kind: db, tier: control, x: 10, y: 1.5, drill: debezium-offset-recovery, description: ログの読み取り位置を保持する。Kafka Connect の分散モードでは Kafka の内部オフセットトピック、スタンドアロンモードでは既定でローカルファイルを使う。, evidence: [{type: doc, ref: docs/reference-debezium.md#§5}]}
   consumer: {label: 下流のイベント処理, kind: service, tier: flow, x: 14, y: 1.5, description: 変更イベントを購読する。, evidence: [{type: doc, ref: docs/reference-debezium.md#§4}]}
 links:
   - {id: snapshot, from: database, to: connector, label: 初期スナップショット, evidence: [{type: doc, ref: docs/reference-debezium.md#§2}]}
@@ -68,7 +68,7 @@ implementations:
     nodes:
       aws-connect-eni: {label: Connect 用 ENI, kind: gateway, tier: flow, x: 3, y: 2.5, description: MSK Connect ワーカーを利用者サブネットに接続する。, management: {type: aws, scope: "AWS が ENI を管理し、利用者がサブネットとセキュリティグループを指定する。"}, evidence: [{type: doc, ref: docs/reference-debezium.md#§8}]}
       aws-lambda-eni: {label: Lambda 用 ENI, kind: gateway, tier: flow, x: 13, y: 2.5, description: Lambda のイベントソースマッピングが MSK への接続に用いる。, management: {type: aws, scope: "Lambda が作成または再利用し、MSK のサブネットとセキュリティグループの設定を使用する。"}, evidence: [{type: doc, ref: docs/reference-debezium.md#§8}]}
-      aws-rds: {label: RDS for PostgreSQL, svc: rds, kind: db, tier: flow, x: 0, y: 1.5, realizes: [database, logical], description: 注文テーブルを持ち、rds.logical_replication を有効にして論理レプリケーションを公開する。, management: {type: shared, scope: "AWS が RDS 基盤を運用し、利用者が DB と論理レプリケーション設定、権限を管理する。"}, evidence: [{type: doc, ref: docs/reference-debezium.md#§8}]}
+      aws-rds: {label: RDS for PostgreSQL, svc: rds, kind: db, tier: flow, x: 0, y: 1.5, realizes: [database, logical], description: 注文テーブルを持つ。静的パラメータ rds.logical_replication を有効にし、DB インスタンスを再起動して反映する。, management: {type: shared, scope: "AWS が RDS 基盤を運用し、利用者が DB と論理レプリケーション設定、権限を管理する。"}, evidence: [{type: doc, ref: docs/reference-debezium.md#§8}]}
       aws-connector: {label: Debezium Source Task, svc: mskconnect, kind: worker, tier: flow, x: 5, y: 1.5, replicas: 1, realizes: [connector], description: AWS が管理するワーカーで登録済みプラグインを実行し、利用者 VPC の接続用 ENI を介して RDS から pgoutput の変更を読む。, management: {type: shared, scope: "AWS がワーカーを運用し、利用者がコネクター設定とプラグインを指定する。"}, evidence: [{type: doc, ref: docs/reference-debezium.md#§8}]}
       aws-msk: {label: Amazon MSK, svc: msk, kind: queue, tier: flow, x: 10, y: 1.5, realizes: [topic, offset], description: CDC イベントのトピックと、コネクタのオフセットを保存するトピックを持つ。, management: {type: shared, scope: "AWS が MSK 基盤を運用し、利用者がトピックとアクセス権を管理する。"}, evidence: [{type: doc, ref: docs/reference-debezium.md#§8}]}
       aws-event-source: {label: Lambda マッピング, svc: lambda, kind: worker, tier: flow, x: 15, y: 1.5, description: Lambda 管理 VPC のマッピングが MSK のプライベートサブネットの Hyperplane ENI を介してトピックをポーリングする。, management: {type: shared, scope: "AWS がポーリング基盤を運用し、利用者がマッピングの設定を管理する。"}, evidence: [{type: doc, ref: docs/reference-debezium.md#§8}]}

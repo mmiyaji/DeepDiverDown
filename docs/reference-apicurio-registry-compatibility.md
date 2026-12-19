@@ -34,7 +34,7 @@ Apicurio Registry 3.4 の公式ドキュメントを基準に、スキーマの�
 | `FULL` | 直前の版 | 直前の版に対して、両方向を満たす。 |
 | `FULL_TRANSITIVE` | すべての版 | すべての版に対して両方向を満たす。最も厳しい。 |
 
-比較に使う版の範囲は、`DISABLED` の版を除き、`DEPRECATED` の版は含む。古い版が変更を縛るときは、その版を `DISABLED` にする。
+比較に使う版の範囲は、`DISABLED` の版を除き、`DEPRECATED` の版は含む。古い版を `DISABLED` にすると比較から外れるが、Registry からその内容を新たに取得する Consumer に影響し得る。
 
 ## 5. Avro の例：二世代前が残る場合
 
@@ -54,7 +54,7 @@ Apicurio Registry 3.4 の公式ドキュメントを基準に、スキーマの�
 
 ## 7. 運用での使い方
 
-- Confluent 互換 API の互換性確認は、COMPATIBILITY ルールがなければ `BACKWARD` だけを検査する。登録時には既定値を適用しない。
+- Confluent 互換 API の互換性チェック用エンドポイントは、適用する COMPATIBILITY ルールがなければ `BACKWARD` をフォールバックとして使う。このフォールバックはチェックのためのもので、スキーマ登録時の既定ルールにはならない。
 - CI では、`dryRun=true` で保存せずにルールの結果を確かめられる。公式資料は、CI での使い方を具体的には述べていない（未確認）。
 - 版の削除は、`apicurio.rest.deletion.artifact-version.enabled`（既定 `false`）を有効にしたときだけできる。
 

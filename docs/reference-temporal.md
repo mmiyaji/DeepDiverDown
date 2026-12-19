@@ -26,7 +26,7 @@ Temporal Service に決済 Activity の完了が記録された後で Workflow W
 
 ## 5. 外部決済の冪等性
 
-決済 Activity には決済操作を一意に識別するキーを渡し、再試行でも同じキーを送る。例の決済 API は同じキーで新たな決済を作らず、初回の成功結果を返す契約を持つ。外部状態と Activity の完了記録は別々に更新されるため、重複した副作用を防ぐには外部操作の冪等性が必要になる。
+決済 Activity には決済操作を一意に識別するキーを渡し、再試行でも同じキーを送る。例の決済 API は同じキーで新たな決済を作らず、初回の成功結果を返す契約を持つ。外部状態と Activity の完了記録は別々に更新されるため、重複を防ぐには例の決済先が同じ操作キーを受理する契約、または同等の重複排除が必要になる。この例は架空であり、実際の決済先での動作は検証していない。
 
 出典 [Temporal Activity Definition](https://docs.temporal.io/activity-definition)、[Temporal Retry Policy](https://docs.temporal.io/encyclopedia/retry-policies)
 

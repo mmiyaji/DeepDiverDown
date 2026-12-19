@@ -20,7 +20,7 @@ service ジョブに注文 API の task group と count を定義して登録す
 
 ## 4. 失敗時の置き換え
 
-既存 Allocation の停止・更新・移行や新規 Allocation の作成は、評価に対する scheduler の計画で決まる。サーバーが plan を処理して Allocation を作成し、クライアントがそれを受けて実行する。service ジョブの Deployment は update ブロックで許可した数ずつ変更を進め、健全性を監視して次の評価を発行する。
+既存 Allocation の停止・更新や新規 Allocation の作成は、Evaluation に対するスケジューラーの計画で決まる。クライアント上のタスク再起動は restart の対象。再起動の許容回数を超える失敗などでは reschedule に従い Allocation の再配置を試み、計画的なノード drain では migrate の設定を使う。別ノードでの起動や復旧時間は保証しない。service ジョブの Deployment は update ブロックの並列度や健全性の設定に従って進行する。
 
 出典 [How Nomad job scheduling works](https://developer.hashicorp.com/nomad/docs/concepts/scheduling/how-scheduling-works)・[Glossary](https://developer.hashicorp.com/nomad/docs/glossary)
 
@@ -62,3 +62,7 @@ service ジョブに注文 API の task group と count を定義して登録す
 - [Nomad と Consul の統合](https://developer.hashicorp.com/nomad/docs/networking/consul)
 - [Amazon ECR の認証](https://docs.aws.amazon.com/AmazonECR/latest/userguide/registry_auth.html)
 - [Amazon EBS ボリュームのアタッチ](https://docs.aws.amazon.com/ebs/latest/userguide/ebs-attaching-volume.html)
+
+- [Nomad rescheduling policy](https://developer.hashicorp.com/nomad/docs/job-specification/reschedule)
+- [Nomad migration policy](https://developer.hashicorp.com/nomad/docs/job-specification/migrate)
+- [Nomad update policy](https://developer.hashicorp.com/nomad/docs/job-specification/update)

@@ -2,7 +2,7 @@
 
 ## 1. 概要と分岐の経緯
 
-Valkey はメモリ上でキーと値を扱うデータストアである。Linux Foundation が 2024 年 3 月 28 日に設立の意向を発表し、Redis 7.2.4 を土台に BSD 3-clause ライセンスで開発を続けるとした。背景は Redis が 2024 年に（7.4 以降を） RSALv2 と SSPLv1 のデュアルライセンスに変えたこと。AWS、Google Cloud、Oracle、Ericsson、Snap が支援を表明した。ガバナンスは Linux Foundation 配下のオープンな運営で、技術委員会には Redis の元コントリビューターが含まれる。Redis との共通点（データ型、TTL、eviction など）は [reference-redis.md](reference-redis.md) に譲り、この資料は Valkey 固有の点を扱う。
+Valkey はメモリ上でキーと値を扱うデータストアである。Linux Foundation が 2024 年 3 月 28 日に設立の意向を発表し、Redis 7.2.4 を土台に BSD 3-clause ライセンスで開発を続けるとした。背景は Redis 7.4 系の RSALv2・SSPLv1 へのライセンス変更であり、Redis 8 以降で AGPLv3 が選択肢に加わったこととは時期が異なる。AWS、Google Cloud、Oracle、Ericsson、Snap が支援を表明した。ガバナンスは Linux Foundation 配下のオープンな運営で、技術委員会には Redis の元コントリビューターが含まれる。Redis と共通するデータ型、TTL、eviction などは [reference-redis.md](reference-redis.md) を参照し、ここでは Valkey 固有の点を扱う。
 
 - [Linux Foundation Launches Open Source Valkey Community](https://linuxfoundation.org/press/linux-foundation-launches-open-source-valkey-community)
 - [Valkey FAQ](https://valkey.io/topics/faq/)（商標が LF Projects, LLC に属すると記載。分岐の理由は別ページへの参照のみ）
@@ -10,7 +10,7 @@ Valkey はメモリ上でキーと値を扱うデータストアである。Linu
 
 ## 2. I/O スレッド
 
-Valkey 8.0 で I/O スレッドの扱いが変わった。コマンドの実行はメインスレッドだけが行い、クライアントからの読み取りとパース、応答の書き込み、`epoll_wait`、メモリ解放を I/O スレッドへ渡す。メインスレッドは負荷に応じて動かす I/O スレッドの数を調整し、同じクライアントを同じスレッドに割り当てて局所性を保つ。AWS の測定（EC2 C7g.16xlarge、I/O スレッド 8、3M キー、512 バイトの値、650 クライアント、SET）では、Valkey 7.2 の 360K req/s が 1.19M req/s になり、平均レイテンシは 1.792 ms から 0.542 ms になった。この数値はプリフェッチの改善を含む。設定ディレクティブ名は取得した記事に記載がなく未確認。
+Valkey 8.0 では 7.2 系に既にあった I/O スレッドの実装を刷新した。コマンドの実行はメインスレッドで行い、クライアント読み取り・パース、応答書き込み、`epoll_wait`、メモリ解放などを I/O スレッドに分担させる。プロジェクトの測定例（AWS EC2 C7g.16xlarge、I/O スレッド 8、300 万キー、512 バイトの値、650 クライアントによる順次 SET）では、7.2 の 36 万から 119 万 req/s、平均 1.792 から 0.542 ms と報告された。プリフェッチ改善を含む測定例で、他の構成の性能は保証しない。io-threads の動作と値は採用版で確認する。
 
 - [Valkey 8.0 GA](https://valkey.io/blog/valkey-8-ga/)
 - [Unlock one million RPS](https://valkey.io/blog/unlock-one-million-rps/)
@@ -55,3 +55,6 @@ Redis OSS 7.2 とそれ以前の OSS 版との互換性を保つ。RESP2 と RES
 | クラスタ | ハッシュスロットの分担は各プライマリ、ノード間のゴシップはクラスタバス（プライマリ B を含む） |
 
 利用者が自前のサーバーで Valkey、OS、ディスクを運用する構成。公式資料に基づく代表例であり、導入事例や動作検証済みの構成ではない。図はプライマリ 2 台に省略しており、実運用の台数・スロットの割り当て・認証、TLS は未確認。
+- [Redis license by release family](https://redis.io/legal/licenses/)
+- [Valkey 8.0 I/O threading benchmark](https://valkey.io/blog/unlock-one-million-rps/)
+- [Valkey connection threading](https://valkey.io/blog/managing-connection-storms-in-valkey-at-scale/)

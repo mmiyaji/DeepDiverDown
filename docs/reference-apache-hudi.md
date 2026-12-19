@@ -2,19 +2,19 @@
 
 ## 1. 更新イベントの取り込み
 
-Hudi は更新・挿入・削除をテーブルのコミットとして取り込み、ストレージ上のファイルを世代管理する。CDC や増分処理では、コミットのタイムラインを下流処理の入力にできる。出典 [Hudi Concepts](https://hudi.apache.org/docs/concepts/)
+Hudi は更新・挿入・削除をテーブルのコミットとして取り込み、ストレージ上のファイルを世代管理する。増分クエリや CDC クエリでは、コミットのタイムラインを使って読み取る範囲を決める。出典 [Hudi Concepts](https://hudi.apache.org/docs/concepts/)
 
 ## 2. Copy-on-Write
 
-Copy-on-Write（CoW）は更新時に列指向のベースファイルを書き換える。読み取りはベースファイルだけで済むため読み取り性能を優先するが、更新時の I/O は大きくなる。出典 [Hudi Concepts](https://hudi.apache.org/docs/concepts/)
+Copy-on-Write（CoW）は更新の影響を受けるファイルグループに、新しい列指向のベースファイルを書く。Snapshot query はベースファイルだけを読むため、読み取り時のマージは不要だが、更新時の書き込み I/O は増えやすい。出典 [Hudi Concepts](https://hudi.apache.org/docs/concepts/)
 
 ## 3. Merge-on-Read
 
-Merge-on-Read（MoR）はベースファイルに加えてログファイルへ更新を追記し、読み取り時にマージする。必要に応じてコンパクションでログを新しいベースファイルへ反映し、書き込みレイテンシーと読み取りコストを調整する。出典 [Hudi Concepts](https://hudi.apache.org/docs/concepts/)
+この Merge-on-Read（MoR）の例では、既存レコードの更新をデルタログに追記する。Snapshot query はベースファイルとログを読み取り時に論理的にマージし、新しいベースファイルは書かない。コンパクションはマージ結果を新しいベースファイルとして保存する。図はデルタログ内の Avro データブロックの例で、ブロック形式は `hoodie.logfile.data.block.format` で Avro、HFile、Parquet から選べる。出典 [Hudi Concepts](https://hudi.apache.org/docs/concepts/)・[Hudi Configurations](https://hudi.apache.org/docs/configurations/)
 
 ## 4. タイムラインとクエリ
 
-Snapshot query はコミット済みの最新状態を読み、Incremental query は指定したコミット以降の変更を読む。MoR の Read Optimized query はベースファイルだけを読み、コンパクション後の状態を使う。出典 [Hudi Concepts](https://hudi.apache.org/docs/concepts/)
+Snapshot query はコミット済みの最新状態を読む。増分クエリの `latest_state` は指定範囲で変更されたキーの最新値を返すが、各変更イベントを返すわけではない。CDC クエリは、CDC を利用できる表で、範囲内の挿入・更新・削除を変更前後の値や操作種別とともに返す。Hudi 1.0 からは増分・CDC クエリの範囲と対応するチェックポイントに、要求時刻ではなくコミット完了時刻を使う。下の実装例に適用するときは Hudi の実行バージョンと表のバージョンを確認する。MoR の Read Optimized query は利用可能な最新のベースファイルだけを読み、デルタログにしかない更新は返さない。出典 [Hudi Concepts](https://hudi.apache.org/docs/concepts/)・[Hudi SQL Queries](https://hudi.apache.org/docs/sql_queries/)
 
 ## 5. シナリオの見方
 
