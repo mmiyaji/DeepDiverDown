@@ -339,8 +339,10 @@ function linkTiming(l) {
 }
 function timingLabel(l) {
   const timing = linkTiming(l);
-  return timing === true ? '同期' : timing === false ? '非同期' : '';
+  return timing === true ? ui('同期', 'Sync') : timing === false ? ui('非同期', 'Async') : '';
 }
+
+const replicaBadgeText = count => ui(`${count}台`, `×${count}`);
 
 /* ================= モード → 見た目 ================= */
 function decorate() {
@@ -351,7 +353,7 @@ function decorate() {
     Object.keys(ns).forEach(id => nodes.includes(id) ? ns[id].outline = true : ns[id].dim = true);
     allLinks().forEach(l => links.includes(l.id) ? Object.assign(ls[l.id], { on: true, color: '--view-accent' }) : ls[l.id].dim = true);
   };
-  Object.entries(N).forEach(([id, n]) => { if ((n.replicas ?? 1) > 1 && n.replicas < 99) ns[id].badge = { text: `${n.replicas}台`, tone: 'replicas' }; });
+  Object.entries(N).forEach(([id, n]) => { if ((n.replicas ?? 1) > 1 && n.replicas < 99) ns[id].badge = { text: replicaBadgeText(n.replicas), tone: 'replicas' }; });
 
   if (st.mode === 'scenario' && M.scenarios?.length) {
     const current = new Set(M.scenarios[st.scen].steps[st.step].links);
@@ -545,9 +547,9 @@ function projectState(ns, ls) {
   for (const [vid, parts] of Object.entries(P.from)) {
     const s = nsV[vid] = Views.mergeNode(parts.map(p => ns[p]));
     const n = P.nodes[vid];
-    if (n.impl) s.badge = Views.implementationBadge(s.badge, n.replicas);
-    if (st.view === 'network' && s.badge?.tone === 'replicas' && n.replicas < 99) s.badge = { text: `${n.replicas}台`, tone: 'replicas' }; // AZ ごとの台数
-    if (parts.length > 1 && !s.badge) s.badge = { text: `${parts.length} ${n.impl ? '機能' : '部品'}` };
+    if (n.impl) s.badge = Views.implementationBadge(s.badge, n.replicas, replicaBadgeText);
+    if (st.view === 'network' && s.badge?.tone === 'replicas' && n.replicas < 99) s.badge = { text: replicaBadgeText(n.replicas), tone: 'replicas' }; // AZ ごとの台数
+    if (parts.length > 1 && !s.badge) s.badge = { text: ui(`${parts.length} ${n.impl ? '機能' : '部品'}`, `${parts.length} ${n.impl ? 'functions' : 'components'}`) };
     if (st.sel && (vid === st.sel || parts.includes(st.sel))) s.outline = true;
   }
   for (const l of P.links) {

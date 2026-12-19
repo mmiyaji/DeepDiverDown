@@ -54,14 +54,14 @@ const checks={};
 const done={};
 const jp=/[\u3041-\u3096\u30a1-\u30fa\u3400-\u9fff]/u;
 let category;
-const check=async(name,f)=>{try{await f();checks[name]='pass';}catch(e){checks[name]=e.message.split('\n')[0];console.log('FAIL',name,checks[name]);}};
+const check=async(name,f)=>{try{await f();checks[name]='pass';}catch(e){checks[name]=e.message.split('\n').slice(0,6).join('\n');console.log('FAIL',name,checks[name]);}};
 async function sweep(name,locale,w,liveSwitch){
  const rows=[],errors=[],failed=[], skipped=[];
  const c=await browser.newContext({locale,viewport:{width:w,height:w<500?844:900},serviceWorkers:'block'});
  const p=await c.newPage();
  p.setDefaultTimeout(12000);p.setDefaultNavigationTimeout(30000);
- p.on('pageerror',e=>errors.push(e.message));
- p.on('response',r=>{if(r.url().startsWith(origin)&&r.status()>=400&&!new URL(r.url()).pathname.startsWith('/api/'))failed.push([r.status(),new URL(r.url()).pathname]);});
+ p.on('pageerror',e=>{errors.push(e.stack || e.message);console.log('PAGEERROR',name,p.url(),e.stack || e.message);});
+ p.on('response',r=>{if(r.url().startsWith(origin)&&r.status()>=400&&!/^\/(?:api\/|favicon\.ico$)/.test(new URL(r.url()).pathname))failed.push([r.status(),new URL(r.url()).pathname]);});
  outItems.push({name,w,locale,rows,errors,failed,skipped});
 
  let navId=0;
@@ -159,7 +159,7 @@ async function sweep(name,locale,w,liveSwitch){
  await check(name+'-category',async()=>{await go('/index.html#/c/'+encodeURIComponent(category.domain)+'/'+encodeURIComponent(category.category),'.cat-card .cat-open');await close();await scan('category');});
  if(w>=500){
   await check(name+'-viewer-settings',async()=>{await go('/index.html#/m/spark/struct?d=2','#panel h3');await close();await openClick('button[data-act="settings"]');await p.locator('#settings').waitFor();await openClick('#settings [data-pane="about"]');await p.locator('#about-body details summary').first().waitFor({state:'attached'});for(const el of await p.locator('#about-body details:not([open]) > summary').all())if(await el.isVisible())await el.click();await scan('settings-about','#modal');await openClick('#settings [data-pane="review"]');await scan('settings-review','#modal');await close();});
-  await check(name+'-compare',async()=>{await go('/index.html#/m/spark/struct?d=2','#panel h3');await close();await p.locator('#compare-entry').waitFor();await openClick('#compare-entry');await p.locator('#modal.reference-comparison .ref-compare-selectors').waitFor({state:'attached'});await scan('compare','#modal',true);await close();});
+  await check(name+'-compare',async()=>{await go('/index.html#/m/spark/struct?d=2','#panel h3');await close();await p.locator('#compare-entry').waitFor();await openClick('#compare-entry');await p.locator('#modal .ref-compare-options').waitFor();await scan('compare-choices','#modal');await openClick('#modal .ref-candidate');await p.locator('#modal .ref-compare-table').waitFor();await p.waitForFunction(()=>document.querySelector('#modal .ref-compare-table tbody')?.childElementCount>0);await scan('compare-table','#modal',true);await close();});
  }
  done[name]=true;await c.close();
 }
