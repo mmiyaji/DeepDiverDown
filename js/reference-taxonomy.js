@@ -78,7 +78,21 @@ const labels = {
     "ストリーミングデータベース": "Streaming Databases",
     "LLM アプリの可観測性": "LLM Application Observability",
     "OTA 更新サーバー": "OTA Update Servers",
-    "メモリ上のデータ交換": "In-Memory Data Exchange"
+    "メモリ上のデータ交換": "In-Memory Data Exchange",
+    "車載ソフトウェアの標準": "Automotive Software Standards",
+    "車載アプリの基盤": "Automotive Application Platforms",
+    "エッジの実行基盤": "Edge Runtime Platforms",
+    "アプリとインフラの監視": "Application and Infrastructure Monitoring",
+    "Kubernetes のディストリビューション": "Kubernetes Distributions",
+    "コンテナのオーケストレーター": "Container Orchestrators",
+    "GitOps によるデプロイ": "Deployment with GitOps",
+    "インフラのコード化": "Infrastructure as Code",
+    "外部データの取り込みと再開": "External Data Ingestion and Resumption",
+    "ストリーム処理の状態管理": "State Management in Stream Processing",
+    "クエリ性能の診断": "Query Performance Diagnostics",
+    "クラスタリングと読み飛ばし": "Clustering and Data Skipping",
+    "カタログが発行する一時認証情報": "Temporary Credentials Issued by Catalogs",
+    "組織間のデータ共有": "Cross-Organization Data Sharing"
   },
   "tags": {
     "パターン": "Patterns",
@@ -126,7 +140,12 @@ const labels = {
 
 export function taxonomyLabel(field, value, locale) {
   const dictionary = Object.hasOwn(labels, field) ? labels[field] : null;
-  return dictionary && Object.hasOwn(dictionary, value) ? ui(value, dictionary[value], locale) : value;
+  if (dictionary && Object.hasOwn(dictionary, value)) return ui(value, dictionary[value], locale);
+  // Comparison groups can use the category itself when there is no explicit topic.
+  if (field === 'compare' && Object.hasOwn(labels.category, value)) {
+    return ui(value, labels.category[value], locale);
+  }
+  return value;
 }
 
 export function taxonomyLabels(field, values, locale) {

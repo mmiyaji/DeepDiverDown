@@ -224,7 +224,6 @@ export class Scene3D {
     if (!this.miniEl) {
       this.miniEl = document.createElement('button');
       this.miniEl.className = 'minimap'; this.miniEl.type = 'button';
-      this.miniEl.title = '全体図：クリックした場所へ移動';
       const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
       svg.setAttribute('viewBox', '0 0 100 100');
       svg.setAttribute('preserveAspectRatio', 'none');
@@ -238,6 +237,7 @@ export class Scene3D {
       });
       this.el.appendChild(this.miniEl);
     }
+    this.miniEl.title = ui('全体図：クリックした場所へ移動', 'Minimap: click to move to that location');
     this.miniEl.hidden = !on;
   }
   updateMinimapCamera() {
@@ -1457,8 +1457,8 @@ export class Scene3D {
       mark.classList.add('comparison-mark');
       mark.dataset.roleNumber = String(number);
       mark.textContent = number ? String(number) + (difference ? '△' : '') : '◇';
-      mark.title = number ? `共通の役割 ${number}・${role}` : role;
-      if (difference) mark.title += '・' + difference;
+      mark.title = number ? ui(`共通の役割 ${number}・${role}`, `Shared role ${number} · ${role}`) : role;
+      if (difference) mark.title += ui('・', ' · ') + difference;
       mark.setAttribute('aria-hidden', 'true');
       return mark;
     }
@@ -1518,7 +1518,7 @@ export class Scene3D {
     card.setAttribute('aria-label', s.label);
     if (s.comparisonRole) {
       const [number, role, difference] = s.comparisonRole;
-      card.setAttribute('aria-label', [s.label, number ? `共通の役割 ${number}・${role}` : role, difference].filter(Boolean).join('・'));
+      card.setAttribute('aria-label', [s.label, number ? ui(`共通の役割 ${number}・${role}`, `Shared role ${number} · ${role}`) : role, difference].filter(Boolean).join(ui('・', ' · ')));
     }
     card.style.opacity = s.opacity < 0.5 ? 0.4 : 1;
     if (s.selected) card.dataset.selected = 'true';

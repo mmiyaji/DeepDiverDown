@@ -1,6 +1,6 @@
 import { taxonomyLabel, taxonomyLabels } from './reference-taxonomy.js';
 import { fetchLocalized, reloadLocalizedContent } from './localized-assets.js';
-import { ui } from './ui-language.js';
+import { language, ui } from './ui-language.js';
 import { applyAppearance, loadSettings } from './settings.js';
 
 applyAppearance(loadSettings());
@@ -22,7 +22,12 @@ const narrow = matchMedia('(max-width: 760px)');
 const candidatesPath = 'docs/reference-modern-data-stack-candidates.md';
 const validDocument = path => path === 'README.md' || /^docs\/[a-z0-9-]+\.md$/.test(path);
 const projectReadme = hash => {
-  const url = new URL('https://github.com/mmiyaji/DeepDiverDown/blob/main/README.md');
+  const repository = 'https://github.com/mmiyaji/DeepDiverDown/blob/main/';
+  let anchor = hash;
+  try { anchor = decodeURIComponent(hash); } catch { /* Continue with the original fragment. */ }
+  // This section moved out of the README. Preserve links in previously published materials.
+  const path = anchor === '#アーキテクチャリファレンス' ? 'guides/viewer.md' : language() === 'ja' ? 'README.ja.md' : 'README.md';
+  const url = new URL(path, repository);
   url.hash = hash;
   return url.href;
 };
