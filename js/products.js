@@ -34,8 +34,9 @@ export const productOf = id => PRODUCTS.find(p => p.match.test(id))?.name || nul
 // 製品ではなく、考え方・設計パターン・トレンドを扱う図
 export function isConcept(entry) {
   if (productOf(entry.id)) return false;
-  const tags = entry.tags || [];
-  return tags.includes('概念') || tags.includes('パターン') || entry.reference?.kind === '設計パターン・ユースケース'
+  const tags = entry.sourceTags ?? entry.tags ?? [];
+  const kind = Object.hasOwn(entry, 'sourceReferenceKind') ? entry.sourceReferenceKind : entry.reference?.kind;
+  return tags.includes('概念') || tags.includes('パターン') || kind === '設計パターン・ユースケース'
     || /^(dwh|trend|semantic|time-series|geospatial)-/.test(entry.id);
 }
 
@@ -43,7 +44,7 @@ export function isConcept(entry) {
 export function productName(entry) {
   const known = productOf(entry.id);
   if (known) return known;
-  const name = entry.name || entry.id;
+  const name = entry.sourceName || entry.name || entry.id;
   const head = name.split(/\s*(?:の|：|:)\s*/)[0].trim();
   return head && head.length < name.length && head.length <= 32 ? head : name;
 }

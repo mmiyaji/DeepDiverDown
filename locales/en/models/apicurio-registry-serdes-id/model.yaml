@@ -1,0 +1,1175 @@
+{
+  "name": "Apicurio Registry: Passing schema IDs with SerDes",
+  "description": "Trace the serializer choosing artifact coordinates and attaching an ID, and the deserializer using that ID to fetch the writer schema.",
+  "reference": {
+    "objectives": [
+      "Explain the order of coordinate selection, lookup, registration, and writing the ID.",
+      "Distinguish contentId from globalId, and payload IDs from header IDs.",
+      "Trace fetching the writer schema by ID with caching, retries, and fallback."
+    ],
+    "sources": [
+      {
+        "title": "Validating Kafka messages using SerDes in Java clients",
+        "url": "https://www.apicur.io/registry/docs/apicurio-registry/3.4.x/getting-started/assembly-using-kafka-client-serdes.html"
+      },
+      {
+        "title": "Configuring Kafka SerDes in Java clients",
+        "url": "https://www.apicur.io/registry/docs/apicurio-registry/3.4.x/getting-started/assembly-configuring-kafka-client-serdes.html"
+      },
+      {
+        "title": "Apicurio Registry concepts and glossary",
+        "url": "https://www.apicur.io/registry/docs/apicurio-registry/3.4.x/getting-started/assembly-registry-concepts-glossary.html"
+      },
+      {
+        "title": "Installing Apicurio Registry storage on OpenShift",
+        "url": "https://www.apicur.io/registry/docs/apicurio-registry/3.4.x/getting-started/assembly-installing-registry-storage-openshift.html"
+      }
+    ]
+  },
+  "sources": [
+    "docs/reference-apicurio-registry-serdes-id.md"
+  ],
+  "evidence": [
+    {
+      "type": "doc",
+      "ref": "docs/reference-apicurio-registry-serdes-id.md#§1"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-apicurio-registry-serdes-id.md#§2"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-apicurio-registry-serdes-id.md#§3"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-apicurio-registry-serdes-id.md#§4"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-apicurio-registry-serdes-id.md#§5"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-apicurio-registry-serdes-id.md#§6"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-apicurio-registry-serdes-id.md#§7"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-apicurio-registry-serdes-id.md#§8"
+    }
+  ],
+  "tiers": [
+    {
+      "id": "flow",
+      "label": "Write and read",
+      "z": 0,
+      "size": [
+        30,
+        8
+      ]
+    }
+  ],
+  "nodes": {
+    "producer": {
+      "label": "Producer application",
+      "kind": "worker",
+      "tier": "flow",
+      "x": 0,
+      "y": 1,
+      "replicas": 2,
+      "description": "Creates an Order record and passes it to the serializer.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apicurio-registry-serdes-id.md#§1"
+        }
+      ]
+    },
+    "serializer": {
+      "label": "Serializer",
+      "kind": "worker",
+      "tier": "flow",
+      "x": 5,
+      "y": 1,
+      "replicas": 2,
+      "description": "Chooses coordinates, attaches the writer schema ID, and encodes the record.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apicurio-registry-serdes-id.md#§2"
+        }
+      ]
+    },
+    "s-resolver": {
+      "label": "Producer-side SchemaResolver",
+      "kind": "service",
+      "tier": "flow",
+      "x": 5,
+      "y": 4.5,
+      "replicas": 2,
+      "description": "Looks up or registers schemas according to find-latest and auto-register and caches results for check-period-ms.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apicurio-registry-serdes-id.md#§3"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-apicurio-registry-serdes-id.md#§6"
+        }
+      ]
+    },
+    "registry": {
+      "label": "Registry API",
+      "kind": "service",
+      "tier": "flow",
+      "x": 12,
+      "y": 3,
+      "replicas": 2,
+      "description": "Returns the latest version by coordinates and schema content by ID. Storage holds the content associated with the ID.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apicurio-registry-serdes-id.md#§5"
+        }
+      ]
+    },
+    "topic": {
+      "label": "Kafka topic (ID and Avro data)",
+      "kind": "queue",
+      "tier": "flow",
+      "x": 18,
+      "y": 1,
+      "replicas": 2,
+      "description": "The payload contains the magic byte, ID, and data in that order. With headers.enabled, the ID goes in a header.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apicurio-registry-serdes-id.md#§4"
+        }
+      ]
+    },
+    "deserializer": {
+      "label": "Deserializer",
+      "kind": "worker",
+      "tier": "flow",
+      "x": 23,
+      "y": 1,
+      "replicas": 2,
+      "description": "With an enabled header handler, look for a header reference first. Without one, check the payload magic byte. Use the resolved ID to fetch the writer schema and decode.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apicurio-registry-serdes-id.md#§5"
+        }
+      ]
+    },
+    "d-resolver": {
+      "label": "Consumer-side SchemaResolver",
+      "kind": "service",
+      "tier": "flow",
+      "x": 23,
+      "y": 4.5,
+      "replicas": 2,
+      "description": "Fetches the schema by ID and caches it. By default, the 3.4.1 cache layer retries only HTTP 429, up to retry-count times.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apicurio-registry-serdes-id.md#§5"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-apicurio-registry-serdes-id.md#§6"
+        }
+      ]
+    },
+    "fallback": {
+      "label": "Fallback artifact",
+      "kind": "policy",
+      "tier": "flow",
+      "x": 28,
+      "y": 4.5,
+      "replicas": 2,
+      "description": "The group-id, artifact-id, and version selected by fallback.provider. Used only on retrieval failure.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apicurio-registry-serdes-id.md#§5"
+        }
+      ]
+    },
+    "consumer": {
+      "label": "Consumer application",
+      "kind": "worker",
+      "tier": "flow",
+      "x": 28,
+      "y": 1,
+      "replicas": 2,
+      "description": "Receives the decoded record using the reader schema.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apicurio-registry-serdes-id.md#§7"
+        }
+      ]
+    }
+  },
+  "links": [
+    {
+      "id": "produce",
+      "from": "producer",
+      "to": "serializer",
+      "label": "Pass records",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apicurio-registry-serdes-id.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "s-lookup",
+      "from": "serializer",
+      "to": "s-resolver",
+      "label": "Request a schema by coordinates",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apicurio-registry-serdes-id.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "s-find",
+      "from": "s-resolver",
+      "to": "registry",
+      "label": "Look up the latest version or register if missing",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apicurio-registry-serdes-id.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "write",
+      "from": "serializer",
+      "to": "topic",
+      "label": "Send ID and data",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apicurio-registry-serdes-id.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "consume",
+      "from": "topic",
+      "to": "deserializer",
+      "label": "Fetch the record",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apicurio-registry-serdes-id.md#§5"
+        }
+      ]
+    },
+    {
+      "id": "d-lookup",
+      "from": "deserializer",
+      "to": "d-resolver",
+      "label": "Request the schema by ID",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apicurio-registry-serdes-id.md#§5"
+        }
+      ]
+    },
+    {
+      "id": "d-fetch",
+      "from": "d-resolver",
+      "to": "registry",
+      "label": "Fetch by ID on a cache miss",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apicurio-registry-serdes-id.md#§5"
+        }
+      ]
+    },
+    {
+      "id": "use-fallback",
+      "from": "d-resolver",
+      "to": "fallback",
+      "label": "Fallback on retrieval failure",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apicurio-registry-serdes-id.md#§5"
+        }
+      ]
+    },
+    {
+      "id": "deliver",
+      "from": "deserializer",
+      "to": "consumer",
+      "label": "Pass the decoded record",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apicurio-registry-serdes-id.md#§7"
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "write-path",
+      "label": "The serializer writes the ID",
+      "visual": "wire",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apicurio-registry-serdes-id.md#§4"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "produce",
+            "s-lookup"
+          ],
+          "note": "TopicIdStrategy derives artifactId from the topic name and requests the schema from SchemaResolver.",
+          "blocks": {
+            "value": [],
+            "headers": []
+          }
+        },
+        {
+          "links": [
+            "s-find"
+          ],
+          "note": "find-latest looks up the latest version. With auto-register disabled, no schema is registered. Results are cached for check-period-ms."
+        },
+        {
+          "links": [
+            "write"
+          ],
+          "note": "By default, the payload contains the magic byte, ID, and Avro data in that order.",
+          "blocks": {
+            "value": [
+              {
+                "id": "magic",
+                "label": "Magic byte",
+                "k": 0
+              },
+              {
+                "id": "id",
+                "label": "contentId (four bytes)",
+                "k": 1
+              },
+              {
+                "id": "data",
+                "label": "Avro data",
+                "k": 2
+              }
+            ],
+            "headers": []
+          },
+          "highlight": [
+            "id"
+          ]
+        },
+        {
+          "links": [
+            "write"
+          ],
+          "note": "With headers.enabled=true, put the ID in a header and only the data in the payload.",
+          "blocks": {
+            "value": [
+              {
+                "id": "data",
+                "label": "Avro data",
+                "k": 2
+              }
+            ],
+            "headers": [
+              {
+                "id": "hid",
+                "label": "ID (header key unverified)",
+                "k": 1
+              }
+            ]
+          },
+          "highlight": [
+            "hid"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "read-path",
+      "label": "The deserializer reads by ID",
+      "visual": "decode",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apicurio-registry-serdes-id.md#§5"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "write"
+          ],
+          "note": "An order written using the v1 writer schema remains in the topic.",
+          "blocks": {
+            "registered": [
+              {
+                "id": "v1",
+                "label": "v1 · id",
+                "k": 0
+              },
+              {
+                "id": "v2",
+                "label": "v2 · currency = JPY",
+                "k": 1
+              }
+            ],
+            "topic": [
+              {
+                "id": "old",
+                "label": "v1 ID and Avro",
+                "k": 0
+              }
+            ],
+            "consumer": []
+          },
+          "highlight": [
+            "old"
+          ]
+        },
+        {
+          "links": [
+            "consume",
+            "d-lookup",
+            "d-fetch"
+          ],
+          "note": "Use the record ID to fetch the v1 writer schema. The result is cached by ID without expiration.",
+          "highlight": [
+            "v1",
+            "old"
+          ]
+        },
+        {
+          "links": [
+            "use-fallback"
+          ],
+          "note": "If normal schema resolution fails, a configured fallback.provider can supply an alternate reference."
+        },
+        {
+          "links": [
+            "deliver"
+          ],
+          "note": "When a v2 reader reads v1 data, it fills the missing currency with the v2 default, JPY.",
+          "blocks": {
+            "registered": [
+              {
+                "id": "v1",
+                "label": "v1 · id",
+                "k": 0
+              },
+              {
+                "id": "v2",
+                "label": "v2 · currency = JPY",
+                "k": 1
+              }
+            ],
+            "topic": [
+              {
+                "id": "old",
+                "label": "v1 ID and Avro",
+                "k": 0
+              }
+            ],
+            "consumer": [
+              {
+                "id": "value",
+                "label": "#42 · JPY",
+                "k": 1,
+                "from": [
+                  "old"
+                ]
+              }
+            ]
+          },
+          "highlight": [
+            "value"
+          ]
+        }
+      ]
+    }
+  ],
+  "requirements": [
+    {
+      "id": "BR-01",
+      "kind": "rule",
+      "title": "Recover the writer schema by ID",
+      "text": "Interpret each record retained in Kafka with the writer schema used to encode it.",
+      "links": [
+        "write",
+        "consume",
+        "d-lookup",
+        "d-fetch"
+      ],
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apicurio-registry-serdes-id.md#§5"
+        }
+      ]
+    },
+    {
+      "id": "BR-02",
+      "kind": "rule",
+      "title": "Reduce registry lookups through caching",
+      "text": "Coordinate lookups are cached for check-period-ms; ID lookups have no expiration.",
+      "links": [
+        "s-find",
+        "d-fetch"
+      ],
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apicurio-registry-serdes-id.md#§6"
+        }
+      ]
+    }
+  ],
+  "unknowns": [
+    {
+      "id": "UNK-01",
+      "text": "The 3.4.1 payload magic byte is 0x00. Header settings and interoperability across client combinations were not tested.",
+      "refs": [
+        "topic"
+      ]
+    },
+    {
+      "id": "UNK-02",
+      "text": "The reviewed official documentation did not describe a dedicated reader-schema setting or how a Specific reader selects its schema.",
+      "refs": [
+        "deserializer",
+        "consumer"
+      ]
+    },
+    {
+      "id": "UNK-03",
+      "text": "The sources do not prescribe whether event topics and kafkasql-journal share a Kafka cluster, broker counts and authentication, or pod counts.",
+      "refs": [
+        "topic",
+        "registry"
+      ]
+    }
+  ],
+  "gates": {
+    "maxDrift": 0,
+    "maxHigh": 0
+  },
+  "blocks": [
+    {
+      "id": "wire",
+      "title": "Inside the Kafka record",
+      "note": "Compares payload IDs with the headers.enabled=true example. The payload magic byte is 0x00 in 3.4.1.",
+      "legend": {
+        "0": "Magic byte",
+        "1": "Schema ID",
+        "2": "Avro data"
+      },
+      "lanes": [
+        {
+          "id": "value",
+          "label": "Record value",
+          "node": "topic"
+        },
+        {
+          "id": "headers",
+          "label": "Record headers",
+          "node": "topic",
+          "optional": true
+        }
+      ],
+      "items": {
+        "value": [],
+        "headers": []
+      }
+    },
+    {
+      "id": "decode",
+      "title": "Fetch v1 using the Kafka record ID",
+      "note": "Example in which the reader uses v2 and the record ID is assumed to be a contentId.",
+      "legend": {
+        "0": "v1 contents",
+        "1": "v2 fields"
+      },
+      "lanes": [
+        {
+          "id": "registered",
+          "label": "Registry",
+          "node": "registry"
+        },
+        {
+          "id": "topic",
+          "label": "Kafka history",
+          "node": "topic"
+        },
+        {
+          "id": "consumer",
+          "label": "v2 consumer",
+          "node": "consumer"
+        }
+      ],
+      "items": {
+        "registered": [
+          {
+            "id": "v1",
+            "label": "v1 · id",
+            "k": 0
+          },
+          {
+            "id": "v2",
+            "label": "v2 · currency = JPY",
+            "k": 1
+          }
+        ],
+        "topic": [],
+        "consumer": []
+      }
+    }
+  ],
+  "implementations": [
+    {
+      "id": "apicurio-serdes-k8s-kafkasql",
+      "label": "On-premises Kubernetes, Kafka, and KafkaSQL",
+      "description": "Example: Producer and consumer pods on Kubernetes and the KafkaSQL registry share Kafka in the customer's data center.",
+      "sources": [
+        {
+          "title": "Configuring Kafka SerDes in Java clients",
+          "url": "https://www.apicur.io/registry/docs/apicurio-registry/3.4.x/getting-started/assembly-configuring-kafka-client-serdes.html"
+        },
+        {
+          "title": "Installing Apicurio Registry storage on OpenShift",
+          "url": "https://www.apicur.io/registry/docs/apicurio-registry/3.4.x/getting-started/assembly-installing-registry-storage-openshift.html"
+        },
+        {
+          "title": "Deploying Apicurio Registry for high availability",
+          "url": "https://www.apicur.io/registry/docs/apicurio-registry/3.4.x/getting-started/assembly-registry-high-availability.html"
+        },
+        {
+          "title": "Deploying Apicurio Registry using the Operator",
+          "url": "https://www.apicur.io/registry/docs/apicurio-registry/3.4.x/getting-started/assembly-deploying-registry-operator.html"
+        }
+      ],
+      "tiers": [
+        {
+          "id": "pods",
+          "label": "Kubernetes pods",
+          "z": 1,
+          "size": [
+            22,
+            8
+          ]
+        },
+        {
+          "id": "kafka",
+          "label": "Kafka",
+          "z": 0,
+          "size": [
+            22,
+            5
+          ]
+        }
+      ],
+      "nodes": {
+        "apicurio-serdes-producer": {
+          "label": "Producer Pod（Java・Serializer）",
+          "kind": "worker",
+          "tier": "pods",
+          "x": 2,
+          "y": 1.5,
+          "svc": "k8s:deployment",
+          "replicas": 2,
+          "realizes": [
+            "producer",
+            "serializer",
+            "s-resolver"
+          ],
+          "description": "Producer with SerDes. Configure apicurio.registry.url to point to the registry Service.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apicurio-registry-serdes-id.md#§8"
+            }
+          ],
+          "management": {
+            "type": "customer",
+            "scope": "The customer manages application and SerDes configuration."
+          }
+        },
+        "apicurio-serdes-consumer": {
+          "label": "Consumer Pod（Java・Deserializer）",
+          "kind": "worker",
+          "tier": "pods",
+          "x": 2,
+          "y": 5.5,
+          "svc": "k8s:deployment",
+          "replicas": 2,
+          "realizes": [
+            "deserializer",
+            "d-resolver",
+            "consumer",
+            "fallback"
+          ],
+          "description": "Fetches the writer schema by ID and decodes using caching, retries, and fallback.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apicurio-registry-serdes-id.md#§8"
+            }
+          ],
+          "management": {
+            "type": "customer",
+            "scope": "The customer manages application and SerDes configuration."
+          }
+        },
+        "apicurio-serdes-service": {
+          "label": "Registry Service",
+          "kind": "gateway",
+          "tier": "pods",
+          "x": 8,
+          "y": 3.5,
+          "svc": "k8s:service",
+          "description": "Entry point for SerDes requests; routes to registry application pods.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apicurio-registry-serdes-id.md#§8"
+            }
+          ],
+          "management": {
+            "type": "customer",
+            "scope": "The customer manages the Service."
+          }
+        },
+        "apicurio-serdes-registry": {
+          "label": "Registry app Pods（KafkaSQL）",
+          "kind": "service",
+          "tier": "pods",
+          "x": 13,
+          "y": 3.5,
+          "svc": "k8s:deployment",
+          "replicas": 3,
+          "realizes": [
+            "registry"
+          ],
+          "description": "Registry with storage.type set to kafkasql. Writes append to the journal topic.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apicurio-registry-serdes-id.md#§8"
+            }
+          ],
+          "management": {
+            "type": "customer",
+            "scope": "The customer manages replica count, Kafka connectivity, and authentication."
+          }
+        },
+        "apicurio-serdes-h2": {
+          "label": "Embedded H2 (per pod)",
+          "kind": "db",
+          "tier": "pods",
+          "x": 18,
+          "y": 3.5,
+          "description": "Local SQL store that each replica rebuilds by replaying the journal from the start.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apicurio-registry-serdes-id.md#§8"
+            }
+          ],
+          "management": {
+            "type": "customer",
+            "scope": "Content is rebuilt from the journal. Kafka provides persistence."
+          }
+        },
+        "apicurio-serdes-topic": {
+          "label": "Kafka orders topic",
+          "kind": "queue",
+          "tier": "kafka",
+          "x": 5,
+          "y": 1.5,
+          "svc": "onprem:mq",
+          "replicas": 3,
+          "realizes": [
+            "topic"
+          ],
+          "description": "Stores records with IDs and Avro data.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apicurio-registry-serdes-id.md#§8"
+            }
+          ],
+          "management": {
+            "type": "customer",
+            "scope": "The customer manages Kafka broker counts, topics, and authentication."
+          }
+        },
+        "apicurio-serdes-journal": {
+          "label": "kafkasql-journal topic",
+          "kind": "queue",
+          "tier": "kafka",
+          "x": 15,
+          "y": 1.5,
+          "svc": "onprem:mq",
+          "replicas": 3,
+          "description": "Records registry changes. cleanup.policy is delete, and retention.ms and retention.bytes are -1.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apicurio-registry-serdes-id.md#§8"
+            }
+          ],
+          "management": {
+            "type": "customer",
+            "scope": "The customer manages storage retention and other settings."
+          }
+        }
+      },
+      "links": [
+        {
+          "id": "apicurio-serdes-find",
+          "from": "apicurio-serdes-producer",
+          "to": "apicurio-serdes-service",
+          "label": "Look up or register the latest version",
+          "realizes": [
+            "s-find"
+          ],
+          "replace": true
+        },
+        {
+          "id": "apicurio-serdes-find-app",
+          "from": "apicurio-serdes-service",
+          "to": "apicurio-serdes-registry",
+          "label": "Forward the request",
+          "realizes": [
+            "s-find"
+          ],
+          "replace": true
+        },
+        {
+          "id": "apicurio-serdes-fetch",
+          "from": "apicurio-serdes-consumer",
+          "to": "apicurio-serdes-service",
+          "label": "Fetch by ID",
+          "realizes": [
+            "d-fetch"
+          ],
+          "replace": true
+        },
+        {
+          "id": "apicurio-serdes-fetch-app",
+          "from": "apicurio-serdes-service",
+          "to": "apicurio-serdes-registry",
+          "label": "Forward the request",
+          "realizes": [
+            "d-fetch"
+          ],
+          "replace": true
+        },
+        {
+          "id": "apicurio-serdes-append",
+          "from": "apicurio-serdes-registry",
+          "to": "apicurio-serdes-journal",
+          "label": "Append the change to the journal",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apicurio-registry-serdes-id.md#§8"
+            }
+          ]
+        },
+        {
+          "id": "apicurio-serdes-replay",
+          "from": "apicurio-serdes-journal",
+          "to": "apicurio-serdes-h2",
+          "label": "Replay the journal and rebuild",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apicurio-registry-serdes-id.md#§8"
+            }
+          ]
+        },
+        {
+          "id": "apicurio-serdes-query",
+          "from": "apicurio-serdes-h2",
+          "to": "apicurio-serdes-registry",
+          "label": "Return the schema for the ID",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apicurio-registry-serdes-id.md#§8"
+            }
+          ]
+        }
+      ],
+      "groups": [
+        {
+          "kind": "datacenter",
+          "label": "Customer data center",
+          "provider": "onprem",
+          "tier": [
+            "pods",
+            "kafka"
+          ],
+          "nodes": [
+            "apicurio-serdes-producer",
+            "apicurio-serdes-consumer",
+            "apicurio-serdes-service",
+            "apicurio-serdes-registry",
+            "apicurio-serdes-h2",
+            "apicurio-serdes-topic",
+            "apicurio-serdes-journal"
+          ]
+        },
+        {
+          "kind": "cluster",
+          "label": "Kubernetes cluster",
+          "provider": "k8s",
+          "tier": [
+            "pods"
+          ],
+          "nodes": [
+            "apicurio-serdes-producer",
+            "apicurio-serdes-consumer",
+            "apicurio-serdes-service",
+            "apicurio-serdes-registry",
+            "apicurio-serdes-h2"
+          ]
+        }
+      ],
+      "layout2d": {
+        "tiers": [
+          {
+            "id": "diagram",
+            "label": "On-premises SerDes and registry",
+            "z": 0,
+            "size": [
+              26,
+              14
+            ]
+          }
+        ],
+        "nodes": {
+          "apicurio-serdes-producer": {
+            "tier": "diagram",
+            "x": 2,
+            "y": 2
+          },
+          "apicurio-serdes-consumer": {
+            "tier": "diagram",
+            "x": 2,
+            "y": 6
+          },
+          "apicurio-serdes-service": {
+            "tier": "diagram",
+            "x": 8,
+            "y": 4
+          },
+          "apicurio-serdes-registry": {
+            "tier": "diagram",
+            "x": 13,
+            "y": 4
+          },
+          "apicurio-serdes-h2": {
+            "tier": "diagram",
+            "x": 18,
+            "y": 4
+          },
+          "apicurio-serdes-topic": {
+            "tier": "diagram",
+            "x": 4,
+            "y": 11
+          },
+          "apicurio-serdes-journal": {
+            "tier": "diagram",
+            "x": 14,
+            "y": 11
+          }
+        },
+        "groups": [
+          {
+            "kind": "datacenter",
+            "label": "Customer data center",
+            "provider": "onprem",
+            "tier": [
+              "diagram"
+            ],
+            "x0": 0,
+            "y0": -0.6,
+            "x1": 21,
+            "y1": 13.4,
+            "nodes": [
+              "apicurio-serdes-producer",
+              "apicurio-serdes-consumer",
+              "apicurio-serdes-service",
+              "apicurio-serdes-registry",
+              "apicurio-serdes-h2",
+              "apicurio-serdes-topic",
+              "apicurio-serdes-journal"
+            ]
+          },
+          {
+            "kind": "cluster",
+            "label": "Kubernetes cluster",
+            "provider": "k8s",
+            "tier": [
+              "diagram"
+            ],
+            "x0": 0.6,
+            "y0": 0.4,
+            "x1": 20.2,
+            "y1": 8.4,
+            "nodes": [
+              "apicurio-serdes-producer",
+              "apicurio-serdes-consumer",
+              "apicurio-serdes-service",
+              "apicurio-serdes-registry",
+              "apicurio-serdes-h2"
+            ]
+          }
+        ]
+      },
+      "layout3d": {
+        "tiers": [
+          {
+            "id": "zone0",
+            "label": "SerDes pods",
+            "z": 0,
+            "size": [
+              5,
+              8
+            ]
+          },
+          {
+            "id": "zone1",
+            "label": "Registry pods",
+            "z": 0,
+            "origin": [
+              7,
+              0
+            ],
+            "size": [
+              5,
+              8
+            ]
+          },
+          {
+            "id": "zone2",
+            "label": "Kafka",
+            "z": 0,
+            "origin": [
+              14,
+              0
+            ],
+            "size": [
+              5,
+              8
+            ]
+          }
+        ],
+        "nodes": {
+          "apicurio-serdes-producer": {
+            "tier": "zone0",
+            "x": 2,
+            "y": 2
+          },
+          "apicurio-serdes-consumer": {
+            "tier": "zone0",
+            "x": 2,
+            "y": 6
+          },
+          "apicurio-serdes-service": {
+            "tier": "zone1",
+            "x": 2,
+            "y": 1
+          },
+          "apicurio-serdes-registry": {
+            "tier": "zone1",
+            "x": 2,
+            "y": 4
+          },
+          "apicurio-serdes-h2": {
+            "tier": "zone1",
+            "x": 2,
+            "y": 7
+          },
+          "apicurio-serdes-topic": {
+            "tier": "zone2",
+            "x": 2,
+            "y": 2
+          },
+          "apicurio-serdes-journal": {
+            "tier": "zone2",
+            "x": 2,
+            "y": 6
+          }
+        },
+        "groups": [
+          {
+            "kind": "datacenter",
+            "label": "Customer data center",
+            "provider": "onprem",
+            "tier": [
+              "zone0",
+              "zone1",
+              "zone2"
+            ],
+            "nodes": [
+              "apicurio-serdes-producer",
+              "apicurio-serdes-consumer",
+              "apicurio-serdes-service",
+              "apicurio-serdes-registry",
+              "apicurio-serdes-h2",
+              "apicurio-serdes-topic",
+              "apicurio-serdes-journal"
+            ]
+          },
+          {
+            "kind": "cluster",
+            "label": "Kubernetes cluster",
+            "provider": "k8s",
+            "tier": [
+              "zone0",
+              "zone1"
+            ],
+            "nodes": [
+              "apicurio-serdes-producer",
+              "apicurio-serdes-consumer",
+              "apicurio-serdes-service",
+              "apicurio-serdes-registry",
+              "apicurio-serdes-h2"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

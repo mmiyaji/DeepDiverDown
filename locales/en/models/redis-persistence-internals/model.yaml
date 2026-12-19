@@ -1,0 +1,586 @@
+{
+  "name": "Redis: RDB, Multipart AOF, and Recovery",
+  "description": "Traces fork and copy-on-write, RDB, the AOF base, incremental, and manifest files in Redis 7 and later, and recovery on restart.",
+  "parent": {
+    "model": "redis",
+    "node": "persist"
+  },
+  "reference": {
+    "objectives": [
+      "Understand how data is stored and accessed.",
+      "Distinguish physical structure from operational assumptions and failure behavior."
+    ],
+    "sources": [
+      {
+        "title": "Redis persistence",
+        "url": "https://redis.io/docs/latest/operate/oss_and_stack/management/persistence/"
+      },
+      {
+        "title": "Redis replication",
+        "url": "https://redis.io/docs/latest/operate/oss_and_stack/management/replication/"
+      },
+      {
+        "title": "INFO",
+        "url": "https://redis.io/docs/latest/commands/info/"
+      }
+    ]
+  },
+  "sources": [
+    "docs/reference-redis-persistence-internals.md"
+  ],
+  "evidence": [
+    {
+      "type": "doc",
+      "ref": "docs/reference-redis-persistence-internals.md#§1"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-redis-persistence-internals.md#§3"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-redis-persistence-internals.md#§5"
+    }
+  ],
+  "tiers": [
+    {
+      "id": "access",
+      "label": "Operations and processing",
+      "z": 1,
+      "size": [
+        24,
+        4
+      ]
+    },
+    {
+      "id": "disk",
+      "label": "Data and storage",
+      "z": 0,
+      "size": [
+        24,
+        4
+      ]
+    }
+  ],
+  "nodes": {
+    "client": {
+      "label": "Writes",
+      "kind": "client",
+      "tier": "access",
+      "x": 0,
+      "y": 1.5,
+      "description": "Receives updates from clients.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-redis-persistence-internals.md#§2"
+        }
+      ]
+    },
+    "parent": {
+      "label": "Redis dataset",
+      "kind": "db",
+      "tier": "access",
+      "x": 5,
+      "y": 1.5,
+      "description": "Updates the in-memory state.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-redis-persistence-internals.md#§2"
+        }
+      ]
+    },
+    "fork": {
+      "label": "Background save",
+      "kind": "service",
+      "tier": "access",
+      "x": 10,
+      "y": 1.5,
+      "description": "RDB saves and AOF rewrites performed by a child process.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-redis-persistence-internals.md#§2"
+        }
+      ]
+    },
+    "rdb": {
+      "label": "RDB snapshot",
+      "kind": "file",
+      "tier": "disk",
+      "x": 4,
+      "y": 1.5,
+      "description": "Saves the dataset as of a point in time.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-redis-persistence-internals.md#§2"
+        }
+      ]
+    },
+    "base": {
+      "label": "AOF base",
+      "kind": "file",
+      "tier": "disk",
+      "x": 9,
+      "y": 1.5,
+      "description": "Base state captured when the AOF is rewritten.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-redis-persistence-internals.md#§2"
+        }
+      ]
+    },
+    "incr": {
+      "label": "AOF incremental",
+      "kind": "file",
+      "tier": "disk",
+      "x": 14,
+      "y": 1.5,
+      "description": "Appends writes made after the base snapshot.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-redis-persistence-internals.md#§2"
+        }
+      ]
+    },
+    "manifest": {
+      "label": "AOF manifest",
+      "kind": "file",
+      "tier": "disk",
+      "x": 19,
+      "y": 1.5,
+      "description": "Tracks the active base and incremental files.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-redis-persistence-internals.md#§2"
+        }
+      ]
+    }
+  },
+  "links": [
+    {
+      "id": "write",
+      "from": "client",
+      "to": "parent",
+      "label": "Update data",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-redis-persistence-internals.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "fork",
+      "from": "parent",
+      "to": "fork",
+      "label": "Start save in a child process",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-redis-persistence-internals.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "rdb",
+      "from": "fork",
+      "to": "rdb",
+      "label": "Save point-in-time state",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-redis-persistence-internals.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "base",
+      "from": "fork",
+      "to": "base",
+      "label": "Rewrite the base",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-redis-persistence-internals.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "incr",
+      "from": "parent",
+      "to": "incr",
+      "label": "Append updates",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-redis-persistence-internals.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "manifest",
+      "from": "base",
+      "to": "manifest",
+      "label": "Track base and incremental",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-redis-persistence-internals.md#§2"
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "rdb",
+      "label": "RDB save",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-redis-persistence-internals.md#§2"
+        }
+      ],
+      "visual": "structure",
+      "steps": [
+        {
+          "links": [
+            "write"
+          ],
+          "note": "Update data.",
+          "highlight": [
+            "state"
+          ]
+        },
+        {
+          "links": [
+            "fork"
+          ],
+          "note": "Start save in a child process.",
+          "highlight": [
+            "state"
+          ]
+        },
+        {
+          "links": [
+            "rdb"
+          ],
+          "note": "Save point-in-time state.",
+          "highlight": [
+            "snap"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "aof",
+      "label": "AOF writes and rewrite",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-redis-persistence-internals.md#§2"
+        }
+      ],
+      "visual": "structure",
+      "steps": [
+        {
+          "links": [
+            "write"
+          ],
+          "note": "Update data.",
+          "highlight": [
+            "state"
+          ]
+        },
+        {
+          "links": [
+            "incr"
+          ],
+          "note": "Append updates.",
+          "highlight": [
+            "increment"
+          ]
+        },
+        {
+          "links": [
+            "fork"
+          ],
+          "note": "Start save in a child process.",
+          "highlight": [
+            "state"
+          ]
+        },
+        {
+          "links": [
+            "base"
+          ],
+          "note": "Rewrite the base.",
+          "highlight": [
+            "base"
+          ]
+        },
+        {
+          "links": [
+            "manifest"
+          ],
+          "note": "Track base and incremental.",
+          "highlight": [
+            "base",
+            "increment",
+            "manifest"
+          ]
+        }
+      ]
+    }
+  ],
+  "implementations": [
+    {
+      "id": "linux",
+      "label": "Redis and Local Disk on Linux",
+      "description": "Learning example that configures Redis RDB and AOF on a single Linux host and stores data files on local disk.",
+      "sources": [
+        {
+          "title": "Redis persistence",
+          "url": "https://redis.io/docs/latest/operate/oss_and_stack/management/persistence/"
+        },
+        {
+          "title": "Redis replication",
+          "url": "https://redis.io/docs/latest/operate/oss_and_stack/management/replication/"
+        },
+        {
+          "title": "INFO",
+          "url": "https://redis.io/docs/latest/commands/info/"
+        }
+      ],
+      "tiers": [
+        {
+          "id": "access",
+          "label": "Operations and processing",
+          "z": 1,
+          "size": [
+            24,
+            4
+          ]
+        },
+        {
+          "id": "disk",
+          "label": "Data and storage",
+          "z": 0,
+          "size": [
+            24,
+            4
+          ]
+        }
+      ],
+      "nodes": {
+        "ex-client": {
+          "label": "Writes",
+          "kind": "client",
+          "tier": "access",
+          "x": 0,
+          "y": 1.5,
+          "description": "Receives updates from clients.",
+          "realizes": [
+            "client"
+          ],
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-redis-persistence-internals.md#§4"
+            }
+          ]
+        },
+        "ex-parent": {
+          "label": "Redis dataset",
+          "kind": "db",
+          "tier": "access",
+          "x": 5,
+          "y": 1.5,
+          "description": "Updates the in-memory state.",
+          "realizes": [
+            "parent"
+          ],
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-redis-persistence-internals.md#§4"
+            }
+          ]
+        },
+        "ex-fork": {
+          "label": "Background save",
+          "kind": "service",
+          "tier": "access",
+          "x": 10,
+          "y": 1.5,
+          "description": "RDB saves and AOF rewrites performed by a child process.",
+          "realizes": [
+            "fork"
+          ],
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-redis-persistence-internals.md#§4"
+            }
+          ]
+        },
+        "ex-rdb": {
+          "label": "RDB snapshot",
+          "kind": "file",
+          "tier": "disk",
+          "x": 4,
+          "y": 1.5,
+          "description": "Saves the dataset as of a point in time.",
+          "realizes": [
+            "rdb"
+          ],
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-redis-persistence-internals.md#§4"
+            }
+          ]
+        },
+        "ex-base": {
+          "label": "AOF base",
+          "kind": "file",
+          "tier": "disk",
+          "x": 9,
+          "y": 1.5,
+          "description": "Base state captured when the AOF is rewritten.",
+          "realizes": [
+            "base"
+          ],
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-redis-persistence-internals.md#§4"
+            }
+          ]
+        },
+        "ex-incr": {
+          "label": "AOF incremental",
+          "kind": "file",
+          "tier": "disk",
+          "x": 14,
+          "y": 1.5,
+          "description": "Appends writes made after the base snapshot.",
+          "realizes": [
+            "incr"
+          ],
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-redis-persistence-internals.md#§4"
+            }
+          ]
+        },
+        "ex-manifest": {
+          "label": "AOF manifest",
+          "kind": "file",
+          "tier": "disk",
+          "x": 19,
+          "y": 1.5,
+          "description": "Tracks the active base and incremental files.",
+          "realizes": [
+            "manifest"
+          ],
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-redis-persistence-internals.md#§4"
+            }
+          ]
+        }
+      },
+      "groups": [
+        {
+          "kind": "datacenter",
+          "provider": "onprem",
+          "label": "Self-managed Linux server",
+          "tier": [
+            "access",
+            "disk"
+          ],
+          "nodes": [
+            "ex-client",
+            "ex-parent",
+            "ex-fork",
+            "ex-rdb",
+            "ex-base",
+            "ex-incr",
+            "ex-manifest"
+          ]
+        }
+      ]
+    }
+  ],
+  "blocks": [
+    {
+      "id": "structure",
+      "title": "RDB and AOF file layout",
+      "note": "This example illustrates multipart AOF in Redis 7 and later. There can be zero or one base file and zero or more incremental files. A manifest tracks the file set. Actual file counts and write timing depend on configuration and runtime state.",
+      "hint": "Select an item to view its description. Related items are highlighted as the flow progresses.",
+      "lanes": [
+        {
+          "id": "mem",
+          "label": "In memory",
+          "node": "parent"
+        },
+        {
+          "id": "rdb",
+          "label": "RDB",
+          "node": "rdb"
+        },
+        {
+          "id": "aof",
+          "label": "AOF",
+          "node": "base"
+        }
+      ],
+      "items": {
+        "mem": [
+          {
+            "id": "state",
+            "label": "Dataset",
+            "k": 0,
+            "note": "Current state that Redis holds in memory."
+          }
+        ],
+        "rdb": [
+          {
+            "id": "snap",
+            "label": "snapshot",
+            "k": 1,
+            "note": "Snapshot as of save time."
+          }
+        ],
+        "aof": [
+          {
+            "id": "base",
+            "label": "base",
+            "k": 2,
+            "note": "Base state captured at rewrite time."
+          },
+          {
+            "id": "increment",
+            "label": "incremental",
+            "k": 3,
+            "note": "A file that stores updates made after the base snapshot."
+          },
+          {
+            "id": "manifest",
+            "label": "manifest",
+            "k": 4,
+            "note": "Lists the active AOF files."
+          }
+        ]
+      }
+    }
+  ]
+}

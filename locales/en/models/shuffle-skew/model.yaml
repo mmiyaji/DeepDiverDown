@@ -1,0 +1,2491 @@
+{
+  "name": "Distributed Execution: Shuffle and Data Skew",
+  "description": "Follow how Spark joins order line items to customer master data in parallel and how key skew affects processing time.",
+  "reference": {
+    "objectives": [
+      "Understand when a shuffle is needed and what it costs.",
+      "Compare per-task data volumes and durations to identify skew."
+    ],
+    "sources": [
+      {
+        "title": "Apache Spark · Shuffle operations",
+        "url": "https://spark.apache.org/docs/latest/rdd-programming-guide.html#shuffle-operations"
+      },
+      {
+        "title": "Apache Spark · Performance Tuning",
+        "url": "https://spark.apache.org/docs/latest/sql-performance-tuning.html#optimizing-skew-join"
+      },
+      {
+        "title": "Google Cloud · Query plan and timeline",
+        "url": "https://cloud.google.com/bigquery/docs/query-plan-explanation"
+      }
+    ]
+  },
+  "sources": [
+    "docs/reference-shuffle-skew.md"
+  ],
+  "evidence": [
+    {
+      "type": "doc",
+      "ref": "docs/reference-shuffle-skew.md#§1"
+    }
+  ],
+  "tiers": [
+    {
+      "id": "flow",
+      "label": "Data and processing",
+      "z": 0,
+      "size": [
+        16,
+        5
+      ]
+    }
+  ],
+  "nodes": {
+    "orders": {
+      "label": "Order Line Items and Date Range",
+      "kind": "db",
+      "tier": "flow",
+      "x": 0,
+      "y": 1,
+      "description": "Order line items filtered to the same period.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-shuffle-skew.md#§1"
+        }
+      ]
+    },
+    "customers": {
+      "label": "Customer Master Data",
+      "kind": "db",
+      "tier": "flow",
+      "x": 0,
+      "y": 4,
+      "description": "Stores attributes keyed by customer_id.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-shuffle-skew.md#§1"
+        }
+      ]
+    },
+    "shuffle": {
+      "label": "Redistribution by Join Key",
+      "kind": "service",
+      "tier": "flow",
+      "x": 4,
+      "y": 2.5,
+      "description": "Redistributes both inputs using the join key.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-shuffle-skew.md#§2"
+        }
+      ]
+    },
+    "join": {
+      "label": "Join Tasks for Balanced Partitions",
+      "kind": "worker",
+      "tier": "flow",
+      "x": 8,
+      "y": 1,
+      "description": "Process the ranges for other join keys.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-shuffle-skew.md#§2"
+        }
+      ]
+    },
+    "hot": {
+      "label": "Join Tasks for Skewed Partitions",
+      "kind": "worker",
+      "tier": "flow",
+      "x": 8,
+      "y": 4,
+      "description": "Some customer keys account for more order line items, giving their tasks larger inputs.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-shuffle-skew.md#§3"
+        }
+      ]
+    },
+    "metrics": {
+      "label": "Observe Running Tasks",
+      "kind": "service",
+      "tier": "flow",
+      "x": 12,
+      "y": 0,
+      "description": "Inspect input bytes and duration per task.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-shuffle-skew.md#§3"
+        }
+      ]
+    },
+    "result": {
+      "label": "Join result",
+      "kind": "db",
+      "tier": "flow",
+      "x": 16,
+      "y": 2.5,
+      "description": "Order line items enriched with customer attributes.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-shuffle-skew.md#§1"
+        }
+      ]
+    }
+  },
+  "links": [
+    {
+      "id": "scan-orders",
+      "from": "orders",
+      "to": "shuffle",
+      "label": "Send Line Items for Selected Date",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-shuffle-skew.md#§1"
+        }
+      ]
+    },
+    {
+      "id": "scan-customers",
+      "from": "customers",
+      "to": "shuffle",
+      "label": "Send Master Data",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-shuffle-skew.md#§1"
+        }
+      ]
+    },
+    {
+      "id": "exchange",
+      "from": "shuffle",
+      "to": "join",
+      "label": "Distribute by customer_id",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-shuffle-skew.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "exchange-hot",
+      "from": "shuffle",
+      "to": "hot",
+      "label": "Distribute Range Containing Hot Keys",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-shuffle-skew.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "inspect",
+      "from": "join",
+      "to": "metrics",
+      "label": "Check Load per Task",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-shuffle-skew.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "inspect-hot",
+      "from": "hot",
+      "to": "metrics",
+      "label": "Check Skew in Input Bytes and Time",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-shuffle-skew.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "write",
+      "from": "join",
+      "to": "result",
+      "label": "Write Enriched Line Items",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-shuffle-skew.md#§1"
+        }
+      ]
+    },
+    {
+      "id": "write-hot",
+      "from": "hot",
+      "to": "result",
+      "label": "Write Enriched Line Items",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-shuffle-skew.md#§1"
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "join-orders",
+      "visual": "shuffle",
+      "label": "Join Order Line Items with Customer Attributes",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-shuffle-skew.md#§1"
+        }
+      ],
+      "steps": [
+        {
+          "blocks": {
+            "m1": [
+              {
+                "id": "m1-0",
+                "label": "C-0001",
+                "k": 1
+              },
+              {
+                "id": "m1-1",
+                "label": "C-0412",
+                "k": 0
+              },
+              {
+                "id": "m1-2",
+                "label": "C-0001",
+                "k": 1
+              },
+              {
+                "id": "m1-3",
+                "label": "C-0233",
+                "k": 2
+              },
+              {
+                "id": "m1-4",
+                "label": "C-0907",
+                "k": 3
+              },
+              {
+                "id": "m1-5",
+                "label": "C-0001",
+                "k": 1
+              },
+              {
+                "id": "m1-6",
+                "label": "C-0128",
+                "k": 0
+              },
+              {
+                "id": "m1-7",
+                "label": "C-0001",
+                "k": 1
+              }
+            ],
+            "m2": [
+              {
+                "id": "m2-0",
+                "label": "C-0001",
+                "k": 1
+              },
+              {
+                "id": "m2-1",
+                "label": "C-0412",
+                "k": 0
+              },
+              {
+                "id": "m2-2",
+                "label": "C-0001",
+                "k": 1
+              },
+              {
+                "id": "m2-3",
+                "label": "C-0233",
+                "k": 2
+              },
+              {
+                "id": "m2-4",
+                "label": "C-0907",
+                "k": 3
+              },
+              {
+                "id": "m2-5",
+                "label": "C-0001",
+                "k": 1
+              },
+              {
+                "id": "m2-6",
+                "label": "C-0128",
+                "k": 0
+              },
+              {
+                "id": "m2-7",
+                "label": "C-0001",
+                "k": 1
+              }
+            ],
+            "m3": [
+              {
+                "id": "m3-0",
+                "label": "C-0001",
+                "k": 1
+              },
+              {
+                "id": "m3-1",
+                "label": "C-0412",
+                "k": 0
+              },
+              {
+                "id": "m3-2",
+                "label": "C-0001",
+                "k": 1
+              },
+              {
+                "id": "m3-3",
+                "label": "C-0233",
+                "k": 2
+              },
+              {
+                "id": "m3-4",
+                "label": "C-0907",
+                "k": 3
+              },
+              {
+                "id": "m3-5",
+                "label": "C-0001",
+                "k": 1
+              },
+              {
+                "id": "m3-6",
+                "label": "C-0128",
+                "k": 0
+              },
+              {
+                "id": "m3-7",
+                "label": "C-0001",
+                "k": 1
+              }
+            ],
+            "r1": [],
+            "r2": [],
+            "r3": [],
+            "r4": []
+          },
+          "links": [
+            "scan-orders",
+            "scan-customers"
+          ],
+          "note": "Filter order line items by date and load them with the customer master data."
+        },
+        {
+          "blocks": {
+            "m1": [],
+            "m2": [],
+            "m3": [],
+            "r1": [
+              {
+                "id": "m1-1",
+                "label": "C-0412",
+                "k": 0
+              },
+              {
+                "id": "m1-6",
+                "label": "C-0128",
+                "k": 0
+              },
+              {
+                "id": "m2-1",
+                "label": "C-0412",
+                "k": 0
+              },
+              {
+                "id": "m2-6",
+                "label": "C-0128",
+                "k": 0
+              },
+              {
+                "id": "m3-1",
+                "label": "C-0412",
+                "k": 0
+              },
+              {
+                "id": "m3-6",
+                "label": "C-0128",
+                "k": 0
+              }
+            ],
+            "r2": [
+              {
+                "id": "m1-0",
+                "label": "C-0001",
+                "k": 1
+              },
+              {
+                "id": "m1-2",
+                "label": "C-0001",
+                "k": 1
+              },
+              {
+                "id": "m1-5",
+                "label": "C-0001",
+                "k": 1
+              },
+              {
+                "id": "m1-7",
+                "label": "C-0001",
+                "k": 1
+              },
+              {
+                "id": "m2-0",
+                "label": "C-0001",
+                "k": 1
+              },
+              {
+                "id": "m2-2",
+                "label": "C-0001",
+                "k": 1
+              },
+              {
+                "id": "m2-5",
+                "label": "C-0001",
+                "k": 1
+              },
+              {
+                "id": "m2-7",
+                "label": "C-0001",
+                "k": 1
+              },
+              {
+                "id": "m3-0",
+                "label": "C-0001",
+                "k": 1
+              },
+              {
+                "id": "m3-2",
+                "label": "C-0001",
+                "k": 1
+              },
+              {
+                "id": "m3-5",
+                "label": "C-0001",
+                "k": 1
+              },
+              {
+                "id": "m3-7",
+                "label": "C-0001",
+                "k": 1
+              }
+            ],
+            "r3": [
+              {
+                "id": "m1-3",
+                "label": "C-0233",
+                "k": 2
+              },
+              {
+                "id": "m2-3",
+                "label": "C-0233",
+                "k": 2
+              },
+              {
+                "id": "m3-3",
+                "label": "C-0233",
+                "k": 2
+              }
+            ],
+            "r4": [
+              {
+                "id": "m1-4",
+                "label": "C-0907",
+                "k": 3
+              },
+              {
+                "id": "m2-4",
+                "label": "C-0907",
+                "k": 3
+              },
+              {
+                "id": "m3-4",
+                "label": "C-0907",
+                "k": 3
+              }
+            ]
+          },
+          "highlight": [
+            "p07"
+          ],
+          "links": [
+            "exchange",
+            "exchange-hot"
+          ],
+          "note": "Distribute data so the same customer_id from both sides reaches the same join task."
+        },
+        {
+          "blocks": {
+            "m1": [],
+            "m2": [],
+            "m3": [],
+            "r1": [
+              {
+                "id": "m1-1",
+                "label": "C-0412",
+                "k": 0
+              },
+              {
+                "id": "m1-6",
+                "label": "C-0128",
+                "k": 0
+              },
+              {
+                "id": "m2-1",
+                "label": "C-0412",
+                "k": 0
+              },
+              {
+                "id": "m2-6",
+                "label": "C-0128",
+                "k": 0
+              },
+              {
+                "id": "m3-1",
+                "label": "C-0412",
+                "k": 0
+              },
+              {
+                "id": "m3-6",
+                "label": "C-0128",
+                "k": 0
+              }
+            ],
+            "r2": [
+              {
+                "id": "m1-0",
+                "label": "C-0001",
+                "k": 1
+              },
+              {
+                "id": "m1-2",
+                "label": "C-0001",
+                "k": 1
+              },
+              {
+                "id": "m1-5",
+                "label": "C-0001",
+                "k": 1
+              },
+              {
+                "id": "m1-7",
+                "label": "C-0001",
+                "k": 1
+              },
+              {
+                "id": "m2-0",
+                "label": "C-0001",
+                "k": 1
+              },
+              {
+                "id": "m2-2",
+                "label": "C-0001",
+                "k": 1
+              },
+              {
+                "id": "m2-5",
+                "label": "C-0001",
+                "k": 1
+              },
+              {
+                "id": "m2-7",
+                "label": "C-0001",
+                "k": 1
+              },
+              {
+                "id": "m3-0",
+                "label": "C-0001",
+                "k": 1
+              },
+              {
+                "id": "m3-2",
+                "label": "C-0001",
+                "k": 1
+              },
+              {
+                "id": "m3-5",
+                "label": "C-0001",
+                "k": 1
+              },
+              {
+                "id": "m3-7",
+                "label": "C-0001",
+                "k": 1
+              }
+            ],
+            "r3": [
+              {
+                "id": "m1-3",
+                "label": "C-0233",
+                "k": 2
+              },
+              {
+                "id": "m2-3",
+                "label": "C-0233",
+                "k": 2
+              },
+              {
+                "id": "m3-3",
+                "label": "C-0233",
+                "k": 2
+              }
+            ],
+            "r4": [
+              {
+                "id": "m1-4",
+                "label": "C-0907",
+                "k": 3
+              },
+              {
+                "id": "m2-4",
+                "label": "C-0907",
+                "k": 3
+              },
+              {
+                "id": "m3-4",
+                "label": "C-0907",
+                "k": 3
+              }
+            ]
+          },
+          "lanes": {
+            "r2": {
+              "sub": "C-0001 Concentration (12 Items)",
+              "tone": "new"
+            }
+          },
+          "highlight": [
+            "p07",
+            "m1-0",
+            "m1-2",
+            "m1-5",
+            "m1-7",
+            "m2-0",
+            "m2-2",
+            "m2-5",
+            "m2-7",
+            "m3-0",
+            "m3-2",
+            "m3-5",
+            "m3-7"
+          ],
+          "links": [
+            "inspect",
+            "inspect-hot"
+          ],
+          "note": "When order line items are concentrated in one customer, look for uneven input volumes or durations across tasks."
+        },
+        {
+          "links": [
+            "write",
+            "write-hot"
+          ],
+          "note": "Add customer attributes to the join results and deliver them to consumers."
+        }
+      ]
+    },
+    {
+      "id": "split-skew",
+      "label": "Split a Skewed Partition (AQE)",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-shuffle-skew.md#§3"
+        }
+      ],
+      "steps": [
+        {
+          "highlight": [
+            "p07"
+          ],
+          "links": [
+            "exchange",
+            "exchange-hot"
+          ],
+          "note": "After the shuffle, partition 7 alone reaches 1,920 MB, about 13 times the median."
+        },
+        {
+          "highlight": [
+            "p07a",
+            "p07b",
+            "p07c",
+            "p07d"
+          ],
+          "bars": [
+            {
+              "id": "p00",
+              "label": "Partition 0",
+              "short": "P0",
+              "value": 150,
+              "node": "join"
+            },
+            {
+              "id": "p01",
+              "label": "Partition 1",
+              "short": "P1",
+              "value": 132,
+              "node": "join"
+            },
+            {
+              "id": "p02",
+              "label": "Partition 2",
+              "short": "P2",
+              "value": 171,
+              "node": "join"
+            },
+            {
+              "id": "p03",
+              "label": "Partition 3",
+              "short": "P3",
+              "value": 118,
+              "node": "join"
+            },
+            {
+              "id": "p04",
+              "label": "Partition 4",
+              "short": "P4",
+              "value": 160,
+              "node": "join"
+            },
+            {
+              "id": "p05",
+              "label": "Partition 5",
+              "short": "P5",
+              "value": 144,
+              "node": "join"
+            },
+            {
+              "id": "p06",
+              "label": "Partition 6",
+              "short": "P6",
+              "value": 126,
+              "node": "join"
+            },
+            {
+              "id": "p07a",
+              "label": "Partition 7-1 (Split)",
+              "short": "P7-1",
+              "value": 480,
+              "node": "hot",
+              "from": [
+                "p07"
+              ],
+              "description": "One slice produced by splitting the skewed partition with AQE. The matching part of the other side (customer master data) is replicated to each task."
+            },
+            {
+              "id": "p07b",
+              "label": "Partition 7-2 (Split)",
+              "short": "P7-2",
+              "value": 480,
+              "node": "hot",
+              "from": [
+                "p07"
+              ],
+              "description": "One slice produced by splitting the skewed partition with AQE. The matching part of the other side (customer master data) is replicated to each task."
+            },
+            {
+              "id": "p07c",
+              "label": "Partition 7-3 (Split)",
+              "short": "P7-3",
+              "value": 480,
+              "node": "hot",
+              "from": [
+                "p07"
+              ],
+              "description": "One slice produced by splitting the skewed partition with AQE. The matching part of the other side (customer master data) is replicated to each task."
+            },
+            {
+              "id": "p07d",
+              "label": "Partition 7-4 (Split)",
+              "short": "P7-4",
+              "value": 480,
+              "node": "hot",
+              "from": [
+                "p07"
+              ],
+              "description": "One slice produced by splitting the skewed partition with AQE. The matching part of the other side (customer master data) is replicated to each task."
+            },
+            {
+              "id": "p08",
+              "label": "Partition 8",
+              "short": "P8",
+              "value": 138,
+              "node": "join"
+            },
+            {
+              "id": "p09",
+              "label": "Partition 9",
+              "short": "P9",
+              "value": 165,
+              "node": "join"
+            },
+            {
+              "id": "p10",
+              "label": "Partition 10",
+              "short": "P10",
+              "value": 121,
+              "node": "join"
+            },
+            {
+              "id": "p11",
+              "label": "Partition 11",
+              "short": "P11",
+              "value": 149,
+              "node": "join"
+            }
+          ],
+          "links": [
+            "inspect-hot"
+          ],
+          "note": "AQE detects skew and splits partition 7 into four pieces, each joined in a separate task. The matching part of the other input is replicated to each task."
+        },
+        {
+          "links": [
+            "write",
+            "write-hot"
+          ],
+          "note": "The longest task may finish sooner. Measure whether the stage as a whole improves, including replication and additional task overhead."
+        }
+      ]
+    },
+    {
+      "id": "broadcast-join",
+      "label": "Broadcast Join (Avoids Repartitioning the Large Side for This Join)",
+      "visual": "broadcast",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-shuffle-skew.md#§3"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "scan-customers"
+          ],
+          "note": "If customer master data is small enough, gather it on the driver. Keep order line items in place on their workers."
+        },
+        {
+          "blocks": {
+            "driver": [
+              {
+                "id": "d1",
+                "label": "Customer A",
+                "k": 2,
+                "note": "Small Side (Customer Master Data)"
+              },
+              {
+                "id": "d2",
+                "label": "Customer B",
+                "k": 2
+              }
+            ],
+            "w1": [
+              {
+                "id": "o1",
+                "label": "Line 1",
+                "k": 0
+              },
+              {
+                "id": "o2",
+                "label": "Line 2",
+                "k": 0
+              },
+              {
+                "id": "d1-w1",
+                "label": "Customer A",
+                "k": 2,
+                "from": [
+                  "d1"
+                ],
+                "note": "Customer Master Data Replicated to Each Worker"
+              },
+              {
+                "id": "d2-w1",
+                "label": "Customer B",
+                "k": 2,
+                "from": [
+                  "d2"
+                ],
+                "note": "Customer Master Data Replicated to Each Worker"
+              }
+            ],
+            "w2": [
+              {
+                "id": "o3",
+                "label": "Line 3",
+                "k": 0
+              },
+              {
+                "id": "o4",
+                "label": "Line 4",
+                "k": 0
+              },
+              {
+                "id": "d1-w2",
+                "label": "Customer A",
+                "k": 2,
+                "from": [
+                  "d1"
+                ],
+                "note": "Customer Master Data Replicated to Each Worker"
+              },
+              {
+                "id": "d2-w2",
+                "label": "Customer B",
+                "k": 2,
+                "from": [
+                  "d2"
+                ],
+                "note": "Customer Master Data Replicated to Each Worker"
+              }
+            ],
+            "w3": [
+              {
+                "id": "o5",
+                "label": "Line 5",
+                "k": 0
+              },
+              {
+                "id": "o6",
+                "label": "Line 6",
+                "k": 0
+              },
+              {
+                "id": "d1-w3",
+                "label": "Customer A",
+                "k": 2,
+                "from": [
+                  "d1"
+                ],
+                "note": "Customer Master Data Replicated to Each Worker"
+              },
+              {
+                "id": "d2-w3",
+                "label": "Customer B",
+                "k": 2,
+                "from": [
+                  "d2"
+                ],
+                "note": "Customer Master Data Replicated to Each Worker"
+              }
+            ]
+          },
+          "links": [
+            "exchange"
+          ],
+          "note": "Broadcast the customer master data so the join tasks can use it. This avoids repartitioning the large side for this join, but collecting it at the driver, transmitting it, and holding it in executor memory all have costs."
+        },
+        {
+          "blocks": {
+            "driver": [
+              {
+                "id": "d1",
+                "label": "Customer A",
+                "k": 2,
+                "note": "Small Side (Customer Master Data)"
+              },
+              {
+                "id": "d2",
+                "label": "Customer B",
+                "k": 2
+              }
+            ],
+            "w1": [
+              {
+                "id": "j-o1",
+                "label": "Join 1",
+                "k": 5,
+                "from": [
+                  "o1"
+                ],
+                "note": "Order line items joined to the broadcast customer master data. The join itself does not require repartitioning the large side."
+              },
+              {
+                "id": "j-o2",
+                "label": "Join 2",
+                "k": 5,
+                "from": [
+                  "o2"
+                ],
+                "note": "Order line items joined to the broadcast customer master data. The join itself does not require repartitioning the large side."
+              },
+              {
+                "id": "d1-w1",
+                "label": "Customer A",
+                "k": 2,
+                "from": [
+                  "d1"
+                ],
+                "note": "Customer Master Data Replicated to Each Worker"
+              },
+              {
+                "id": "d2-w1",
+                "label": "Customer B",
+                "k": 2,
+                "from": [
+                  "d2"
+                ],
+                "note": "Customer Master Data Replicated to Each Worker"
+              }
+            ],
+            "w2": [
+              {
+                "id": "j-o3",
+                "label": "Join 3",
+                "k": 5,
+                "from": [
+                  "o3"
+                ],
+                "note": "Order line items joined to the broadcast customer master data. The join itself does not require repartitioning the large side."
+              },
+              {
+                "id": "j-o4",
+                "label": "Join 4",
+                "k": 5,
+                "from": [
+                  "o4"
+                ],
+                "note": "Order line items joined to the broadcast customer master data. The join itself does not require repartitioning the large side."
+              },
+              {
+                "id": "d1-w2",
+                "label": "Customer A",
+                "k": 2,
+                "from": [
+                  "d1"
+                ],
+                "note": "Customer Master Data Replicated to Each Worker"
+              },
+              {
+                "id": "d2-w2",
+                "label": "Customer B",
+                "k": 2,
+                "from": [
+                  "d2"
+                ],
+                "note": "Customer Master Data Replicated to Each Worker"
+              }
+            ],
+            "w3": [
+              {
+                "id": "j-o5",
+                "label": "Join 5",
+                "k": 5,
+                "from": [
+                  "o5"
+                ],
+                "note": "Order line items joined to the broadcast customer master data. The join itself does not require repartitioning the large side."
+              },
+              {
+                "id": "j-o6",
+                "label": "Join 6",
+                "k": 5,
+                "from": [
+                  "o6"
+                ],
+                "note": "Order line items joined to the broadcast customer master data. The join itself does not require repartitioning the large side."
+              },
+              {
+                "id": "d1-w3",
+                "label": "Customer A",
+                "k": 2,
+                "from": [
+                  "d1"
+                ],
+                "note": "Customer Master Data Replicated to Each Worker"
+              },
+              {
+                "id": "d2-w3",
+                "label": "Customer B",
+                "k": 2,
+                "from": [
+                  "d2"
+                ],
+                "note": "Customer Master Data Replicated to Each Worker"
+              }
+            ]
+          },
+          "links": [
+            "write"
+          ],
+          "note": "Each worker joins locally. Even with skewed customers, line items can remain distributed across the original workers."
+        }
+      ]
+    }
+  ],
+  "distribution": {
+    "title": "Data Volume per Partition After Shuffle",
+    "unit": " MB",
+    "maxNote": "The Longest Task Determines When the Stage Finishes",
+    "scaleMax": 2000,
+    "note": "Example of 12 partitions distributed by customer_id. Values are illustrative.",
+    "bars": [
+      {
+        "id": "p00",
+        "label": "Partition 0",
+        "short": "P0",
+        "value": 150,
+        "node": "join"
+      },
+      {
+        "id": "p01",
+        "label": "Partition 1",
+        "short": "P1",
+        "value": 132,
+        "node": "join"
+      },
+      {
+        "id": "p02",
+        "label": "Partition 2",
+        "short": "P2",
+        "value": 171,
+        "node": "join"
+      },
+      {
+        "id": "p03",
+        "label": "Partition 3",
+        "short": "P3",
+        "value": 118,
+        "node": "join"
+      },
+      {
+        "id": "p04",
+        "label": "Partition 4",
+        "short": "P4",
+        "value": 160,
+        "node": "join"
+      },
+      {
+        "id": "p05",
+        "label": "Partition 5",
+        "short": "P5",
+        "value": 144,
+        "node": "join"
+      },
+      {
+        "id": "p06",
+        "label": "Partition 6",
+        "short": "P6",
+        "value": 126,
+        "node": "join"
+      },
+      {
+        "id": "p07",
+        "label": "Partition 7",
+        "short": "P7",
+        "value": 1920,
+        "node": "hot",
+        "description": "Order line items from large customer C-0001 are concentrated here. The stage cannot finish until the task finishes."
+      },
+      {
+        "id": "p08",
+        "label": "Partition 8",
+        "short": "P8",
+        "value": 138,
+        "node": "join"
+      },
+      {
+        "id": "p09",
+        "label": "Partition 9",
+        "short": "P9",
+        "value": 165,
+        "node": "join"
+      },
+      {
+        "id": "p10",
+        "label": "Partition 10",
+        "short": "P10",
+        "value": 121,
+        "node": "join"
+      },
+      {
+        "id": "p11",
+        "label": "Partition 11",
+        "short": "P11",
+        "value": 149,
+        "node": "join"
+      }
+    ]
+  },
+  "blocks": [
+    {
+      "id": "shuffle",
+      "title": "Shuffle: Map-to-Reduce Redistribution",
+      "legend": {
+        "0": "C-0412 / C-0128",
+        "1": "C-0001 (large customer)",
+        "2": "C-0233",
+        "3": "C-0907"
+      },
+      "note": "Each map task's output is distributed to reduce tasks by hashing customer_id. Values are illustrative.",
+      "lanes": [
+        {
+          "id": "m1",
+          "label": "Map 1",
+          "sub": "Read Order Line Items",
+          "node": "orders"
+        },
+        {
+          "id": "m2",
+          "label": "Map 2",
+          "sub": "Read Order Line Items",
+          "node": "orders"
+        },
+        {
+          "id": "m3",
+          "label": "Map 3",
+          "sub": "Read Order Line Items",
+          "node": "orders"
+        },
+        {
+          "id": "r1",
+          "label": "Reduce 1",
+          "sub": "hash % 4 = 0",
+          "node": "join"
+        },
+        {
+          "id": "r2",
+          "label": "Reduce 2",
+          "sub": "hash % 4 = 1",
+          "node": "hot"
+        },
+        {
+          "id": "r3",
+          "label": "Reduce 3",
+          "sub": "hash % 4 = 2",
+          "node": "join"
+        },
+        {
+          "id": "r4",
+          "label": "Reduce 4",
+          "sub": "hash % 4 = 3",
+          "node": "join"
+        }
+      ],
+      "items": {
+        "m1": [
+          {
+            "id": "m1-0",
+            "label": "C-0001",
+            "k": 1
+          },
+          {
+            "id": "m1-1",
+            "label": "C-0412",
+            "k": 0
+          },
+          {
+            "id": "m1-2",
+            "label": "C-0001",
+            "k": 1
+          },
+          {
+            "id": "m1-3",
+            "label": "C-0233",
+            "k": 2
+          },
+          {
+            "id": "m1-4",
+            "label": "C-0907",
+            "k": 3
+          },
+          {
+            "id": "m1-5",
+            "label": "C-0001",
+            "k": 1
+          },
+          {
+            "id": "m1-6",
+            "label": "C-0128",
+            "k": 0
+          },
+          {
+            "id": "m1-7",
+            "label": "C-0001",
+            "k": 1
+          }
+        ],
+        "m2": [
+          {
+            "id": "m2-0",
+            "label": "C-0001",
+            "k": 1
+          },
+          {
+            "id": "m2-1",
+            "label": "C-0412",
+            "k": 0
+          },
+          {
+            "id": "m2-2",
+            "label": "C-0001",
+            "k": 1
+          },
+          {
+            "id": "m2-3",
+            "label": "C-0233",
+            "k": 2
+          },
+          {
+            "id": "m2-4",
+            "label": "C-0907",
+            "k": 3
+          },
+          {
+            "id": "m2-5",
+            "label": "C-0001",
+            "k": 1
+          },
+          {
+            "id": "m2-6",
+            "label": "C-0128",
+            "k": 0
+          },
+          {
+            "id": "m2-7",
+            "label": "C-0001",
+            "k": 1
+          }
+        ],
+        "m3": [
+          {
+            "id": "m3-0",
+            "label": "C-0001",
+            "k": 1
+          },
+          {
+            "id": "m3-1",
+            "label": "C-0412",
+            "k": 0
+          },
+          {
+            "id": "m3-2",
+            "label": "C-0001",
+            "k": 1
+          },
+          {
+            "id": "m3-3",
+            "label": "C-0233",
+            "k": 2
+          },
+          {
+            "id": "m3-4",
+            "label": "C-0907",
+            "k": 3
+          },
+          {
+            "id": "m3-5",
+            "label": "C-0001",
+            "k": 1
+          },
+          {
+            "id": "m3-6",
+            "label": "C-0128",
+            "k": 0
+          },
+          {
+            "id": "m3-7",
+            "label": "C-0001",
+            "k": 1
+          }
+        ],
+        "r1": [],
+        "r2": [],
+        "r3": [],
+        "r4": []
+      }
+    },
+    {
+      "id": "broadcast",
+      "title": "Broadcast Join: Send the Small Table to All Workers",
+      "legend": {
+        "0": "Order line items (large side)",
+        "2": "Customer master data (small side)",
+        "5": "Join result"
+      },
+      "note": "Keep the large side in place and replicate the small side only. Values are illustrative.",
+      "lanes": [
+        {
+          "id": "driver",
+          "label": "Driver",
+          "sub": "Collect Small Table",
+          "node": "customers"
+        },
+        {
+          "id": "w1",
+          "label": "Worker 1",
+          "node": "join"
+        },
+        {
+          "id": "w2",
+          "label": "Worker 2",
+          "node": "join"
+        },
+        {
+          "id": "w3",
+          "label": "Worker 3",
+          "node": "join"
+        }
+      ],
+      "items": {
+        "driver": [
+          {
+            "id": "d1",
+            "label": "Customer A",
+            "k": 2,
+            "note": "Small Side (Customer Master Data)"
+          },
+          {
+            "id": "d2",
+            "label": "Customer B",
+            "k": 2
+          }
+        ],
+        "w1": [
+          {
+            "id": "o1",
+            "label": "Line 1",
+            "k": 0
+          },
+          {
+            "id": "o2",
+            "label": "Line 2",
+            "k": 0
+          }
+        ],
+        "w2": [
+          {
+            "id": "o3",
+            "label": "Line 3",
+            "k": 0
+          },
+          {
+            "id": "o4",
+            "label": "Line 4",
+            "k": 0
+          }
+        ],
+        "w3": [
+          {
+            "id": "o5",
+            "label": "Line 5",
+            "k": 0
+          },
+          {
+            "id": "o6",
+            "label": "Line 6",
+            "k": 0
+          }
+        ]
+      }
+    }
+  ],
+  "implementations": [
+    {
+      "id": "spark-aqe",
+      "label": "Spark SQL Adaptive Query Execution",
+      "description": "Join order line items to customer master data with Spark SQL. The example shows a supported join for which Adaptive Query Execution can split a skewed shuffle partition.",
+      "sources": [
+        {
+          "title": "Apache Spark · Shuffle operations",
+          "url": "https://spark.apache.org/docs/latest/rdd-programming-guide.html#shuffle-operations"
+        },
+        {
+          "title": "Apache Spark · Performance Tuning",
+          "url": "https://spark.apache.org/docs/latest/sql-performance-tuning.html#optimizing-skew-join"
+        },
+        {
+          "title": "Google Cloud · Query plan and timeline",
+          "url": "https://cloud.google.com/bigquery/docs/query-plan-explanation"
+        },
+        {
+          "title": "Spark Standalone Mode",
+          "url": "https://spark.apache.org/docs/latest/spark-standalone.html"
+        },
+        {
+          "title": "HDFS Architecture",
+          "url": "https://hadoop.apache.org/docs/stable/hadoop-project-dist/hadoop-hdfs/HdfsDesign.html"
+        },
+        {
+          "title": "Spark Web UI",
+          "url": "https://spark.apache.org/docs/latest/web-ui.html"
+        }
+      ],
+      "tiers": [
+        {
+          "id": "processing",
+          "label": "Data processing and storage",
+          "z": 0,
+          "size": [
+            14,
+            5
+          ]
+        },
+        {
+          "id": "setup",
+          "label": "Runtime configuration and artifacts",
+          "z": 1,
+          "size": [
+            14,
+            3
+          ]
+        }
+      ],
+      "nodes": {
+        "spark-aqe-master": {
+          "label": "Spark Standalone Master",
+          "kind": "service",
+          "tier": "processing",
+          "x": 1,
+          "y": 0,
+          "description": "Allocates worker resources.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-shuffle-skew.md#§4"
+            }
+          ]
+        },
+        "spark-aqe-host": {
+          "label": "Self-managed Linux worker hosts",
+          "kind": "host",
+          "tier": "processing",
+          "x": 5,
+          "y": 0,
+          "description": "Runs the driver and executor JVMs.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-shuffle-skew.md#§4"
+            }
+          ]
+        },
+        "spark-aqe-hdfs": {
+          "label": "Self-managed HDFS cluster",
+          "kind": "host",
+          "tier": "processing",
+          "x": 9,
+          "y": 0,
+          "description": "Stores Parquet inputs and results.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-shuffle-skew.md#§4"
+            }
+          ]
+        },
+        "spark-aqe-orders": {
+          "label": "Date-Partitioned Parquet Order Line Items",
+          "kind": "db",
+          "tier": "processing",
+          "x": 1,
+          "y": 1.15,
+          "realizes": [
+            "orders"
+          ],
+          "description": "Reads orders for the selected period.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-shuffle-skew.md#§4"
+            }
+          ]
+        },
+        "spark-aqe-customers": {
+          "label": "Parquet Customer Master Data",
+          "kind": "file",
+          "tier": "processing",
+          "x": 1,
+          "y": 3.65,
+          "realizes": [
+            "customers"
+          ],
+          "description": "Reads customer keys and attributes.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-shuffle-skew.md#§4"
+            }
+          ]
+        },
+        "spark-aqe-shuffle": {
+          "label": "Spark SQL Shuffle Exchange",
+          "kind": "worker",
+          "tier": "processing",
+          "x": 5,
+          "y": 1.15,
+          "realizes": [
+            "shuffle"
+          ],
+          "description": "Sends related rows to the same partition by customer_id.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-shuffle-skew.md#§4"
+            }
+          ]
+        },
+        "spark-aqe-join": {
+          "label": "Join Tasks on Spark Executors",
+          "kind": "worker",
+          "tier": "processing",
+          "x": 5,
+          "y": 3.65,
+          "realizes": [
+            "join",
+            "hot"
+          ],
+          "description": "When AQE detects eligible data skew, it can split the partition and replicate the other side if needed.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-shuffle-skew.md#§4"
+            }
+          ]
+        },
+        "spark-aqe-metrics": {
+          "label": "SQL and Stage Tabs in the Spark UI",
+          "kind": "monitor",
+          "tier": "processing",
+          "x": 9,
+          "y": 1.15,
+          "realizes": [
+            "metrics"
+          ],
+          "description": "Inspect the physical plan, task shuffle reads, and task durations.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-shuffle-skew.md#§4"
+            }
+          ]
+        },
+        "spark-aqe-result": {
+          "label": "Output Parquet Table",
+          "kind": "table",
+          "tier": "processing",
+          "x": 9,
+          "y": 3.65,
+          "realizes": [
+            "result"
+          ],
+          "description": "Stores orders enriched with customer attributes.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-shuffle-skew.md#§4"
+            }
+          ]
+        },
+        "spark-aqe-config": {
+          "label": "AQE and Skew Detection Settings",
+          "kind": "policy",
+          "tier": "setup",
+          "x": 1,
+          "y": 1.5,
+          "description": "Use spark.sql.adaptive.skewJoin.enabled and check the partition-size threshold and factor relative to the median.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-shuffle-skew.md#§4"
+            }
+          ]
+        }
+      },
+      "links": [
+        {
+          "id": "spark-aqe-master-allocate",
+          "from": "spark-aqe-master",
+          "to": "spark-aqe-host",
+          "label": "Allocate worker resources"
+        },
+        {
+          "id": "spark-aqe-host-exchange",
+          "from": "spark-aqe-host",
+          "to": "spark-aqe-shuffle",
+          "label": "Run an Executor"
+        },
+        {
+          "id": "spark-aqe-host-join",
+          "from": "spark-aqe-host",
+          "to": "spark-aqe-join",
+          "label": "Run Join Tasks"
+        },
+        {
+          "id": "spark-aqe-hdfs-orders",
+          "from": "spark-aqe-hdfs",
+          "to": "spark-aqe-orders",
+          "label": "Store Order Line Items"
+        },
+        {
+          "id": "spark-aqe-hdfs-customers",
+          "from": "spark-aqe-hdfs",
+          "to": "spark-aqe-customers",
+          "label": "Store Customer Master Data"
+        },
+        {
+          "id": "spark-aqe-hdfs-result",
+          "from": "spark-aqe-hdfs",
+          "to": "spark-aqe-result",
+          "label": "Store Join Results"
+        },
+        {
+          "id": "spark-aqe-config-connection",
+          "from": "spark-aqe-config",
+          "to": "spark-aqe-join",
+          "label": "Configure Skew Detection Criteria"
+        }
+      ],
+      "layout2d": {
+        "tiers": [
+          {
+            "id": "diagram",
+            "label": "Implementation architecture",
+            "z": 0,
+            "size": [
+              29,
+              19
+            ]
+          }
+        ],
+        "nodes": {
+          "spark-aqe-master": {
+            "tier": "diagram",
+            "x": 2,
+            "y": 2
+          },
+          "spark-aqe-host": {
+            "tier": "diagram",
+            "x": 2,
+            "y": 5
+          },
+          "spark-aqe-shuffle": {
+            "tier": "diagram",
+            "x": 2,
+            "y": 8
+          },
+          "spark-aqe-join": {
+            "tier": "diagram",
+            "x": 2,
+            "y": 11
+          },
+          "spark-aqe-config": {
+            "tier": "diagram",
+            "x": 2,
+            "y": 14
+          },
+          "spark-aqe-metrics": {
+            "tier": "diagram",
+            "x": 2,
+            "y": 17
+          },
+          "spark-aqe-hdfs": {
+            "tier": "diagram",
+            "x": 8,
+            "y": 2
+          },
+          "spark-aqe-orders": {
+            "tier": "diagram",
+            "x": 8,
+            "y": 5
+          },
+          "spark-aqe-customers": {
+            "tier": "diagram",
+            "x": 8,
+            "y": 8
+          },
+          "spark-aqe-result": {
+            "tier": "diagram",
+            "x": 8,
+            "y": 11
+          }
+        },
+        "groups": [
+          {
+            "kind": "cluster",
+            "label": "Spark cluster",
+            "tier": [
+              "diagram"
+            ],
+            "x0": 0,
+            "y0": 0,
+            "x1": 4,
+            "y1": 21,
+            "nodes": [
+              "spark-aqe-master",
+              "spark-aqe-host",
+              "spark-aqe-shuffle",
+              "spark-aqe-join",
+              "spark-aqe-config",
+              "spark-aqe-metrics"
+            ]
+          },
+          {
+            "kind": "cluster",
+            "label": "HDFS file",
+            "tier": [
+              "diagram"
+            ],
+            "x0": 6,
+            "y0": 0,
+            "x1": 10,
+            "y1": 15,
+            "nodes": [
+              "spark-aqe-hdfs",
+              "spark-aqe-orders",
+              "spark-aqe-customers",
+              "spark-aqe-result"
+            ]
+          }
+        ]
+      },
+      "layout3d": {
+        "tiers": [
+          {
+            "id": "zone0",
+            "label": "Spark cluster",
+            "z": 0,
+            "origin": [
+              0,
+              0
+            ],
+            "size": [
+              5,
+              18
+            ]
+          },
+          {
+            "id": "zone1",
+            "label": "HDFS file",
+            "z": 0,
+            "origin": [
+              7,
+              0
+            ],
+            "size": [
+              5,
+              12
+            ]
+          }
+        ],
+        "nodes": {
+          "spark-aqe-master": {
+            "tier": "zone0",
+            "x": 2,
+            "y": 1
+          },
+          "spark-aqe-host": {
+            "tier": "zone0",
+            "x": 2,
+            "y": 4
+          },
+          "spark-aqe-shuffle": {
+            "tier": "zone0",
+            "x": 2,
+            "y": 7
+          },
+          "spark-aqe-join": {
+            "tier": "zone0",
+            "x": 2,
+            "y": 10
+          },
+          "spark-aqe-config": {
+            "tier": "zone0",
+            "x": 2,
+            "y": 13
+          },
+          "spark-aqe-metrics": {
+            "tier": "zone0",
+            "x": 2,
+            "y": 16
+          },
+          "spark-aqe-hdfs": {
+            "tier": "zone1",
+            "x": 2,
+            "y": 1
+          },
+          "spark-aqe-orders": {
+            "tier": "zone1",
+            "x": 2,
+            "y": 4
+          },
+          "spark-aqe-customers": {
+            "tier": "zone1",
+            "x": 2,
+            "y": 7
+          },
+          "spark-aqe-result": {
+            "tier": "zone1",
+            "x": 2,
+            "y": 10
+          }
+        },
+        "groups": [
+          {
+            "kind": "cluster",
+            "label": "Spark cluster",
+            "tier": [
+              "zone0"
+            ],
+            "nodes": [
+              "spark-aqe-master",
+              "spark-aqe-host",
+              "spark-aqe-shuffle",
+              "spark-aqe-join",
+              "spark-aqe-config",
+              "spark-aqe-metrics"
+            ]
+          },
+          {
+            "kind": "cluster",
+            "label": "HDFS file",
+            "tier": [
+              "zone1"
+            ],
+            "nodes": [
+              "spark-aqe-hdfs",
+              "spark-aqe-orders",
+              "spark-aqe-customers",
+              "spark-aqe-result"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "aws-glue-spark",
+      "label": "AWS (Glue Spark Job and Spark UI)",
+      "description": "Run a Parquet join in a Glue Spark job and use the Spark UI to inspect task skew caused by the shuffle.",
+      "sources": [
+        {
+          "title": "AWS Glue Shuffle Tuning",
+          "url": "https://docs.aws.amazon.com/prescriptive-guidance/latest/tuning-aws-glue-for-apache-spark/optimize-shuffles.html"
+        },
+        {
+          "title": "AWS Glue Spark UI",
+          "url": "https://docs.aws.amazon.com/glue/latest/dg/monitor-spark-ui-jobs.html"
+        }
+      ],
+      "tiers": [
+        {
+          "id": "processing",
+          "label": "Join Processing and Data",
+          "z": 0,
+          "size": [
+            19,
+            7
+          ]
+        },
+        {
+          "id": "observe",
+          "label": "Job Management and Observability",
+          "z": 1,
+          "size": [
+            19,
+            3
+          ]
+        }
+      ],
+      "groups": [
+        {
+          "kind": "cloud",
+          "label": "AWS account",
+          "provider": "aws",
+          "tier": [
+            "processing",
+            "observe"
+          ],
+          "nodes": [
+            "aws-orders",
+            "aws-customers",
+            "aws-exchange",
+            "aws-regular",
+            "aws-skew",
+            "aws-result",
+            "aws-job",
+            "aws-ui",
+            "aws-logs",
+            "aws-driver"
+          ]
+        },
+        {
+          "kind": "cluster",
+          "label": "Glue Spark Job Run",
+          "tier": "processing",
+          "nodes": [
+            "aws-exchange",
+            "aws-regular",
+            "aws-skew"
+          ]
+        }
+      ],
+      "nodes": {
+        "aws-driver": {
+          "label": "Glue Spark Driver",
+          "kind": "service",
+          "tier": "observe",
+          "x": 7,
+          "y": 3,
+          "description": "Coordinates the SQL and AQE execution plans and assigns tasks to executors.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the execution infrastructure; you manage job code and configuration."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-shuffle-skew.md#§5"
+            }
+          ]
+        },
+        "aws-orders": {
+          "label": "Amazon S3 (Parquet Order Line Items)",
+          "svc": "s3",
+          "kind": "db",
+          "tier": "processing",
+          "x": 1,
+          "y": 1.5,
+          "realizes": [
+            "orders"
+          ],
+          "description": "Holds order line items partitioned by date.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the S3 infrastructure; the user manages data and permissions."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-shuffle-skew.md#§5"
+            }
+          ]
+        },
+        "aws-customers": {
+          "label": "Amazon S3 (Parquet Customer Master Data)",
+          "svc": "s3",
+          "kind": "db",
+          "tier": "processing",
+          "x": 1,
+          "y": 5.5,
+          "realizes": [
+            "customers"
+          ],
+          "description": "Holds customer IDs and attributes.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the S3 infrastructure; the user manages data and permissions."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-shuffle-skew.md#§5"
+            }
+          ]
+        },
+        "aws-exchange": {
+          "label": "Spark Executor（Exchange）",
+          "kind": "worker",
+          "tier": "processing",
+          "x": 6,
+          "y": 3.5,
+          "realizes": [
+            "shuffle"
+          ],
+          "description": "Shuffles data using the join key.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the worker infrastructure; you manage the job and configuration."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-shuffle-skew.md#§5"
+            }
+          ]
+        },
+        "aws-regular": {
+          "label": "Spark Executors (Regular Join Tasks)",
+          "kind": "worker",
+          "tier": "processing",
+          "x": 11,
+          "y": 1.5,
+          "realizes": [
+            "join"
+          ],
+          "description": "Joins data in the partitions.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the worker infrastructure; you manage the job and configuration."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-shuffle-skew.md#§5"
+            }
+          ]
+        },
+        "aws-skew": {
+          "label": "Spark Executors (Skewed Partition)",
+          "kind": "worker",
+          "tier": "processing",
+          "x": 11,
+          "y": 5.5,
+          "realizes": [
+            "hot"
+          ],
+          "description": "When AQE detects eligible skew, it repartitions as needed and runs the join.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the worker infrastructure; you manage the job and configuration."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-shuffle-skew.md#§5"
+            }
+          ]
+        },
+        "aws-result": {
+          "label": "Amazon S3 (Join Results)",
+          "svc": "s3",
+          "kind": "db",
+          "tier": "processing",
+          "x": 17,
+          "y": 3.5,
+          "realizes": [
+            "result"
+          ],
+          "description": "Holds Parquet join results.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the S3 infrastructure; the user manages data and permissions."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-shuffle-skew.md#§5"
+            }
+          ]
+        },
+        "aws-job": {
+          "label": "AWS Glue (Spark Job)",
+          "svc": "glue",
+          "kind": "service",
+          "tier": "observe",
+          "x": 4,
+          "y": 1.5,
+          "description": "Manages the Spark driver and executors.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates Glue infrastructure; you manage the job and execution role."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-shuffle-skew.md#§5"
+            }
+          ]
+        },
+        "aws-ui": {
+          "label": "AWS Glue（Spark UI）",
+          "svc": "glue",
+          "kind": "monitor",
+          "tier": "observe",
+          "x": 11,
+          "y": 1.5,
+          "realizes": [
+            "metrics"
+          ],
+          "description": "Shows the plan, shuffle read volume, and task durations within stages from event logs.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the monitoring infrastructure; you configure logs and the UI."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-shuffle-skew.md#§5"
+            }
+          ]
+        },
+        "aws-logs": {
+          "label": "Amazon S3 (Spark Event Logs)",
+          "svc": "s3",
+          "kind": "db",
+          "tier": "observe",
+          "x": 17,
+          "y": 1.5,
+          "description": "Holds event logs displayed in the Spark UI.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates S3 infrastructure; you manage logs and permissions."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-shuffle-skew.md#§5"
+            }
+          ]
+        }
+      },
+      "links": [
+        {
+          "id": "aws-start-driver",
+          "from": "aws-job",
+          "to": "aws-driver",
+          "label": "Start the driver"
+        },
+        {
+          "id": "aws-driver-tasks",
+          "from": "aws-driver",
+          "to": "aws-exchange",
+          "label": "Schedule tasks"
+        },
+        {
+          "id": "aws-manage",
+          "from": "aws-job",
+          "to": "aws-exchange",
+          "label": "Run Job on Glue Workers"
+        },
+        {
+          "id": "aws-log",
+          "from": "aws-job",
+          "to": "aws-logs",
+          "label": "Save Spark Event Logs"
+        },
+        {
+          "id": "aws-read-log",
+          "from": "aws-ui",
+          "to": "aws-logs",
+          "label": "Read Event Logs"
+        }
+      ],
+      "layout2d": {
+        "tiers": [
+          {
+            "id": "diagram",
+            "label": "Implementation architecture",
+            "z": 0,
+            "size": [
+              29,
+              19
+            ]
+          }
+        ],
+        "nodes": {
+          "aws-job": {
+            "tier": "diagram",
+            "x": 2,
+            "y": 2
+          },
+          "aws-driver": {
+            "tier": "diagram",
+            "x": 2,
+            "y": 5
+          },
+          "aws-exchange": {
+            "tier": "diagram",
+            "x": 2,
+            "y": 8
+          },
+          "aws-regular": {
+            "tier": "diagram",
+            "x": 2,
+            "y": 11
+          },
+          "aws-skew": {
+            "tier": "diagram",
+            "x": 2,
+            "y": 14
+          },
+          "aws-orders": {
+            "tier": "diagram",
+            "x": 8,
+            "y": 2
+          },
+          "aws-customers": {
+            "tier": "diagram",
+            "x": 8,
+            "y": 5
+          },
+          "aws-result": {
+            "tier": "diagram",
+            "x": 8,
+            "y": 8
+          },
+          "aws-ui": {
+            "tier": "diagram",
+            "x": 14,
+            "y": 2
+          },
+          "aws-logs": {
+            "tier": "diagram",
+            "x": 14,
+            "y": 5
+          }
+        },
+        "groups": [
+          {
+            "kind": "cloud",
+            "provider": "aws",
+            "label": "Logical ownership in AWS",
+            "tier": [
+              "diagram"
+            ],
+            "nodes": [
+              "aws-job",
+              "aws-driver",
+              "aws-exchange",
+              "aws-regular",
+              "aws-skew",
+              "aws-orders",
+              "aws-customers",
+              "aws-result",
+              "aws-ui",
+              "aws-logs"
+            ]
+          }
+        ]
+      },
+      "layout3d": {
+        "tiers": [
+          {
+            "id": "zone0",
+            "label": "Glue Job",
+            "z": 0,
+            "origin": [
+              0,
+              0
+            ],
+            "size": [
+              5,
+              15
+            ]
+          },
+          {
+            "id": "zone1",
+            "label": "S3 Inputs and Outputs",
+            "z": 0,
+            "origin": [
+              7,
+              0
+            ],
+            "size": [
+              5,
+              9
+            ]
+          },
+          {
+            "id": "zone2",
+            "label": "Spark UI and Logs",
+            "z": 0,
+            "origin": [
+              14,
+              0
+            ],
+            "size": [
+              5,
+              6
+            ]
+          }
+        ],
+        "nodes": {
+          "aws-job": {
+            "tier": "zone0",
+            "x": 2,
+            "y": 1
+          },
+          "aws-driver": {
+            "tier": "zone0",
+            "x": 2,
+            "y": 4
+          },
+          "aws-exchange": {
+            "tier": "zone0",
+            "x": 2,
+            "y": 7
+          },
+          "aws-regular": {
+            "tier": "zone0",
+            "x": 2,
+            "y": 10
+          },
+          "aws-skew": {
+            "tier": "zone0",
+            "x": 2,
+            "y": 13
+          },
+          "aws-orders": {
+            "tier": "zone1",
+            "x": 2,
+            "y": 1
+          },
+          "aws-customers": {
+            "tier": "zone1",
+            "x": 2,
+            "y": 4
+          },
+          "aws-result": {
+            "tier": "zone1",
+            "x": 2,
+            "y": 7
+          },
+          "aws-ui": {
+            "tier": "zone2",
+            "x": 2,
+            "y": 1
+          },
+          "aws-logs": {
+            "tier": "zone2",
+            "x": 2,
+            "y": 4
+          }
+        },
+        "groups": [
+          {
+            "kind": "cloud",
+            "provider": "aws",
+            "label": "Logical ownership in AWS",
+            "tier": [
+              "zone0",
+              "zone1",
+              "zone2"
+            ],
+            "nodes": [
+              "aws-job",
+              "aws-driver",
+              "aws-exchange",
+              "aws-regular",
+              "aws-skew",
+              "aws-orders",
+              "aws-customers",
+              "aws-result",
+              "aws-ui",
+              "aws-logs"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

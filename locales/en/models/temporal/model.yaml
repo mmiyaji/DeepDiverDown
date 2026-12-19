@@ -1,0 +1,1866 @@
+{
+  "name": "Temporal worker failure and replay",
+  "description": "Follow history replay after an order workflow worker stops, and idempotent retry of an activity that calls an external payment service.",
+  "reference": {
+    "objectives": [
+      "Distinguish the roles of workflow tasks and activity tasks.",
+      "Follow how Event History reconstructs workflow state after a worker stops.",
+      "Understand when an activity can retry after an external side effect has occurred."
+    ],
+    "sources": [
+      {
+        "title": "Temporal Event History",
+        "url": "https://docs.temporal.io/encyclopedia/event-history"
+      },
+      {
+        "title": "Temporal Workflow Definition",
+        "url": "https://docs.temporal.io/workflow-definition"
+      },
+      {
+        "title": "Temporal Activity Definition",
+        "url": "https://docs.temporal.io/activity-definition"
+      },
+      {
+        "title": "Temporal Retry Policy",
+        "url": "https://docs.temporal.io/encyclopedia/retry-policies"
+      },
+      {
+        "title": "Understanding Temporal",
+        "url": "https://docs.temporal.io/evaluate/understanding-temporal"
+      }
+    ]
+  },
+  "sources": [
+    "docs/reference-temporal.md"
+  ],
+  "evidence": [
+    {
+      "type": "doc",
+      "ref": "docs/reference-temporal.md#§1"
+    }
+  ],
+  "tiers": [
+    {
+      "id": "entry",
+      "label": "Order intake",
+      "z": 3,
+      "size": [
+        16,
+        4
+      ],
+      "kind": "origin"
+    },
+    {
+      "id": "service",
+      "label": "Execution coordination and persistence",
+      "z": 2,
+      "size": [
+        16,
+        4
+      ]
+    },
+    {
+      "id": "worker",
+      "label": "Execution workers",
+      "z": 1,
+      "size": [
+        16,
+        4
+      ]
+    },
+    {
+      "id": "outside",
+      "label": "Side-effect record",
+      "z": 0,
+      "size": [
+        16,
+        4
+      ]
+    }
+  ],
+  "nodes": {
+    "order": {
+      "label": "Orders API",
+      "kind": "client",
+      "tier": "entry",
+      "x": 3,
+      "y": 1.5,
+      "description": "Accepts an order and starts an order workflow.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-temporal.md#§1"
+        }
+      ]
+    },
+    "service": {
+      "label": "Workflow history and task coordination",
+      "kind": "workflow",
+      "tier": "service",
+      "x": 2,
+      "y": 1.5,
+      "description": "Receives commands, coordinates tasks, and persists Event History.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-temporal.md#§2"
+        }
+      ]
+    },
+    "history": {
+      "label": "Durable execution history",
+      "kind": "db",
+      "tier": "service",
+      "x": 7,
+      "y": 1.5,
+      "description": "Records workflow progress as events.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-temporal.md#§2"
+        }
+      ]
+    },
+    "queue": {
+      "label": "Workflow and activity task queues",
+      "kind": "queue",
+      "tier": "service",
+      "x": 12,
+      "y": 1.5,
+      "description": "Groups workflow and activity task queues in the diagram.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-temporal.md#§2"
+        }
+      ]
+    },
+    "workflow-a": {
+      "label": "Order worker A",
+      "kind": "worker",
+      "tier": "worker",
+      "x": 2,
+      "y": 1.5,
+      "description": "Worker that initially processes the order workflow.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-temporal.md#§3"
+        }
+      ]
+    },
+    "workflow-b": {
+      "label": "Order worker B",
+      "kind": "worker",
+      "tier": "worker",
+      "x": 7,
+      "y": 1.5,
+      "description": "Reconstructs workflow state from history after worker A stops.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-temporal.md#§3"
+        }
+      ]
+    },
+    "activity": {
+      "label": "Payment worker",
+      "kind": "worker",
+      "tier": "worker",
+      "x": 12,
+      "y": 1.5,
+      "description": "Calls the payment API and reports activity completion.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-temporal.md#§4"
+        }
+      ]
+    },
+    "payment": {
+      "label": "External payment API",
+      "kind": "external",
+      "tier": "outside",
+      "x": 12,
+      "y": 1.5,
+      "description": "Fictional API that returns the existing payment for the same operation key.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-temporal.md#§5"
+        }
+      ]
+    }
+  },
+  "links": [
+    {
+      "id": "start",
+      "from": "order",
+      "to": "service",
+      "label": "Start the order workflow",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-temporal.md#§1"
+        }
+      ]
+    },
+    {
+      "id": "append",
+      "from": "service",
+      "to": "history",
+      "label": "Persist events",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-temporal.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "schedule-task",
+      "from": "service",
+      "to": "queue",
+      "label": "Provide workflow and activity tasks",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-temporal.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "run-a",
+      "from": "queue",
+      "to": "workflow-a",
+      "label": "Fetch a workflow task",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-temporal.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "decision-a",
+      "from": "workflow-a",
+      "to": "service",
+      "label": "Report commands such as scheduling an activity",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-temporal.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "run-b",
+      "from": "queue",
+      "to": "workflow-b",
+      "label": "Another worker fetches the workflow task",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-temporal.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "replay",
+      "from": "history",
+      "to": "workflow-b",
+      "label": "Replay history received with the task",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-temporal.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "finish",
+      "from": "workflow-b",
+      "to": "service",
+      "label": "Report the workflow result",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-temporal.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "run-activity",
+      "from": "queue",
+      "to": "activity",
+      "label": "Fetch an activity task",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-temporal.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "charge",
+      "from": "activity",
+      "to": "payment",
+      "label": "Request payment with the same operation key",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-temporal.md#§5"
+        }
+      ]
+    },
+    {
+      "id": "complete",
+      "from": "activity",
+      "to": "service",
+      "label": "Report activity completion",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-temporal.md#§4"
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "worker-replay",
+      "label": "Recover from history after the workflow worker stops",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-temporal.md#§2"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-temporal.md#§3"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-temporal.md#§4"
+        }
+      ],
+      "visual": "payment-record",
+      "steps": [
+        {
+          "links": [
+            "start",
+            "append",
+            "schedule-task",
+            "run-a",
+            "decision-a"
+          ],
+          "note": "Start the order workflow. Worker A schedules the payment activity, and Temporal Service records it in history.",
+          "blocks": {
+            "history": [
+              {
+                "id": "started",
+                "label": "Workflow started",
+                "k": 0
+              },
+              {
+                "id": "payment-scheduled",
+                "label": "Payment activity scheduled",
+                "k": 0
+              }
+            ],
+            "payment": []
+          }
+        },
+        {
+          "links": [
+            "run-activity",
+            "charge",
+            "complete",
+            "append"
+          ],
+          "note": "The payment activity completes and its result is recorded in Event History. Worker A stops before processing the next workflow task.",
+          "blocks": {
+            "history": [
+              {
+                "id": "started",
+                "label": "Workflow started",
+                "k": 0
+              },
+              {
+                "id": "payment-scheduled",
+                "label": "Payment activity scheduled",
+                "k": 0
+              },
+              {
+                "id": "payment-completed",
+                "label": "Payment activity completed",
+                "k": 0
+              }
+            ],
+            "payment": [
+              {
+                "id": "charged",
+                "label": "Payment registered once",
+                "k": 3
+              }
+            ]
+          }
+        },
+        {
+          "links": [
+            "run-b",
+            "replay",
+            "finish",
+            "append"
+          ],
+          "note": "Worker B runs workflow code against history and completes the order using the recorded payment result. Replay does not call the payment API again.",
+          "blocks": {
+            "history": [
+              {
+                "id": "started",
+                "label": "Workflow started",
+                "k": 0
+              },
+              {
+                "id": "payment-scheduled",
+                "label": "Payment activity scheduled",
+                "k": 0
+              },
+              {
+                "id": "payment-completed",
+                "label": "Payment activity completed",
+                "k": 0
+              },
+              {
+                "id": "workflow-completed",
+                "label": "Workflow completed",
+                "k": 0
+              }
+            ],
+            "payment": [
+              {
+                "id": "charged",
+                "label": "Payment registered once",
+                "k": 3
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "activity-retry",
+      "label": "Retry a payment activity after its completion report is lost",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-temporal.md#§2"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-temporal.md#§4"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-temporal.md#§5"
+        }
+      ],
+      "visual": "payment-record",
+      "steps": [
+        {
+          "links": [
+            "start",
+            "run-a",
+            "decision-a",
+            "append",
+            "schedule-task",
+            "run-activity"
+          ],
+          "note": "The order workflow schedules a payment activity, and an activity worker starts processing it.",
+          "blocks": {
+            "history": [
+              {
+                "id": "started",
+                "label": "Workflow started",
+                "k": 0
+              },
+              {
+                "id": "payment-scheduled",
+                "label": "Payment activity scheduled",
+                "k": 0
+              }
+            ],
+            "payment": []
+          }
+        },
+        {
+          "links": [
+            "charge"
+          ],
+          "note": "The external payment succeeds. The activity worker stops before reporting completion to Temporal Service.",
+          "blocks": {
+            "history": [
+              {
+                "id": "started",
+                "label": "Workflow started",
+                "k": 0
+              },
+              {
+                "id": "payment-scheduled",
+                "label": "Payment activity scheduled",
+                "k": 0
+              }
+            ],
+            "payment": [
+              {
+                "id": "charged",
+                "label": "Payment registered once",
+                "k": 3
+              }
+            ]
+          }
+        },
+        {
+          "links": [
+            "schedule-task",
+            "run-activity",
+            "charge",
+            "complete",
+            "append"
+          ],
+          "note": "The activity times out and reruns because the retry conditions are met. It calls the payment API with the same operation key, obtains the existing result, and records completion.",
+          "blocks": {
+            "history": [
+              {
+                "id": "started",
+                "label": "Workflow started",
+                "k": 0
+              },
+              {
+                "id": "payment-scheduled",
+                "label": "Payment activity scheduled",
+                "k": 0
+              },
+              {
+                "id": "payment-completed",
+                "label": "Payment activity completed",
+                "k": 0
+              }
+            ],
+            "payment": [
+              {
+                "id": "charged",
+                "label": "Payment registered once",
+                "k": 3
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "blocks": {
+    "id": "payment-record",
+    "title": "Recorded results and external payments",
+    "note": "Selected workflow events are shown. The payment box shows the record created by the external API.",
+    "legend": {
+      "0": "Event history events",
+      "3": "External payment record"
+    },
+    "lanes": [
+      {
+        "id": "history",
+        "label": "Event History",
+        "node": "history"
+      },
+      {
+        "id": "payment",
+        "label": "External payment API",
+        "node": "payment"
+      }
+    ],
+    "items": {
+      "history": [],
+      "payment": []
+    }
+  },
+  "implementations": [
+    {
+      "id": "temporal",
+      "label": "Self-managed Temporal with PostgreSQL",
+      "description": "Use Temporal Service on Kubernetes with PostgreSQL, and run order and payment workers as separate workloads.",
+      "sources": [
+        {
+          "title": "Self-hosted Temporal Service",
+          "url": "https://docs.temporal.io/self-hosted-guide"
+        },
+        {
+          "title": "Temporal Visibility setup",
+          "url": "https://docs.temporal.io/self-hosted-guide/visibility"
+        },
+        {
+          "title": "Temporal Task Queues",
+          "url": "https://docs.temporal.io/task-queue"
+        }
+      ],
+      "tiers": [
+        {
+          "id": "entry",
+          "label": "Order intake",
+          "z": 3,
+          "kind": "origin"
+        },
+        {
+          "id": "service",
+          "label": "Temporal Service",
+          "z": 2
+        },
+        {
+          "id": "worker",
+          "label": "Execution workers",
+          "z": 1
+        },
+        {
+          "id": "outside",
+          "label": "Side-effect record",
+          "z": 0
+        }
+      ],
+      "groups": [
+        {
+          "kind": "cluster",
+          "label": "Kubernetes cluster running Temporal",
+          "provider": "k8s",
+          "tier": [
+            "entry",
+            "service",
+            "worker"
+          ],
+          "nodes": [
+            "temporal-order",
+            "temporal-service",
+            "temporal-workflow-a",
+            "temporal-workflow-b",
+            "temporal-activity"
+          ]
+        },
+        {
+          "kind": "datacenter",
+          "label": "Self-managed servers",
+          "provider": "onprem",
+          "tier": [
+            "entry",
+            "service",
+            "worker",
+            "outside"
+          ],
+          "nodes": [
+            "temporal-host",
+            "temporal-db-host",
+            "temporal-order",
+            "temporal-service",
+            "temporal-history",
+            "temporal-workflow-a",
+            "temporal-workflow-b",
+            "temporal-activity",
+            "temporal-payment",
+            "temporal-visibility"
+          ]
+        }
+      ],
+      "nodes": {
+        "temporal-host": {
+          "label": "Self-managed Kubernetes nodes",
+          "kind": "host",
+          "tier": "worker",
+          "description": "Runs the orders API, Temporal Server, and worker pods.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-temporal.md#§6"
+            }
+          ]
+        },
+        "temporal-db-host": {
+          "label": "Self-managed PostgreSQL host",
+          "kind": "host",
+          "tier": "outside",
+          "description": "Runs PostgreSQL outside the cluster and persists the data.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-temporal.md#§6"
+            }
+          ]
+        },
+        "temporal-order": {
+          "label": "Orders API using a Temporal SDK",
+          "kind": "client",
+          "tier": "entry",
+          "svc": "k8s:deployment",
+          "realizes": [
+            "order"
+          ],
+          "description": "Starts a Temporal workflow.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-temporal.md#§6"
+            }
+          ]
+        },
+        "temporal-service": {
+          "svc": "oss:temporal",
+          "label": "Temporal Server Frontend, History, and Matching",
+          "kind": "workflow",
+          "tier": "service",
+          "realizes": [
+            "service",
+            "queue"
+          ],
+          "description": "Receives SDK requests and manages history and task queues within the same operational boundary.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-temporal.md#§6"
+            }
+          ]
+        },
+        "temporal-history": {
+          "label": "PostgreSQL persistence schema",
+          "kind": "db",
+          "tier": "service",
+          "svc": "onprem:db",
+          "realizes": [
+            "history"
+          ],
+          "description": "Persists execution history for Temporal.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-temporal.md#§6"
+            }
+          ]
+        },
+        "temporal-workflow-a": {
+          "label": "Order worker pod A",
+          "kind": "worker",
+          "tier": "worker",
+          "svc": "k8s:deployment",
+          "realizes": [
+            "workflow-a"
+          ],
+          "description": "Polls the orders queue and executes the first workflow task.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-temporal.md#§6"
+            }
+          ]
+        },
+        "temporal-workflow-b": {
+          "label": "Order worker pod B",
+          "kind": "worker",
+          "tier": "worker",
+          "svc": "k8s:deployment",
+          "realizes": [
+            "workflow-b"
+          ],
+          "description": "Polls the same orders queue and replays received history when needed.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-temporal.md#§6"
+            }
+          ]
+        },
+        "temporal-activity": {
+          "label": "Payment worker deployment",
+          "kind": "worker",
+          "tier": "worker",
+          "svc": "k8s:deployment",
+          "realizes": [
+            "activity"
+          ],
+          "description": "Processes the payments queue and passes the operation key to the payment API.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-temporal.md#§6"
+            }
+          ]
+        },
+        "temporal-payment": {
+          "label": "External payment API (fictional)",
+          "kind": "external",
+          "tier": "outside",
+          "realizes": [
+            "payment"
+          ],
+          "description": "Assumes a contract to return the same result for retries with the same operation key.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-temporal.md#§6"
+            }
+          ]
+        },
+        "temporal-visibility": {
+          "label": "PostgreSQL Visibility schema",
+          "kind": "table",
+          "tier": "service",
+          "description": "Stores records used to filter the execution list in the Web UI or CLI.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-temporal.md#§6"
+            }
+          ]
+        }
+      },
+      "links": [
+        {
+          "id": "temporal-run-server",
+          "from": "temporal-host",
+          "to": "temporal-service",
+          "label": "Run Temporal Server",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-temporal.md#§6"
+            }
+          ]
+        },
+        {
+          "id": "temporal-run-db",
+          "from": "temporal-db-host",
+          "to": "temporal-history",
+          "label": "Run PostgreSQL",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-temporal.md#§6"
+            }
+          ]
+        },
+        {
+          "id": "temporal-index-executions",
+          "from": "temporal-service",
+          "to": "temporal-visibility",
+          "label": "Record workflow state for search",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-temporal.md#§6"
+            }
+          ]
+        }
+      ],
+      "layout2d": {
+        "tiers": [
+          {
+            "id": "diagram",
+            "label": "Workflow execution and persistence",
+            "z": 0,
+            "origin": [
+              -4,
+              0
+            ],
+            "size": [
+              27,
+              15
+            ]
+          }
+        ],
+        "nodes": {
+          "temporal-host": {
+            "tier": "diagram",
+            "x": 1,
+            "y": 1
+          },
+          "temporal-order": {
+            "tier": "diagram",
+            "x": 4,
+            "y": 1
+          },
+          "temporal-service": {
+            "tier": "diagram",
+            "x": 7,
+            "y": 1
+          },
+          "temporal-workflow-a": {
+            "tier": "diagram",
+            "x": 1,
+            "y": 4
+          },
+          "temporal-workflow-b": {
+            "tier": "diagram",
+            "x": 4,
+            "y": 4
+          },
+          "temporal-activity": {
+            "tier": "diagram",
+            "x": 7,
+            "y": 4
+          },
+          "temporal-db-host": {
+            "tier": "diagram",
+            "x": 14,
+            "y": 1
+          },
+          "temporal-history": {
+            "tier": "diagram",
+            "x": 17,
+            "y": 1
+          },
+          "temporal-visibility": {
+            "tier": "diagram",
+            "x": 20,
+            "y": 1
+          },
+          "temporal-payment": {
+            "tier": "diagram",
+            "x": -3,
+            "y": 1
+          }
+        },
+        "groups": [
+          {
+            "kind": "cluster",
+            "label": "Self-managed Kubernetes",
+            "tier": [
+              "diagram"
+            ],
+            "x0": -1,
+            "y0": 0.5,
+            "x1": 10,
+            "y1": 12,
+            "nodes": [
+              "temporal-host",
+              "temporal-order",
+              "temporal-service",
+              "temporal-workflow-a",
+              "temporal-workflow-b",
+              "temporal-activity"
+            ]
+          },
+          {
+            "kind": "datacenter",
+            "label": "Self-managed PostgreSQL host",
+            "tier": [
+              "diagram"
+            ],
+            "x0": 12,
+            "y0": 0,
+            "x1": 23,
+            "y1": 12,
+            "nodes": [
+              "temporal-db-host",
+              "temporal-history",
+              "temporal-visibility"
+            ]
+          },
+          {
+            "kind": "datacenter",
+            "label": "Self-managed servers",
+            "provider": "onprem",
+            "tier": [
+              "diagram"
+            ],
+            "nodes": [
+              "temporal-host",
+              "temporal-db-host",
+              "temporal-order",
+              "temporal-service",
+              "temporal-history",
+              "temporal-workflow-a",
+              "temporal-workflow-b",
+              "temporal-activity",
+              "temporal-payment",
+              "temporal-visibility"
+            ]
+          }
+        ]
+      },
+      "layout3d": {
+        "tiers": [
+          {
+            "id": "nodes",
+            "label": "Kubernetes nodes",
+            "z": 0,
+            "size": [
+              10,
+              10
+            ]
+          },
+          {
+            "id": "pods",
+            "label": "Pods on nodes",
+            "z": 1,
+            "size": [
+              10,
+              10
+            ]
+          },
+          {
+            "id": "services",
+            "label": "Separate control and storage components",
+            "z": 0,
+            "origin": [
+              13,
+              0
+            ],
+            "size": [
+              10,
+              8
+            ]
+          },
+          {
+            "id": "db",
+            "label": "Data in PostgreSQL",
+            "z": 1,
+            "origin": [
+              13,
+              0
+            ],
+            "size": [
+              10,
+              8
+            ]
+          },
+          {
+            "id": "outside",
+            "label": "External destination",
+            "z": 0,
+            "origin": [
+              -5,
+              0
+            ],
+            "size": [
+              4,
+              7
+            ]
+          }
+        ],
+        "nodes": {
+          "temporal-host": {
+            "tier": "nodes",
+            "x": 1,
+            "y": 1
+          },
+          "temporal-order": {
+            "tier": "pods",
+            "x": 4,
+            "y": 1
+          },
+          "temporal-service": {
+            "tier": "pods",
+            "x": 7,
+            "y": 1
+          },
+          "temporal-workflow-a": {
+            "tier": "pods",
+            "x": 1,
+            "y": 4
+          },
+          "temporal-workflow-b": {
+            "tier": "pods",
+            "x": 4,
+            "y": 4
+          },
+          "temporal-activity": {
+            "tier": "pods",
+            "x": 7,
+            "y": 4
+          },
+          "temporal-db-host": {
+            "tier": "services",
+            "x": 1,
+            "y": 1
+          },
+          "temporal-history": {
+            "tier": "db",
+            "x": 4,
+            "y": 1
+          },
+          "temporal-visibility": {
+            "tier": "db",
+            "x": 7,
+            "y": 1
+          },
+          "temporal-payment": {
+            "tier": "outside",
+            "x": 1,
+            "y": 1
+          }
+        },
+        "groups": [
+          {
+            "kind": "cluster",
+            "label": "Self-managed Kubernetes",
+            "tier": [
+              "nodes",
+              "pods"
+            ],
+            "nodes": [
+              "temporal-host",
+              "temporal-order",
+              "temporal-service",
+              "temporal-workflow-a",
+              "temporal-workflow-b",
+              "temporal-activity"
+            ]
+          },
+          {
+            "kind": "datacenter",
+            "label": "Self-managed PostgreSQL host",
+            "tier": [
+              "services",
+              "db"
+            ],
+            "nodes": [
+              "temporal-db-host",
+              "temporal-history",
+              "temporal-visibility"
+            ]
+          },
+          {
+            "kind": "datacenter",
+            "label": "Self-managed servers",
+            "provider": "onprem",
+            "tier": [
+              "nodes",
+              "pods",
+              "services",
+              "db",
+              "outside"
+            ],
+            "nodes": [
+              "temporal-host",
+              "temporal-db-host",
+              "temporal-order",
+              "temporal-service",
+              "temporal-history",
+              "temporal-workflow-a",
+              "temporal-workflow-b",
+              "temporal-activity",
+              "temporal-payment",
+              "temporal-visibility"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "aws-eks-temporal",
+      "label": "Temporal on Amazon EKS with RDS for PostgreSQL",
+      "description": "Run Temporal Server and the order workers on Amazon EKS EC2 nodes. Store history and Visibility separately in RDS for PostgreSQL.",
+      "sources": [
+        {
+          "title": "EKS Control Plane",
+          "url": "https://docs.aws.amazon.com/eks/latest/best-practices/control-plane.html"
+        },
+        {
+          "title": "RDS security",
+          "url": "https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/UsingWithRDS.html"
+        },
+        {
+          "title": "Self-hosted Temporal",
+          "url": "https://docs.temporal.io/self-hosted-guide"
+        },
+        {
+          "title": "Official Temporal Helm chart",
+          "url": "https://github.com/temporalio/helm-charts/blob/main/README.md"
+        },
+        {
+          "title": "Supported databases for Temporal Visibility",
+          "url": "https://docs.temporal.io/self-hosted-guide/visibility"
+        },
+        {
+          "title": "Temporal production deployment checklist",
+          "url": "https://docs.temporal.io/self-hosted-guide/production-checklist"
+        },
+        {
+          "title": "EKS managed node groups",
+          "url": "https://docs.aws.amazon.com/eks/latest/userguide/create-managed-node-group.html"
+        }
+      ],
+      "tiers": [
+        {
+          "id": "entry",
+          "label": "Submitter",
+          "kind": "origin",
+          "z": 1,
+          "origin": [
+            -5,
+            0
+          ],
+          "size": [
+            3,
+            4
+          ]
+        },
+        {
+          "id": "runtime",
+          "label": "Management and execution",
+          "z": 1,
+          "size": [
+            17,
+            7
+          ]
+        },
+        {
+          "id": "data",
+          "label": "Data and recovery",
+          "z": 0,
+          "size": [
+            17,
+            5
+          ]
+        }
+      ],
+      "groups": [
+        {
+          "kind": "cloud",
+          "label": "AWS service environment (control plane in an AWS-managed VPC)",
+          "provider": "aws",
+          "tier": [
+            "runtime",
+            "data"
+          ],
+          "nodes": [
+            "aws-eks-temporal-eks",
+            "aws-eks-temporal-nodes",
+            "aws-eks-temporal-server",
+            "aws-eks-temporal-matching",
+            "aws-eks-temporal-worker-a",
+            "aws-eks-temporal-worker-b",
+            "aws-eks-temporal-activity",
+            "aws-eks-temporal-history",
+            "aws-eks-temporal-visibility"
+          ]
+        },
+        {
+          "kind": "cluster",
+          "label": "Amazon EKS cluster",
+          "provider": "k8s",
+          "tier": [
+            "runtime"
+          ],
+          "nodes": [
+            "aws-eks-temporal-eks",
+            "aws-eks-temporal-nodes",
+            "aws-eks-temporal-server",
+            "aws-eks-temporal-matching",
+            "aws-eks-temporal-worker-a",
+            "aws-eks-temporal-worker-b",
+            "aws-eks-temporal-activity"
+          ]
+        },
+        {
+          "kind": "namespace",
+          "label": "Temporal Server namespace",
+          "provider": "k8s",
+          "tier": [
+            "runtime"
+          ],
+          "nodes": [
+            "aws-eks-temporal-server",
+            "aws-eks-temporal-matching"
+          ]
+        },
+        {
+          "kind": "namespace",
+          "label": "Orders application worker namespace",
+          "provider": "k8s",
+          "tier": [
+            "runtime"
+          ],
+          "nodes": [
+            "aws-eks-temporal-worker-a",
+            "aws-eks-temporal-worker-b",
+            "aws-eks-temporal-activity"
+          ]
+        },
+        {
+          "kind": "vpc",
+          "label": "RDS private endpoints",
+          "provider": "aws",
+          "tier": [
+            "data"
+          ],
+          "nodes": [
+            "aws-eks-temporal-history",
+            "aws-eks-temporal-visibility"
+          ]
+        }
+      ],
+      "nodes": {
+        "aws-eks-temporal-order": {
+          "label": "Orders API (Temporal SDK)",
+          "kind": "client",
+          "tier": "entry",
+          "x": 1,
+          "y": 1.1,
+          "realizes": [
+            "order"
+          ],
+          "description": "Starts a workflow for a customer order with a specified workflow ID.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-temporal.md#§7"
+            }
+          ]
+        },
+        "aws-eks-temporal-payment": {
+          "label": "External payment API (example)",
+          "kind": "external",
+          "tier": "entry",
+          "x": 1,
+          "y": 3.1,
+          "realizes": [
+            "payment"
+          ],
+          "description": "In this fictional example, the payment service returns the existing result for the same operation key. Temporal itself does not deduplicate external payments.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-temporal.md#§7"
+            }
+          ]
+        },
+        "aws-eks-temporal-eks": {
+          "label": "EKS Kubernetes API",
+          "kind": "service",
+          "tier": "runtime",
+          "x": 1,
+          "y": 0.4,
+          "svc": "eks",
+          "description": "Kubernetes API in an AWS-managed VPC. Users manage API access and endpoint exposure but do not directly access the servers.",
+          "management": {
+            "type": "aws",
+            "scope": "AWS operates the control plane infrastructure; the user operates the API and API endpoint access settings."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-temporal.md#§7"
+            }
+          ]
+        },
+        "aws-eks-temporal-nodes": {
+          "label": "EC2 nodes in EKS",
+          "kind": "host",
+          "tier": "runtime",
+          "x": 1,
+          "y": 3.9,
+          "svc": "ec2",
+          "description": "Runs Temporal Server and worker pods.",
+          "management": {
+            "type": "shared",
+            "scope": "EKS supports node creation and updates; users configure nodes and initiate updates."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-temporal.md#§7"
+            }
+          ]
+        },
+        "aws-eks-temporal-server": {
+          "svc": "oss:temporal",
+          "label": "Temporal Frontend / History",
+          "kind": "workflow",
+          "tier": "runtime",
+          "x": 6.2,
+          "y": 0.7,
+          "realizes": [
+            "service"
+          ],
+          "description": "Accepts SDK gRPC requests and manages history.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-temporal.md#§7"
+            }
+          ]
+        },
+        "aws-eks-temporal-matching": {
+          "svc": "oss:temporal",
+          "label": "Temporal Matching",
+          "kind": "queue",
+          "tier": "runtime",
+          "x": 12.4,
+          "y": 0.7,
+          "realizes": [
+            "queue"
+          ],
+          "description": "Delivers workflow and activity tasks from task queues to polling workers.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-temporal.md#§7"
+            }
+          ]
+        },
+        "aws-eks-temporal-worker-a": {
+          "label": "Order worker pod A",
+          "kind": "worker",
+          "tier": "runtime",
+          "x": 5,
+          "y": 4.9,
+          "realizes": [
+            "workflow-a"
+          ],
+          "description": "Example worker that first processes the order workflow.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-temporal.md#§7"
+            }
+          ]
+        },
+        "aws-eks-temporal-worker-b": {
+          "label": "Order worker pod B",
+          "kind": "worker",
+          "tier": "runtime",
+          "x": 9,
+          "y": 4.9,
+          "realizes": [
+            "workflow-b"
+          ],
+          "description": "Another order worker receives the task and its history, then replays it deterministically.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-temporal.md#§7"
+            }
+          ]
+        },
+        "aws-eks-temporal-activity": {
+          "label": "Payment activity worker pod",
+          "kind": "worker",
+          "tier": "runtime",
+          "x": 14,
+          "y": 4.9,
+          "realizes": [
+            "activity"
+          ],
+          "description": "Polls a dedicated task queue and calls the external payment API with the order's operation key.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-temporal.md#§7"
+            }
+          ]
+        },
+        "aws-eks-temporal-history": {
+          "label": "RDS PostgreSQL Persistence",
+          "kind": "db",
+          "tier": "data",
+          "x": 6,
+          "y": 1.5,
+          "svc": "rds",
+          "realizes": [
+            "history"
+          ],
+          "description": "Persists Temporal history events and execution state.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates RDS infrastructure; the user manages data, configuration, and access."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-temporal.md#§7"
+            }
+          ]
+        },
+        "aws-eks-temporal-visibility": {
+          "label": "RDS PostgreSQL Visibility",
+          "kind": "db",
+          "tier": "data",
+          "x": 12,
+          "y": 1.5,
+          "description": "Holds visibility data in a separate database on the same RDS instance.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-temporal.md#§7"
+            }
+          ]
+        }
+      },
+      "links": [
+        {
+          "id": "aws-eks-temporal-schedule",
+          "from": "aws-eks-temporal-eks",
+          "to": "aws-eks-temporal-nodes",
+          "label": "Schedule pods on EC2 nodes",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-temporal.md#§7"
+            }
+          ]
+        },
+        {
+          "id": "aws-eks-temporal-search",
+          "from": "aws-eks-temporal-server",
+          "to": "aws-eks-temporal-visibility",
+          "label": "Store execution search records",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-temporal.md#§7"
+            }
+          ]
+        },
+        {
+          "id": "aws-eks-temporal-poll",
+          "from": "aws-eks-temporal-matching",
+          "to": "aws-eks-temporal-server",
+          "label": "Respond to polls",
+          "realizes": [
+            "run-a",
+            "run-b",
+            "run-activity"
+          ],
+          "replace": true,
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-temporal.md#§7"
+            }
+          ]
+        },
+        {
+          "id": "aws-eks-temporal-task-a",
+          "from": "aws-eks-temporal-server",
+          "to": "aws-eks-temporal-worker-a",
+          "label": "Deliver a workflow task",
+          "realizes": [
+            "run-a"
+          ],
+          "replace": true,
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-temporal.md#§7"
+            }
+          ]
+        },
+        {
+          "id": "aws-eks-temporal-task-activity",
+          "from": "aws-eks-temporal-server",
+          "to": "aws-eks-temporal-activity",
+          "label": "Deliver an activity task",
+          "realizes": [
+            "run-activity"
+          ],
+          "replace": true,
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-temporal.md#§7"
+            }
+          ]
+        },
+        {
+          "id": "aws-eks-temporal-read-history",
+          "from": "aws-eks-temporal-history",
+          "to": "aws-eks-temporal-server",
+          "label": "Fetch history needed for replay",
+          "realizes": [
+            "replay"
+          ],
+          "replace": true,
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-temporal.md#§7"
+            }
+          ]
+        },
+        {
+          "id": "aws-eks-temporal-send-history",
+          "from": "aws-eks-temporal-server",
+          "to": "aws-eks-temporal-worker-b",
+          "label": "Deliver the task and its history",
+          "realizes": [
+            "run-b",
+            "replay"
+          ],
+          "replace": true,
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-temporal.md#§7"
+            }
+          ]
+        }
+      ],
+      "layout2d": {
+        "tiers": [
+          {
+            "id": "diagram",
+            "label": "Workflow execution and persistence",
+            "z": 0,
+            "origin": [
+              -4,
+              0
+            ],
+            "size": [
+              29,
+              15
+            ]
+          }
+        ],
+        "nodes": {
+          "aws-eks-temporal-eks": {
+            "tier": "diagram",
+            "x": 1,
+            "y": 1
+          },
+          "aws-eks-temporal-nodes": {
+            "tier": "diagram",
+            "x": 4,
+            "y": 1
+          },
+          "aws-eks-temporal-server": {
+            "tier": "diagram",
+            "x": 7,
+            "y": 1
+          },
+          "aws-eks-temporal-matching": {
+            "tier": "diagram",
+            "x": 1,
+            "y": 4
+          },
+          "aws-eks-temporal-worker-a": {
+            "tier": "diagram",
+            "x": 4,
+            "y": 4
+          },
+          "aws-eks-temporal-worker-b": {
+            "tier": "diagram",
+            "x": 7,
+            "y": 4
+          },
+          "aws-eks-temporal-activity": {
+            "tier": "diagram",
+            "x": 1,
+            "y": 7
+          },
+          "aws-eks-temporal-history": {
+            "tier": "diagram",
+            "x": 14,
+            "y": 1
+          },
+          "aws-eks-temporal-visibility": {
+            "tier": "diagram",
+            "x": 17,
+            "y": 1
+          },
+          "aws-eks-temporal-order": {
+            "tier": "diagram",
+            "x": -3,
+            "y": 1
+          },
+          "aws-eks-temporal-payment": {
+            "tier": "diagram",
+            "x": -1.2,
+            "y": 1
+          }
+        },
+        "groups": [
+          {
+            "kind": "cloud",
+            "provider": "aws",
+            "label": "AWS service area",
+            "tier": [
+              "diagram"
+            ],
+            "x0": 0,
+            "y0": 0,
+            "x1": 23,
+            "y1": 12,
+            "nodes": [
+              "aws-eks-temporal-eks",
+              "aws-eks-temporal-nodes",
+              "aws-eks-temporal-server",
+              "aws-eks-temporal-matching",
+              "aws-eks-temporal-worker-a",
+              "aws-eks-temporal-worker-b",
+              "aws-eks-temporal-activity",
+              "aws-eks-temporal-history",
+              "aws-eks-temporal-visibility"
+            ]
+          },
+          {
+            "kind": "cluster",
+            "label": "EKS logical cluster",
+            "tier": [
+              "diagram"
+            ],
+            "x0": 0.5,
+            "y0": 0.5,
+            "x1": 10,
+            "y1": 11,
+            "nodes": [
+              "aws-eks-temporal-eks",
+              "aws-eks-temporal-nodes",
+              "aws-eks-temporal-server",
+              "aws-eks-temporal-matching",
+              "aws-eks-temporal-worker-a",
+              "aws-eks-temporal-worker-b",
+              "aws-eks-temporal-activity"
+            ]
+          }
+        ]
+      },
+      "layout3d": {
+        "tiers": [
+          {
+            "id": "nodes",
+            "label": "Kubernetes nodes",
+            "z": 0,
+            "size": [
+              10,
+              10
+            ]
+          },
+          {
+            "id": "pods",
+            "label": "Pods on nodes",
+            "z": 1,
+            "size": [
+              10,
+              10
+            ]
+          },
+          {
+            "id": "services",
+            "label": "Separate control and storage components",
+            "z": 0,
+            "origin": [
+              13,
+              0
+            ],
+            "size": [
+              10,
+              8
+            ]
+          },
+          {
+            "id": "db",
+            "label": "Data in PostgreSQL",
+            "z": 1,
+            "origin": [
+              13,
+              0
+            ],
+            "size": [
+              10,
+              8
+            ]
+          },
+          {
+            "id": "outside",
+            "label": "External destination",
+            "z": 0,
+            "origin": [
+              -5,
+              0
+            ],
+            "size": [
+              4,
+              7
+            ]
+          }
+        ],
+        "nodes": {
+          "aws-eks-temporal-eks": {
+            "tier": "services",
+            "x": 1,
+            "y": 1
+          },
+          "aws-eks-temporal-nodes": {
+            "tier": "nodes",
+            "x": 4,
+            "y": 1
+          },
+          "aws-eks-temporal-server": {
+            "tier": "pods",
+            "x": 7,
+            "y": 1
+          },
+          "aws-eks-temporal-matching": {
+            "tier": "pods",
+            "x": 1,
+            "y": 4
+          },
+          "aws-eks-temporal-worker-a": {
+            "tier": "pods",
+            "x": 4,
+            "y": 4
+          },
+          "aws-eks-temporal-worker-b": {
+            "tier": "pods",
+            "x": 7,
+            "y": 4
+          },
+          "aws-eks-temporal-activity": {
+            "tier": "pods",
+            "x": 1,
+            "y": 7
+          },
+          "aws-eks-temporal-history": {
+            "tier": "services",
+            "x": 1,
+            "y": 1
+          },
+          "aws-eks-temporal-visibility": {
+            "tier": "services",
+            "x": 4,
+            "y": 1
+          },
+          "aws-eks-temporal-order": {
+            "tier": "outside",
+            "x": 1,
+            "y": 1
+          },
+          "aws-eks-temporal-payment": {
+            "tier": "outside",
+            "x": 4,
+            "y": 1
+          }
+        },
+        "groups": [
+          {
+            "kind": "cloud",
+            "provider": "aws",
+            "label": "AWS service area",
+            "tier": [
+              "nodes",
+              "pods",
+              "services"
+            ],
+            "nodes": [
+              "aws-eks-temporal-eks",
+              "aws-eks-temporal-nodes",
+              "aws-eks-temporal-server",
+              "aws-eks-temporal-matching",
+              "aws-eks-temporal-worker-a",
+              "aws-eks-temporal-worker-b",
+              "aws-eks-temporal-activity",
+              "aws-eks-temporal-history",
+              "aws-eks-temporal-visibility"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

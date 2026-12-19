@@ -1,6 +1,8 @@
+import { taxonomyLabels } from './reference-taxonomy.js';
+import { ui } from './ui-language.js';
 import { compareRoles, mechanism } from './comparison-roles.js?v=performance-compare1';
 
-const AXES = ['制御プレーン', '実行単位と配置', '運用で比較する点'];
+const AXES = [['制御プレーン', 'Control plane'], ['実行単位と配置', 'Workload placement'], ['運用で比較する点', 'Operational considerations']];
 const EXPLANATIONS = [
   { ids: ['autosar-classic', 'autosar-adaptive'], summary: 'どちらも車載ソフトウェアの標準ですが、Classic はマイクロコントローラー向けの層、Adaptive は高性能 ECU のサービスとアプリを扱います。', points: ['Classic の図は Application SWC、RTE、BSW と ECU の接続を示します。', 'Adaptive の図は ARA と通信・実行・永続化の機能を示します。'] },
   { ids: ['edge-k3s', 'kubeedge'], summary: 'どちらもエッジでワークロードを動かす構成ですが、管理側と端末側の結び方が異なります。', points: ['K3s の例は Server と Agent からなる自主管理クラスタです。', 'KubeEdge の例は Kubernetes 管理側の CloudCore と端末側の EdgeCore を接続します。'] },
@@ -132,7 +134,7 @@ export function comparisonCandidates(registry, currentId) {
 export function renderReferenceComparison(container, current, candidates, loadModel) {
   let target, reversed = false, dimension = '2';
   function showList(restoreId) {
-    container.innerHTML = '<h3 class="ref-origin"></h3><p>比較する対象を選んでください。</p><div class="ref-compare-options"></div>';
+    container.innerHTML = `<h3 class="ref-origin"></h3><p>${ui('比較する対象を選んでください。', 'Choose a target to compare.')}</p><div class="ref-compare-options"></div>`;
     container.querySelector('.ref-origin').textContent = current.name;
     const options = container.querySelector('.ref-compare-options');
     for (const { entry, topics } of candidates) {
@@ -141,7 +143,7 @@ export function renderReferenceComparison(container, current, candidates, loadMo
       button.className = 'b ref-candidate';
       const name = document.createElement('strong'), reason = document.createElement('small');
       name.textContent = entry.name;
-      reason.textContent = topics.join(' ／ ');
+      reason.textContent = taxonomyLabels('compare', topics).join(ui(' ／ ', ' / '));
       button.append(name, reason);
       button.addEventListener('click', () => {
         target = entry; reversed = false;
@@ -155,19 +157,19 @@ export function renderReferenceComparison(container, current, candidates, loadMo
   function showPair(topics) {
     container.innerHTML = `
       <div class="ref-compare-controls">
-        <button type="button" class="b" data-list>← 対象を選び直す</button>
-        <button type="button" class="b" data-swap>⇄ 左右を入れ替え</button>
-        <div class="seg ref-dim" role="group" aria-label="図の表示"><button type="button" data-dim="2">2D</button><button type="button" data-dim="3">3D</button></div>
+        <button type="button" class="b" data-list>${ui('← 対象を選び直す', '← Choose another target')}</button>
+        <button type="button" class="b" data-swap>${ui('⇄ 左右を入れ替え', '⇄ Swap sides')}</button>
+        <div class="seg ref-dim" role="group" aria-label="${ui('図の表示', 'Diagram view')}"><button type="button" data-dim="2">2D</button><button type="button" data-dim="3">3D</button></div>
       </div>
       <h3 class="ref-topic"></h3>
-      <section class="ref-assistance" aria-label="比較の解説"><h3>比較の解説</h3><p role="status">解説を読み込み中…</p></section>
-      <div class="ref-role-picker" role="group" aria-label="図で照合する役割"><p role="status">部品の対応を読み込み中…</p></div>
+      <section class="ref-assistance" aria-label="${ui('比較の解説', 'Comparison guide')}"><h3>${ui('比較の解説', 'Comparison guide')}</h3><p role="status">${ui('解説を読み込み中…', 'Loading comparison guide…')}</p></section>
+      <div class="ref-role-picker" role="group" aria-label="${ui('図で照合する役割', 'Roles to highlight in both diagrams')}"><p role="status">${ui('部品の対応を読み込み中…', 'Matching components…')}</p></div>
       <div class="ref-compare-grid">
-        <section><h4></h4><div class="ref-mechanism" aria-live="polite"></div><iframe></iframe><a target="_blank" rel="noopener">構成図を開く ↗</a></section>
-        <section><h4></h4><div class="ref-mechanism" aria-live="polite"></div><iframe></iframe><a target="_blank" rel="noopener">構成図を開く ↗</a></section>
+        <section><h4></h4><div class="ref-mechanism" aria-live="polite"></div><iframe></iframe><a target="_blank" rel="noopener">${ui('構成図を開く ↗', 'Open architecture diagram ↗')}</a></section>
+        <section><h4></h4><div class="ref-mechanism" aria-live="polite"></div><iframe></iframe><a target="_blank" rel="noopener">${ui('構成図を開く ↗', 'Open architecture diagram ↗')}</a></section>
       </div>
-      <table class="ref-compare-table" aria-label="比較ポイント"><thead></thead><tbody></tbody></table>`;
-    container.querySelector('.ref-topic').textContent = topics.join(' ／ ');
+      <table class="ref-compare-table" aria-label="${ui('比較ポイント', 'Comparison points')}"><thead></thead><tbody></tbody></table>`;
+    container.querySelector('.ref-topic').textContent = taxonomyLabels('compare', topics).join(ui(' ／ ', ' / '));
     const back = container.querySelector('[data-list]');
     back.onclick = () => showList(target.id);
     back.focus();
@@ -183,7 +185,7 @@ export function renderReferenceComparison(container, current, candidates, loadMo
       comparison.groups.forEach((group, index) => {
         group.sides[side].forEach(id => parts.set(id, [index + 1, group.label, group.difference]));
       });
-      comparison.other[side].forEach(id => parts.set(id, [0, '対応未確認']));
+      comparison.other[side].forEach(id => parts.set(id, [0, ui('対応未確認', 'Unmatched')]));
       frame.dataset.comparison = JSON.stringify({ model: base[side].id, active: selected + 1, parts: [...parts] });
       frame.contentWindow?.dispatchEvent(new Event('comparison-change'));
     }
@@ -197,7 +199,7 @@ export function renderReferenceComparison(container, current, candidates, loadMo
         const info = frame.previousElementSibling, item = pairModels[side];
         const title = document.createElement('strong');
         title.textContent = (group ? (selected + 1) + '　' : '◇　') +
-          (ids.map(id => item.model.nodes[id].label || id).join('、') || '該当する部品なし');
+          (ids.map(id => item.model.nodes[id].label || id).join('、') || ui('該当する部品なし', 'No matching component'));
         info.replaceChildren(title);
         if (group) {
           const text = document.createElement('p');
@@ -215,17 +217,17 @@ export function renderReferenceComparison(container, current, candidates, loadMo
     loaded.then(results => {
       if (!container.contains(picker)) return;
       if (results.some(r => r.status !== 'fulfilled')) {
-        picker.textContent = 'モデルを読み込めず、部品の対応を表示できませんでした。';
+        picker.textContent = ui('モデルを読み込めず、部品の対応を表示できませんでした。', 'Could not load the models or show matching components.');
         return;
       }
       pairModels = results.map((result, i) => ({ id: base[i].id, model: result.value }));
       comparison = compareRoles(pairModels);
       const explanation = EXPLANATIONS.find(item => item.ids.every(id => base.some(entry => entry.id === id)));
       const title = document.createElement('h3');
-      title.textContent = '比較の解説';
+      title.textContent = ui('比較の解説', 'Comparison guide');
       const note = document.createElement('p');
       note.className = 'sub';
-      note.textContent = explanation ? '事前に用意した解説です。構成図に示した例を説明しています。' : 'モデルに記載された役割と実装例から組み立てた解説です。';
+      note.textContent = explanation ? ui('事前に用意した解説です。構成図に示した例を説明しています。', 'This guide explains the examples shown in the diagrams.') : ui('モデルに記載された役割と実装例から組み立てた解説です。', 'This guide is based on model roles and implementation examples.');
       assistance.replaceChildren(title, note);
       if (explanation) {
         const summary = document.createElement('p');
@@ -235,7 +237,7 @@ export function renderReferenceComparison(container, current, candidates, loadMo
         assistance.append(summary, list);
         const sources = document.createElement('p');
         sources.className = 'sub';
-        sources.append('参照資料　');
+        sources.append(ui('参照資料\u3000', 'References: '));
         base.forEach((entry, index) => {
           if (index) sources.append(' / ');
           const link = document.createElement('a');
@@ -247,7 +249,7 @@ export function renderReferenceComparison(container, current, candidates, loadMo
         assistance.append(sources);
       } else {
         const summary = document.createElement('p');
-        summary.textContent = '比較の観点は「' + topics.join('」「') + '」です。';
+        summary.textContent = ui('比較の観点は「' + topics.join('」「') + '」です。', 'Comparison topics: ' + taxonomyLabels('compare', topics).join(', '));
         assistance.append(summary);
         const list = document.createElement('ul');
         const groups = comparison.groups.filter(group => group.difference).slice(0, 3);
@@ -262,16 +264,16 @@ export function renderReferenceComparison(container, current, candidates, loadMo
           const item = document.createElement('p');
           item.textContent = comparison.groups.length
             ? '共通する役割として、' + comparison.groups.map(group => group.label).join('、') + 'を図で照合できます。'
-            : 'モデルから対応を確認できる部品はありません。各図の構成とシナリオを確認してください。';
+            : ui('モデルから対応を確認できる部品はありません。各図の構成とシナリオを確認してください。', 'No matching components could be identified in the models. See each diagram and its scenarios.');
           assistance.append(item);
         }
         const sources = document.createElement('p');
         sources.className = 'sub';
-        sources.append('モデルの資料　');
+        sources.append(ui('モデルの資料\u3000', 'Model sources: '));
         pairModels.forEach((item, index) => {
           if (index) sources.append(' / ');
           const source = item.model.sources?.find(path => /^docs\/[a-z0-9-]+\.md$/.test(path));
-          if (!source) { sources.append(base[index].name + '（資料未指定）'); return; }
+          if (!source) { sources.append(base[index].name + ui('（資料未指定）', ' (no source specified)')); return; }
           const link = document.createElement('a');
           link.href = 'research.html?doc=' + encodeURIComponent(source); link.target = '_blank'; link.rel = 'noopener'; link.textContent = base[index].name;
           sources.append(link);
@@ -279,8 +281,8 @@ export function renderReferenceComparison(container, current, candidates, loadMo
         assistance.append(sources);
       }
       const hint = document.createElement('p');
-      hint.textContent = comparison.groups.length ? '同じ番号は共通の役割、△ は実現方法や構成の違いを示します。役割を選ぶと両方の図で強調します。'
-        : 'この2つの図では、対応を確認できた共通の役割がありません。';
+      hint.textContent = comparison.groups.length ? ui('同じ番号は共通の役割、△ は実現方法や構成の違いを示します。役割を選ぶと両方の図で強調します。', 'Matching numbers indicate a shared role. △ indicates a difference in implementation. Select a role to highlight it in both diagrams.')
+        : ui('この2つの図では、対応を確認できた共通の役割がありません。', 'No shared roles were identified in these diagrams.');
       picker.replaceChildren(hint);
       function button(value, label) {
         const b = document.createElement('button');
@@ -289,7 +291,7 @@ export function renderReferenceComparison(container, current, candidates, loadMo
         picker.append(b);
       }
       comparison.groups.forEach((group, i) => button(i, (i + 1) + '　' + group.label + (group.difference ? ' △' : '')));
-      if (comparison.other.some(ids => ids.length)) button(-1, '◇ 対応未確認');
+      if (comparison.other.some(ids => ids.length)) button(-1, ui('◇ 対応未確認', '◇ Unmatched'));
       selected = comparison.groups.length ? Math.max(0, comparison.groups.findIndex(g => g.difference)) : -1;
       showRole();
     });
@@ -304,7 +306,7 @@ export function renderReferenceComparison(container, current, candidates, loadMo
       container.querySelectorAll('.ref-compare-grid section').forEach((section, side) => {
         const entry = entries()[side], iframe = section.querySelector('iframe');
         section.querySelector('h4').textContent = entry.name;
-        iframe.title = entry.name + 'の構成図';
+        iframe.title = ui(entry.name + 'の構成図', entry.name + ' architecture diagram');
         const url = new URL(location.pathname, location.origin);
         url.hash = '/m/' + encodeURIComponent(entry.id) + '/struct?d=' + dimension;
         section.querySelector('a').href = url.href;
@@ -329,26 +331,26 @@ export function renderReferenceComparison(container, current, candidates, loadMo
           tr.append(cell);
         });
       }
-      row(table.tHead, ['比較の観点', ...pair.map(e => e.name)]);
+      row(table.tHead, [ui('比較の観点', 'Comparison axis'), ...pair.map(e => e.name)]);
       if (pair.every(e => Object.hasOwn(PRODUCTS, e.id))) {
-        AXES.forEach((axis, i) => row(body, [axis, ...pair.map(e => PRODUCTS[e.id][i])]));
+        AXES.forEach((axis, i) => row(body, [ui(...axis), ...pair.map(e => ui(PRODUCTS[e.id][i]))]));
         return;
       }
-      body.insertRow().insertCell().textContent = '比較内容を読み込み中…';
+      body.insertRow().insertCell().textContent = ui('比較内容を読み込み中…', 'Loading comparison…');
       const loadedModels = await loaded;
       const results = reversed ? [...loadedModels].reverse() : loadedModels;
       if (!container.contains(table) || version !== tableVersion) return;
       body.replaceChildren();
       const fields = [
-        ['図の対象', m => m.description],
-        ['構成要素', m => Object.values(m.nodes).map(n => n.label).join('、')],
-        ['処理シナリオ', m => m.scenarios?.map(s => s.label).join(' ／ ')],
-        ['設計上の着目点', m => m.reference?.objectives?.join(' ／ ')],
-        ['実装例', m => m.implementations?.map(s => s.label).join(' ／ ')],
+        [ui('図の対象', 'Diagram scope'), m => m.description],
+        [ui('構成要素', 'Components'), m => Object.values(m.nodes).map(n => n.label).join('、')],
+        [ui('処理シナリオ', 'Scenarios'), m => m.scenarios?.map(s => s.label).join(' ／ ')],
+        [ui('設計上の着目点', 'Design considerations'), m => m.reference?.objectives?.join(' ／ ')],
+        [ui('実装例', 'Implementations'), m => m.implementations?.map(s => s.label).join(' ／ ')],
       ];
       for (const [label, read] of fields) {
-        const values = results.map(r => r.status === 'fulfilled' ? read(r.value) : '読み込み失敗');
-        if (values.some(Boolean)) row(body, [label, ...values.map(v => v || '記載なし')]);
+        const values = results.map(r => r.status === 'fulfilled' ? read(r.value) : ui('読み込み失敗', 'Failed to load'));
+        if (values.some(Boolean)) row(body, [label, ...values.map(v => v || ui('記載なし', 'Not specified'))]);
       }
     }
     container.querySelector('[data-swap]').onclick = () => { reversed = !reversed; drawDiagrams(); showRole(); drawTable(); };

@@ -1,0 +1,2009 @@
+{
+  "name": "Apache Iceberg Basic Architecture",
+  "description": "Follow the v2/v3 path from table metadata through the snapshot, manifest list, and manifests to the data files. Apply any relevant deletes when reading rows.",
+  "reference": {
+    "objectives": [
+      "Explain the relationship between table metadata and snapshots.",
+      "Trace how data files are narrowed down via the Manifest List and Manifests.",
+      "Understand point-in-time reads by selecting a snapshot."
+    ],
+    "sources": [
+      {
+        "title": "Apache Iceberg Specification",
+        "url": "https://iceberg.apache.org/spec/"
+      },
+      {
+        "title": "Apache Iceberg Terms",
+        "url": "https://iceberg.apache.org/terms/"
+      }
+    ]
+  },
+  "sources": [
+    "docs/reference-apache-iceberg.md"
+  ],
+  "evidence": [
+    {
+      "type": "doc",
+      "ref": "docs/reference-apache-iceberg.md#§1"
+    }
+  ],
+  "tiers": [
+    {
+      "id": "query",
+      "label": "Query and metadata",
+      "z": 1,
+      "size": [
+        10,
+        3
+      ]
+    },
+    {
+      "id": "storage",
+      "label": "Object storage",
+      "z": 0,
+      "origin": [
+        1,
+        0
+      ],
+      "size": [
+        15,
+        3
+      ]
+    }
+  ],
+  "nodes": {
+    "engine": {
+      "label": "SQL engine",
+      "kind": "service",
+      "tier": "query",
+      "x": 0,
+      "y": 1.5,
+      "description": "Reads tables and selects a snapshot.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apache-iceberg.md#§1"
+        }
+      ]
+    },
+    "metadata": {
+      "drill": "iceberg-catalog-read",
+      "label": "Table Metadata",
+      "kind": "db",
+      "tier": "storage",
+      "x": 3,
+      "y": 1.5,
+      "description": "Records schemas, partition specs, and snapshots.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apache-iceberg.md#§2"
+        }
+      ]
+    },
+    "snapshot": {
+      "label": "Snapshot",
+      "kind": "db",
+      "tier": "storage",
+      "x": 6,
+      "y": 1.5,
+      "description": "Points to the table's state at a given point in time.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apache-iceberg.md#§2"
+        }
+      ]
+    },
+    "list": {
+      "label": "Manifest List",
+      "kind": "db",
+      "tier": "storage",
+      "x": 9,
+      "y": 1.5,
+      "description": "Lists the Manifests that make up a snapshot.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apache-iceberg.md#§3"
+        }
+      ]
+    },
+    "manifest": {
+      "label": "Manifest",
+      "kind": "db",
+      "tier": "storage",
+      "x": 12,
+      "y": 1.5,
+      "description": "Data manifest entries hold file references and partition values and may include statistics. Delete manifests reference delete information separately.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apache-iceberg.md#§3"
+        }
+      ]
+    },
+    "data": {
+      "drill": "parquet-internals",
+      "label": "Data Files",
+      "kind": "db",
+      "shape3D": "crate",
+      "tier": "storage",
+      "x": 15,
+      "y": 1.5,
+      "description": "The data files the query actually reads.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apache-iceberg.md#§4"
+        }
+      ]
+    }
+  },
+  "links": [
+    {
+      "id": "choose",
+      "from": "engine",
+      "to": "metadata",
+      "label": "Resolve table",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apache-iceberg.md#§1"
+        }
+      ]
+    },
+    {
+      "id": "select",
+      "from": "metadata",
+      "to": "snapshot",
+      "label": "Select snapshot",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apache-iceberg.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "locate",
+      "from": "snapshot",
+      "to": "list",
+      "label": "Look up Manifest List",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apache-iceberg.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "expand",
+      "from": "list",
+      "to": "manifest",
+      "label": "List Manifests",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apache-iceberg.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "scan",
+      "from": "manifest",
+      "to": "data",
+      "label": "Read required files",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apache-iceberg.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "timetravel",
+      "from": "engine",
+      "to": "snapshot",
+      "label": "Specify a past snapshot",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apache-iceberg.md#§5"
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "time-travel",
+      "label": "Read a past snapshot",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apache-iceberg.md#§7"
+        }
+      ],
+      "steps": [
+        {
+          "current": "s8812",
+          "links": [
+            "choose",
+            "select"
+          ],
+          "note": "Normal reads use current-snapshot-id (8812)."
+        },
+        {
+          "travel": "s8805",
+          "highlight": [
+            "s8805"
+          ],
+          "links": [
+            "timetravel"
+          ],
+          "note": "Specifying FOR TIMESTAMP AS OF '2026-11-20 09:00' selects snapshot 8805, which was the latest at that time."
+        },
+        {
+          "travel": "s8805",
+          "links": [
+            "locate",
+            "expand",
+            "scan"
+          ],
+          "note": "Follow the manifest list for snapshot 8805, read the files live at that time, and apply any deletes that applied then. Rows overwritten later are read at their values as of that snapshot."
+        }
+      ]
+    },
+    {
+      "id": "expire-snapshots",
+      "visual": "files",
+      "label": "Expire old snapshots",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apache-iceberg.md#§7"
+        }
+      ],
+      "steps": [
+        {
+          "blocks": {
+            "live": [
+              {
+                "id": "c1",
+                "label": "f-101",
+                "k": 0
+              },
+              {
+                "id": "c2",
+                "label": "f-102",
+                "k": 0
+              },
+              {
+                "id": "c3",
+                "label": "f-103",
+                "k": 0
+              },
+              {
+                "id": "c4",
+                "label": "f-110",
+                "k": 2
+              },
+              {
+                "id": "c5",
+                "label": "f-111",
+                "k": 2
+              }
+            ],
+            "old": [
+              {
+                "id": "x1",
+                "label": "f-090",
+                "k": 4,
+                "note": "Old file from before the overwrite. Referenced only by versions up to and including 8805."
+              },
+              {
+                "id": "x2",
+                "label": "f-091",
+                "k": 4
+              },
+              {
+                "id": "x3",
+                "label": "f-092",
+                "k": 4
+              },
+              {
+                "id": "x4",
+                "label": "f-093",
+                "k": 4
+              }
+            ],
+            "orphan": [
+              {
+                "id": "z1",
+                "label": "tmp-7f3",
+                "k": 6,
+                "note": "File left behind by a job whose write failed. No metadata references it."
+              }
+            ]
+          },
+          "current": "s8812",
+          "links": [
+            "select"
+          ],
+          "note": "The data- or file-changing commits shown here add snapshots. Manifests and data files referenced by retained older snapshots remain."
+        },
+        {
+          "blocks": {
+            "live": [
+              {
+                "id": "c1",
+                "label": "f-101",
+                "k": 0
+              },
+              {
+                "id": "c2",
+                "label": "f-102",
+                "k": 0
+              },
+              {
+                "id": "c3",
+                "label": "f-103",
+                "k": 0
+              },
+              {
+                "id": "c4",
+                "label": "f-110",
+                "k": 2
+              },
+              {
+                "id": "c5",
+                "label": "f-111",
+                "k": 2
+              }
+            ],
+            "old": [
+              {
+                "id": "x1",
+                "label": "f-090",
+                "k": 4,
+                "note": "Old file from before the overwrite. Referenced only by versions up to and including 8805."
+              },
+              {
+                "id": "x2",
+                "label": "f-091",
+                "k": 4
+              },
+              {
+                "id": "x3",
+                "label": "f-092",
+                "k": 4
+              },
+              {
+                "id": "x4",
+                "label": "f-093",
+                "k": 4
+              }
+            ],
+            "orphan": [
+              {
+                "id": "z1",
+                "label": "tmp-7f3",
+                "k": 6,
+                "note": "File left behind by a job whose write failed. No metadata references it."
+              }
+            ]
+          },
+          "lanes": {
+            "old": {
+              "sub": "Referenced only by expired versions → eligible for deletion",
+              "tone": "new"
+            }
+          },
+          "expire": [
+            "s8801",
+            "s8803",
+            "s8805"
+          ],
+          "highlight": [
+            "s8801",
+            "s8803",
+            "s8805",
+            "x1",
+            "x2",
+            "x3",
+            "x4"
+          ],
+          "links": [
+            "timetravel"
+          ],
+          "note": "expire_snapshots expires versions older than the retention period. Time travel to expired versions is no longer possible."
+        },
+        {
+          "blocks": {
+            "live": [
+              {
+                "id": "c1",
+                "label": "f-101",
+                "k": 0
+              },
+              {
+                "id": "c2",
+                "label": "f-102",
+                "k": 0
+              },
+              {
+                "id": "c3",
+                "label": "f-103",
+                "k": 0
+              },
+              {
+                "id": "c4",
+                "label": "f-110",
+                "k": 2
+              },
+              {
+                "id": "c5",
+                "label": "f-111",
+                "k": 2
+              }
+            ],
+            "old": [],
+            "orphan": [
+              {
+                "id": "z1",
+                "label": "tmp-7f3",
+                "k": 6,
+                "note": "File left behind by a job whose write failed. No metadata references it."
+              }
+            ]
+          },
+          "lanes": {
+            "old": {
+              "sub": "Deleted"
+            }
+          },
+          "links": [
+            "scan"
+          ],
+          "note": "Data files referenced only by expired versions become eligible for deletion. Files used by the current version remain."
+        }
+      ]
+    },
+    {
+      "id": "snapshot-read",
+      "label": "Read an orders snapshot",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apache-iceberg.md#§6"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "choose",
+            "select"
+          ],
+          "note": "Select the snapshot to read from the table metadata."
+        },
+        {
+          "links": [
+            "locate",
+            "expand"
+          ],
+          "note": "Follow the Manifest List and Manifests from the Snapshot."
+        },
+        {
+          "links": [
+            "scan"
+          ],
+          "note": "Read the data files remaining after statistics-based pruning and apply any relevant deletes."
+        }
+      ]
+    },
+    {
+      "id": "partition-evolution",
+      "label": "Change partitioning from month to day",
+      "visual": "evolution",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apache-iceberg.md#§8"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "choose",
+            "select"
+          ],
+          "note": "Existing files are partitioned by month."
+        },
+        {
+          "lanes": {
+            "m09": {
+              "sub": "Still on old spec"
+            },
+            "m10": {
+              "sub": "Still on old spec"
+            }
+          },
+          "highlight": [
+            "s1",
+            "s2",
+            "s3",
+            "o1",
+            "o2",
+            "o3"
+          ],
+          "links": [
+            "select"
+          ],
+          "note": "Change the spec to day. A new spec is simply added to the metadata, and not a single existing file moves (no rewrite cost)."
+        },
+        {
+          "blocks": {
+            "m09": [
+              {
+                "id": "s1",
+                "label": "09-a",
+                "k": 0
+              },
+              {
+                "id": "s2",
+                "label": "09-b",
+                "k": 0
+              },
+              {
+                "id": "s3",
+                "label": "09-c",
+                "k": 0
+              }
+            ],
+            "m10": [
+              {
+                "id": "o1",
+                "label": "10-a",
+                "k": 0
+              },
+              {
+                "id": "o2",
+                "label": "10-b",
+                "k": 0
+              },
+              {
+                "id": "o3",
+                "label": "10-c",
+                "k": 0
+              }
+            ],
+            "d01": [
+              {
+                "id": "n1",
+                "label": "11-01",
+                "k": 2,
+                "note": "File written with the new spec (day)"
+              }
+            ],
+            "d02": [
+              {
+                "id": "n2",
+                "label": "11-02",
+                "k": 2
+              }
+            ],
+            "d03": [
+              {
+                "id": "n3",
+                "label": "11-03",
+                "k": 2
+              }
+            ]
+          },
+          "links": [
+            "scan"
+          ],
+          "note": "Only files written from now on are placed in daily partitions."
+        },
+        {
+          "blocks": {
+            "m09": [
+              {
+                "id": "s1",
+                "label": "09-a",
+                "k": 0
+              },
+              {
+                "id": "s2",
+                "label": "09-b",
+                "k": 0
+              },
+              {
+                "id": "s3",
+                "label": "09-c",
+                "k": 0
+              }
+            ],
+            "m10": [
+              {
+                "id": "o1",
+                "label": "10-a",
+                "k": 0
+              },
+              {
+                "id": "o2",
+                "label": "10-b",
+                "k": 0
+              },
+              {
+                "id": "o3",
+                "label": "10-c",
+                "k": 0
+              }
+            ],
+            "d01": [
+              {
+                "id": "n1",
+                "label": "11-01",
+                "k": 2,
+                "note": "File written with the new spec (day)"
+              }
+            ],
+            "d02": [
+              {
+                "id": "n2",
+                "label": "11-02",
+                "k": 2
+              }
+            ],
+            "d03": [
+              {
+                "id": "n3",
+                "label": "11-03",
+                "k": 2
+              }
+            ]
+          },
+          "highlight": [
+            "n2"
+          ],
+          "lanes": {
+            "m09": {
+              "tone": "down",
+              "sub": "Out of range"
+            },
+            "m10": {
+              "tone": "down",
+              "sub": "Out of range"
+            },
+            "d01": {
+              "tone": "down"
+            },
+            "d03": {
+              "tone": "down"
+            }
+          },
+          "links": [
+            "locate",
+            "expand",
+            "scan"
+          ],
+          "note": "A query filtering for 11-02 in its WHERE clause prunes old-spec files by month and new-spec files by day."
+        }
+      ]
+    },
+    {
+      "id": "remove-orphans",
+      "label": "Clean up orphan files",
+      "visual": "files",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apache-iceberg.md#§8"
+        }
+      ],
+      "steps": [
+        {
+          "blocks": {
+            "live": [
+              {
+                "id": "c1",
+                "label": "f-101",
+                "k": 0
+              },
+              {
+                "id": "c2",
+                "label": "f-102",
+                "k": 0
+              },
+              {
+                "id": "c3",
+                "label": "f-103",
+                "k": 0
+              },
+              {
+                "id": "c4",
+                "label": "f-110",
+                "k": 2
+              },
+              {
+                "id": "c5",
+                "label": "f-111",
+                "k": 2
+              }
+            ],
+            "old": [],
+            "orphan": [
+              {
+                "id": "z1",
+                "label": "tmp-7f3",
+                "k": 6,
+                "note": "File left behind by a job whose write failed. No metadata references it."
+              }
+            ]
+          },
+          "highlight": [
+            "z1"
+          ],
+          "links": [
+            "scan"
+          ],
+          "note": "Files written by a failed job remain, unreferenced by any metadata."
+        },
+        {
+          "blocks": {
+            "live": [
+              {
+                "id": "c1",
+                "label": "f-101",
+                "k": 0
+              },
+              {
+                "id": "c2",
+                "label": "f-102",
+                "k": 0
+              },
+              {
+                "id": "c3",
+                "label": "f-103",
+                "k": 0
+              },
+              {
+                "id": "c4",
+                "label": "f-110",
+                "k": 2
+              },
+              {
+                "id": "c5",
+                "label": "f-111",
+                "k": 2
+              }
+            ],
+            "old": [],
+            "orphan": []
+          },
+          "links": [
+            "scan"
+          ],
+          "note": "remove_orphan_files deletes unreferenced files older than a set age (with a grace period so that files still being written are not deleted)."
+        }
+      ]
+    }
+  ],
+  "timeline": {
+    "title": "Snapshots of the events table",
+    "current": "s8812",
+    "note": "Each illustrated commit that changes data or files adds one snapshot. A metadata-only update need not add one. Numbers and times are illustrative.",
+    "commits": [
+      {
+        "id": "s8801",
+        "label": "8801",
+        "time": "11-18 02:00",
+        "kind": "append",
+        "node": "snapshot",
+        "description": "Daily append.",
+        "sample": "operation: append\nadded-data-files: 24, added-records: 3,120,000"
+      },
+      {
+        "id": "s8803",
+        "label": "8803",
+        "time": "11-19 02:00",
+        "kind": "append",
+        "node": "snapshot"
+      },
+      {
+        "id": "s8805",
+        "label": "8805",
+        "time": "11-20 02:00",
+        "kind": "append",
+        "node": "snapshot",
+        "description": "Version read in the time-travel example. It was the latest as of 11-20 09:00."
+      },
+      {
+        "id": "s8807",
+        "label": "8807",
+        "time": "11-20 14:30",
+        "kind": "overwrite",
+        "node": "snapshot",
+        "description": "Version that replaced some files to correct bad data.",
+        "sample": "operation: overwrite\ndeleted-data-files: 3, added-data-files: 3"
+      },
+      {
+        "id": "s8809",
+        "label": "8809",
+        "time": "11-21 02:00",
+        "kind": "append",
+        "node": "snapshot"
+      },
+      {
+        "id": "s8810",
+        "label": "8810",
+        "time": "11-21 05:00",
+        "kind": "compact",
+        "node": "snapshot",
+        "description": "Version in which compaction merged small files. Row contents are unchanged.",
+        "sample": "operation: replace\ndeleted-data-files: 32, added-data-files: 3"
+      },
+      {
+        "id": "s8811",
+        "label": "8811",
+        "time": "11-22 02:00",
+        "kind": "delete",
+        "node": "snapshot",
+        "description": "Row-level delete (adds a position delete file)."
+      },
+      {
+        "id": "s8812",
+        "label": "8812",
+        "time": "11-23 02:00",
+        "kind": "append",
+        "node": "snapshot",
+        "description": "Current version (current-snapshot-id)."
+      }
+    ]
+  },
+  "blocks": [
+    {
+      "id": "evolution",
+      "title": "Partition evolution: month → day",
+      "legend": {
+        "0": "Files with the old partition spec (month)",
+        "2": "Files with the new partition spec (day)"
+      },
+      "note": "The spec change touches only metadata; existing files do not move. Numbers are illustrative.",
+      "lanes": [
+        {
+          "id": "m09",
+          "label": "month=2026-09",
+          "node": "data"
+        },
+        {
+          "id": "m10",
+          "label": "month=2026-10",
+          "node": "data"
+        },
+        {
+          "id": "d01",
+          "label": "day=11-01",
+          "node": "data",
+          "optional": true
+        },
+        {
+          "id": "d02",
+          "label": "day=11-02",
+          "node": "data",
+          "optional": true
+        },
+        {
+          "id": "d03",
+          "label": "day=11-03",
+          "node": "data",
+          "optional": true
+        }
+      ],
+      "items": {
+        "m09": [
+          {
+            "id": "s1",
+            "label": "09-a",
+            "k": 0
+          },
+          {
+            "id": "s2",
+            "label": "09-b",
+            "k": 0
+          },
+          {
+            "id": "s3",
+            "label": "09-c",
+            "k": 0
+          }
+        ],
+        "m10": [
+          {
+            "id": "o1",
+            "label": "10-a",
+            "k": 0
+          },
+          {
+            "id": "o2",
+            "label": "10-b",
+            "k": 0
+          },
+          {
+            "id": "o3",
+            "label": "10-c",
+            "k": 0
+          }
+        ]
+      }
+    },
+    {
+      "id": "files",
+      "title": "Snapshot expiration and orphan file removal",
+      "legend": {
+        "0": "Also referenced by the current snapshot",
+        "2": "New files",
+        "4": "Referenced only by older snapshots",
+        "6": "Orphan files"
+      },
+      "note": "Numbers are illustrative.",
+      "lanes": [
+        {
+          "id": "live",
+          "label": "Referenced by current version",
+          "node": "data"
+        },
+        {
+          "id": "old",
+          "label": "Referenced only by older snapshots",
+          "node": "data"
+        },
+        {
+          "id": "orphan",
+          "label": "Not referenced anywhere",
+          "node": "data"
+        }
+      ],
+      "items": {
+        "live": [
+          {
+            "id": "c1",
+            "label": "f-101",
+            "k": 0
+          },
+          {
+            "id": "c2",
+            "label": "f-102",
+            "k": 0
+          },
+          {
+            "id": "c3",
+            "label": "f-103",
+            "k": 0
+          },
+          {
+            "id": "c4",
+            "label": "f-110",
+            "k": 2
+          },
+          {
+            "id": "c5",
+            "label": "f-111",
+            "k": 2
+          }
+        ],
+        "old": [
+          {
+            "id": "x1",
+            "label": "f-090",
+            "k": 4,
+            "note": "Old file from before the overwrite. Referenced only by versions up to and including 8805."
+          },
+          {
+            "id": "x2",
+            "label": "f-091",
+            "k": 4
+          },
+          {
+            "id": "x3",
+            "label": "f-092",
+            "k": 4
+          },
+          {
+            "id": "x4",
+            "label": "f-093",
+            "k": 4
+          }
+        ],
+        "orphan": [
+          {
+            "id": "z1",
+            "label": "tmp-7f3",
+            "k": 6,
+            "note": "File left behind by a job whose write failed. No metadata references it."
+          }
+        ]
+      }
+    }
+  ],
+  "implementations": [
+    {
+      "id": "spark-minio",
+      "label": "Spark・Iceberg REST・RustFS",
+      "description": "An example that follows the Apache Iceberg Spark Quickstart to start Spark and a REST catalog and store table files in RustFS.",
+      "sources": [
+        {
+          "title": "Apache Iceberg Specification",
+          "url": "https://iceberg.apache.org/spec/"
+        },
+        {
+          "title": "Spark and Iceberg Quickstart",
+          "url": "https://iceberg.apache.org/spark-quickstart/"
+        }
+      ],
+      "nodes": {
+        "spark-minio-init": {
+          "label": "create-bucket container",
+          "kind": "worker",
+          "tier": "query",
+          "x": 16,
+          "y": 1.5,
+          "description": "Creates the warehouse bucket through the S3-compatible API after RustFS is ready.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apache-iceberg.md#§9"
+            }
+          ]
+        },
+        "spark-minio-host": {
+          "label": "Docker Compose host",
+          "kind": "host",
+          "tier": "query",
+          "x": 8,
+          "y": 1.5,
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apache-iceberg.md#§9"
+            }
+          ]
+        },
+        "spark-minio-store": {
+          "label": "RustFS container",
+          "kind": "service",
+          "tier": "query",
+          "x": 12,
+          "y": 1.5,
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apache-iceberg.md#§9"
+            }
+          ]
+        },
+        "spark-minio-spark": {
+          "svc": "oss:iceberg",
+          "label": "Spark SQL・Iceberg Runtime",
+          "kind": "service",
+          "tier": "query",
+          "x": 0,
+          "y": 1.5,
+          "description": "Loads tables, plans queries, and performs reads and writes.",
+          "realizes": [
+            "engine"
+          ],
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apache-iceberg.md#§9"
+            }
+          ]
+        },
+        "spark-minio-meta": {
+          "label": "metadata.json and Snapshots in RustFS",
+          "kind": "file",
+          "tier": "storage",
+          "x": 3,
+          "y": 1.5,
+          "description": "Holds the table definition and each snapshot's reference information in the same metadata.",
+          "realizes": [
+            "metadata",
+            "snapshot"
+          ],
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apache-iceberg.md#§9"
+            }
+          ],
+          "drill": "iceberg-catalog-read"
+        },
+        "spark-minio-list": {
+          "label": "Manifest List in RustFS",
+          "kind": "file",
+          "tier": "storage",
+          "x": 9,
+          "y": 1.5,
+          "description": "Holds the list of Manifests used by a snapshot.",
+          "realizes": [
+            "list"
+          ],
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apache-iceberg.md#§9"
+            }
+          ]
+        },
+        "spark-minio-manifests": {
+          "label": "Manifests in RustFS",
+          "kind": "file",
+          "tier": "storage",
+          "x": 12,
+          "y": 1.5,
+          "description": "Holds the locations and statistics of the target data files.",
+          "realizes": [
+            "manifest"
+          ],
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apache-iceberg.md#§9"
+            }
+          ]
+        },
+        "spark-minio-parquet": {
+          "label": "Parquet files in RustFS",
+          "kind": "file",
+          "tier": "storage",
+          "x": 15,
+          "y": 1.5,
+          "description": "The actual data that queries need.",
+          "realizes": [
+            "data"
+          ],
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apache-iceberg.md#§9"
+            }
+          ],
+          "drill": "parquet-internals"
+        },
+        "spark-minio-rest": {
+          "label": "REST Catalog container",
+          "kind": "catalog",
+          "tier": "query",
+          "x": 4,
+          "y": 2,
+          "description": "Resolves the current table metadata that Spark uses.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apache-iceberg.md#§9"
+            }
+          ]
+        }
+      },
+      "links": [
+        {
+          "id": "spark-minio-init-bucket",
+          "from": "spark-minio-init",
+          "to": "spark-minio-store",
+          "label": "Create warehouse bucket",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apache-iceberg.md#§9"
+            }
+          ]
+        },
+        {
+          "id": "spark-minio-storage",
+          "from": "spark-minio-spark",
+          "to": "spark-minio-store",
+          "label": "S3 API",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apache-iceberg.md#§9"
+            }
+          ]
+        },
+        {
+          "id": "spark-minio-resolve",
+          "from": "spark-minio-spark",
+          "to": "spark-minio-rest",
+          "label": "Load table",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apache-iceberg.md#§9"
+            }
+          ]
+        },
+        {
+          "id": "spark-minio-pointer",
+          "from": "spark-minio-rest",
+          "to": "spark-minio-meta",
+          "label": "Resolve current metadata",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apache-iceberg.md#§9"
+            }
+          ]
+        }
+      ],
+      "groups": [
+        {
+          "kind": "datacenter",
+          "label": "Docker Compose host",
+          "provider": "onprem",
+          "tier": [
+            "containers",
+            "host"
+          ],
+          "nodes": [
+            "spark-minio-init",
+            "spark-minio-host",
+            "spark-minio-store",
+            "spark-minio-spark",
+            "spark-minio-rest",
+            "spark-minio-meta",
+            "spark-minio-list",
+            "spark-minio-manifests",
+            "spark-minio-parquet"
+          ]
+        }
+      ],
+      "layout2d": {
+        "tiers": [
+          {
+            "id": "local",
+            "label": "Docker Compose",
+            "z": 0,
+            "size": [
+              20,
+              10
+            ]
+          }
+        ],
+        "nodes": {
+          "spark-minio-init": {
+            "tier": "local",
+            "x": 15,
+            "y": 4
+          },
+          "spark-minio-host": {
+            "tier": "local",
+            "x": 2,
+            "y": 1
+          },
+          "spark-minio-spark": {
+            "tier": "local",
+            "x": 2,
+            "y": 4
+          },
+          "spark-minio-rest": {
+            "tier": "local",
+            "x": 6,
+            "y": 4
+          },
+          "spark-minio-store": {
+            "tier": "local",
+            "x": 10,
+            "y": 4
+          },
+          "spark-minio-meta": {
+            "tier": "local",
+            "x": 2,
+            "y": 8
+          },
+          "spark-minio-list": {
+            "tier": "local",
+            "x": 6,
+            "y": 8
+          },
+          "spark-minio-manifests": {
+            "tier": "local",
+            "x": 10,
+            "y": 8
+          },
+          "spark-minio-parquet": {
+            "tier": "local",
+            "x": 14,
+            "y": 8
+          }
+        },
+        "groups": [
+          {
+            "kind": "datacenter",
+            "label": "Docker Compose host",
+            "tier": "local",
+            "nodes": [
+              "spark-minio-host",
+              "spark-minio-init",
+              "spark-minio-spark",
+              "spark-minio-rest",
+              "spark-minio-store",
+              "spark-minio-meta",
+              "spark-minio-list",
+              "spark-minio-manifests",
+              "spark-minio-parquet"
+            ]
+          }
+        ]
+      },
+      "layout3d": {
+        "tiers": [
+          {
+            "id": "containers",
+            "label": "Containers",
+            "z": 1,
+            "size": [
+              16,
+              3
+            ]
+          },
+          {
+            "id": "host",
+            "label": "Host and files",
+            "z": 0,
+            "size": [
+              16,
+              3
+            ]
+          }
+        ],
+        "nodes": {
+          "spark-minio-init": {
+            "tier": "containers",
+            "x": 14,
+            "y": 1.5
+          },
+          "spark-minio-host": {
+            "tier": "host",
+            "x": 2,
+            "y": 1.5
+          },
+          "spark-minio-spark": {
+            "tier": "containers",
+            "x": 2,
+            "y": 1.5
+          },
+          "spark-minio-rest": {
+            "tier": "containers",
+            "x": 6,
+            "y": 1.5
+          },
+          "spark-minio-store": {
+            "tier": "containers",
+            "x": 10,
+            "y": 1.5
+          },
+          "spark-minio-meta": {
+            "tier": "host",
+            "x": 4,
+            "y": 1.5
+          },
+          "spark-minio-list": {
+            "tier": "host",
+            "x": 8,
+            "y": 1.5
+          },
+          "spark-minio-manifests": {
+            "tier": "host",
+            "x": 12,
+            "y": 1.5
+          },
+          "spark-minio-parquet": {
+            "tier": "host",
+            "x": 15,
+            "y": 1.5
+          }
+        },
+        "groups": [
+          {
+            "kind": "datacenter",
+            "label": "Docker Compose host",
+            "tier": [
+              "containers",
+              "host"
+            ],
+            "nodes": [
+              "spark-minio-host",
+              "spark-minio-init",
+              "spark-minio-spark",
+              "spark-minio-rest",
+              "spark-minio-store",
+              "spark-minio-meta",
+              "spark-minio-list",
+              "spark-minio-manifests",
+              "spark-minio-parquet"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "aws-emr-ec2",
+      "label": "AWS：EMR on EC2 / Spark・Iceberg",
+      "description": "Example in which Spark SQL on EMR on EC2 resolves an Iceberg table from the Glue Data Catalog and reads metadata and Parquet on S3.",
+      "sources": [
+        {
+          "title": "Use an Iceberg cluster with Spark",
+          "url": "https://docs.aws.amazon.com/emr/latest/ReleaseGuide/emr-iceberg-use-spark-cluster.html"
+        },
+        {
+          "title": "Amazon EMR cluster configuration",
+          "url": "https://docs.aws.amazon.com/emr/latest/ManagementGuide/emr-overview.html"
+        },
+        {
+          "title": "Apache Iceberg Specification",
+          "url": "https://iceberg.apache.org/spec/"
+        },
+        {
+          "title": "AWS shared responsibility",
+          "url": "https://docs.aws.amazon.com/wellarchitected/latest/security-pillar/shared-responsibility.html"
+        }
+      ],
+      "tiers": [
+        {
+          "id": "management",
+          "label": "Cluster management and table registration",
+          "z": 2,
+          "size": [
+            20,
+            4
+          ]
+        },
+        {
+          "id": "compute",
+          "label": "Job execution",
+          "z": 1,
+          "size": [
+            20,
+            4
+          ]
+        },
+        {
+          "id": "storage",
+          "label": "Persistent table storage",
+          "z": 0,
+          "size": [
+            20,
+            4
+          ]
+        }
+      ],
+      "groups": [
+        {
+          "kind": "cloud",
+          "label": "AWS account",
+          "provider": "aws",
+          "tier": [
+            "management",
+            "compute",
+            "storage"
+          ],
+          "nodes": [
+            "aws-emr-control",
+            "aws-emr-host",
+            "aws-emr-glue",
+            "aws-emr-spark",
+            "aws-emr-executors",
+            "aws-emr-meta",
+            "aws-emr-list",
+            "aws-emr-manifest",
+            "aws-emr-s3"
+          ]
+        },
+        {
+          "kind": "cluster",
+          "label": "EMR on EC2 cluster",
+          "tier": "compute",
+          "nodes": [
+            "aws-emr-host",
+            "aws-emr-spark",
+            "aws-emr-executors"
+          ]
+        }
+      ],
+      "nodes": {
+        "aws-emr-control": {
+          "label": "Amazon EMR",
+          "svc": "emr",
+          "kind": "service",
+          "tier": "management",
+          "x": 2,
+          "y": 1.5,
+          "description": "Creates and manages EC2 clusters and accepts steps for job submission.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the EMR service; the customer specifies the cluster configuration and steps."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apache-iceberg.md#§10"
+            }
+          ]
+        },
+        "aws-emr-host": {
+          "label": "Amazon EC2 / YARN",
+          "svc": "ec2",
+          "kind": "host",
+          "tier": "compute",
+          "x": 17,
+          "y": 1.5,
+          "description": "On EMR's EC2 nodes, YARN allocates execution resources to applications.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the EC2 infrastructure; the customer manages the cluster configuration, guest OS, and software."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apache-iceberg.md#§10"
+            }
+          ]
+        },
+        "aws-emr-glue": {
+          "label": "AWS Glue Data Catalog",
+          "svc": "glue",
+          "kind": "catalog",
+          "tier": "management",
+          "x": 10,
+          "y": 1.5,
+          "description": "Resolves a table name to the S3 location of the current Iceberg metadata file.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the catalog service infrastructure; the customer manages catalog contents and access permissions."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apache-iceberg.md#§10"
+            }
+          ]
+        },
+        "aws-emr-spark": {
+          "svc": "oss:iceberg",
+          "label": "Spark Driver / Iceberg SparkCatalog",
+          "kind": "worker",
+          "tier": "compute",
+          "x": 5,
+          "y": 1.5,
+          "realizes": [
+            "engine"
+          ],
+          "description": "Resolves the table via Glue, selects an Iceberg snapshot, and plans the scan.",
+          "management": {
+            "type": "customer",
+            "scope": "The customer manages Spark jobs and Iceberg configuration."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apache-iceberg.md#§10"
+            }
+          ]
+        },
+        "aws-emr-executors": {
+          "label": "Spark Executors",
+          "kind": "worker",
+          "tier": "compute",
+          "x": 13,
+          "y": 1.5,
+          "description": "Reads the Parquet files included in the plan from S3.",
+          "management": {
+            "type": "customer",
+            "scope": "The customer manages Spark jobs and execution settings."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apache-iceberg.md#§10"
+            }
+          ]
+        },
+        "aws-emr-meta": {
+          "label": "metadata.json / Snapshot",
+          "kind": "file",
+          "tier": "storage",
+          "x": 3,
+          "y": 1.5,
+          "realizes": [
+            "metadata",
+            "snapshot"
+          ],
+          "drill": "iceberg-catalog-read",
+          "description": "Table metadata on S3. Records the schema, current snapshot ID, and snapshot list.",
+          "management": {
+            "type": "customer",
+            "scope": "The customer manages table metadata and access permissions."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apache-iceberg.md#§10"
+            }
+          ]
+        },
+        "aws-emr-list": {
+          "label": "Manifest List",
+          "kind": "file",
+          "tier": "storage",
+          "x": 7,
+          "y": 1.5,
+          "realizes": [
+            "list"
+          ],
+          "description": "Manifest List on S3. Holds the locations of the Manifests belonging to the selected snapshot.",
+          "management": {
+            "type": "customer",
+            "scope": "The customer manages table metadata and retention policy."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apache-iceberg.md#§10"
+            }
+          ]
+        },
+        "aws-emr-manifest": {
+          "label": "Manifest",
+          "kind": "file",
+          "tier": "storage",
+          "x": 11,
+          "y": 1.5,
+          "realizes": [
+            "manifest"
+          ],
+          "description": "Data manifest on S3. It holds data file locations and partition values and may include statistics. Deletes, if any, are tracked in a separate delete manifest.",
+          "management": {
+            "type": "customer",
+            "scope": "The customer manages table metadata and retention policy."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apache-iceberg.md#§10"
+            }
+          ]
+        },
+        "aws-emr-s3": {
+          "label": "Amazon S3 / Parquet",
+          "svc": "s3",
+          "kind": "db",
+          "tier": "storage",
+          "x": 16,
+          "y": 1.5,
+          "realizes": [
+            "data"
+          ],
+          "drill": "parquet-internals",
+          "description": "The table’s S3 bucket holds metadata and data. Queries read the Parquet files selected after pruning.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the S3 infrastructure; the customer manages data, encryption, and access permissions."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apache-iceberg.md#§10"
+            }
+          ]
+        }
+      },
+      "links": [
+        {
+          "id": "aws-emr-provision",
+          "from": "aws-emr-control",
+          "to": "aws-emr-host",
+          "label": "Create and manage cluster",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apache-iceberg.md#§10"
+            }
+          ]
+        },
+        {
+          "id": "aws-emr-submit",
+          "from": "aws-emr-control",
+          "to": "aws-emr-spark",
+          "label": "Run Spark step",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apache-iceberg.md#§10"
+            }
+          ]
+        },
+        {
+          "id": "aws-emr-resolve",
+          "from": "aws-emr-spark",
+          "to": "aws-emr-glue",
+          "label": "Get table metadata location",
+          "realizes": [
+            "choose"
+          ],
+          "replace": true,
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apache-iceberg.md#§10"
+            }
+          ]
+        },
+        {
+          "id": "aws-emr-metadata",
+          "from": "aws-emr-spark",
+          "to": "aws-emr-meta",
+          "label": "Read current metadata.json",
+          "realizes": [
+            "choose"
+          ],
+          "replace": true,
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apache-iceberg.md#§10"
+            }
+          ]
+        },
+        {
+          "id": "aws-emr-plan",
+          "from": "aws-emr-spark",
+          "to": "aws-emr-executors",
+          "label": "Assign scans of target files",
+          "realizes": [
+            "scan"
+          ],
+          "replace": true,
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apache-iceberg.md#§10"
+            }
+          ]
+        },
+        {
+          "id": "aws-emr-scan",
+          "from": "aws-emr-executors",
+          "to": "aws-emr-s3",
+          "label": "Scan Parquet",
+          "realizes": [
+            "scan"
+          ],
+          "replace": true,
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apache-iceberg.md#§10"
+            }
+          ]
+        }
+      ],
+      "layout3d": {
+        "tiers": [
+          {
+            "id": "apps",
+            "label": "Spark jobs",
+            "z": 1,
+            "size": [
+              8,
+              3
+            ]
+          },
+          {
+            "id": "cluster",
+            "label": "EMR EC2 / YARN",
+            "z": 0,
+            "size": [
+              8,
+              3
+            ]
+          },
+          {
+            "id": "services",
+            "label": "AWS managed services and table",
+            "z": 0,
+            "origin": [
+              11,
+              0
+            ],
+            "size": [
+              20,
+              3
+            ]
+          }
+        ],
+        "nodes": {
+          "aws-emr-control": {
+            "tier": "services",
+            "x": 2,
+            "y": 0.5
+          },
+          "aws-emr-host": {
+            "tier": "cluster",
+            "x": 4,
+            "y": 1.5
+          },
+          "aws-emr-glue": {
+            "tier": "services",
+            "x": 6,
+            "y": 0.5
+          },
+          "aws-emr-spark": {
+            "tier": "apps",
+            "x": 2,
+            "y": 1.5
+          },
+          "aws-emr-executors": {
+            "tier": "apps",
+            "x": 6,
+            "y": 1.5
+          },
+          "aws-emr-meta": {
+            "tier": "services",
+            "x": 2,
+            "y": 2
+          },
+          "aws-emr-list": {
+            "tier": "services",
+            "x": 6,
+            "y": 2
+          },
+          "aws-emr-manifest": {
+            "tier": "services",
+            "x": 10,
+            "y": 2
+          },
+          "aws-emr-s3": {
+            "tier": "services",
+            "x": 14,
+            "y": 2
+          }
+        },
+        "groups": [
+          {
+            "kind": "cloud",
+            "label": "AWS account",
+            "provider": "aws",
+            "tier": [
+              "apps",
+              "cluster",
+              "services"
+            ],
+            "nodes": [
+              "aws-emr-control",
+              "aws-emr-host",
+              "aws-emr-glue",
+              "aws-emr-spark",
+              "aws-emr-executors",
+              "aws-emr-meta",
+              "aws-emr-list",
+              "aws-emr-manifest",
+              "aws-emr-s3"
+            ]
+          },
+          {
+            "kind": "cluster",
+            "label": "EMR on EC2 cluster",
+            "tier": [
+              "apps",
+              "cluster"
+            ],
+            "nodes": [
+              "aws-emr-host",
+              "aws-emr-spark",
+              "aws-emr-executors"
+            ]
+          }
+        ]
+      },
+      "layout2d": {
+        "tiers": [
+          {
+            "id": "diagram",
+            "label": "AWS implementation architecture",
+            "z": 0,
+            "size": [
+              22,
+              13
+            ]
+          }
+        ],
+        "nodes": {
+          "aws-emr-control": {
+            "tier": "diagram",
+            "x": 12,
+            "y": 1
+          },
+          "aws-emr-host": {
+            "tier": "diagram",
+            "x": 4,
+            "y": 4
+          },
+          "aws-emr-glue": {
+            "tier": "diagram",
+            "x": 12,
+            "y": 4
+          },
+          "aws-emr-spark": {
+            "tier": "diagram",
+            "x": 2,
+            "y": 7
+          },
+          "aws-emr-executors": {
+            "tier": "diagram",
+            "x": 6,
+            "y": 7
+          },
+          "aws-emr-meta": {
+            "tier": "diagram",
+            "x": 12,
+            "y": 7
+          },
+          "aws-emr-list": {
+            "tier": "diagram",
+            "x": 16,
+            "y": 7
+          },
+          "aws-emr-manifest": {
+            "tier": "diagram",
+            "x": 12,
+            "y": 10
+          },
+          "aws-emr-s3": {
+            "tier": "diagram",
+            "x": 16,
+            "y": 10
+          }
+        },
+        "groups": [
+          {
+            "kind": "cloud",
+            "label": "AWS account",
+            "provider": "aws",
+            "tier": "diagram",
+            "x0": -1,
+            "y0": -1,
+            "x1": 21,
+            "y1": 12,
+            "nodes": [
+              "aws-emr-control",
+              "aws-emr-host",
+              "aws-emr-glue",
+              "aws-emr-spark",
+              "aws-emr-executors",
+              "aws-emr-meta",
+              "aws-emr-list",
+              "aws-emr-manifest",
+              "aws-emr-s3"
+            ]
+          },
+          {
+            "kind": "cluster",
+            "label": "EMR on EC2 cluster",
+            "tier": "diagram",
+            "x0": 0,
+            "y0": 3,
+            "x1": 8,
+            "y1": 9,
+            "nodes": [
+              "aws-emr-host",
+              "aws-emr-spark",
+              "aws-emr-executors"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

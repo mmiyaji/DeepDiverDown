@@ -1,0 +1,928 @@
+{
+  "name": "PostgreSQL Basic Architecture",
+  "description": "Traces how the per-connection processes that handle SQL relate to tables, the write-ahead log, and change delivery.",
+  "reference": {
+    "objectives": [
+      "Distinguish the role of accepting connections from the role of the processes that execute SQL.",
+      "Explain the relationship among shared buffers, data files, and the write-ahead log.",
+      "Trace the path by which committed changes are delivered through logical replication."
+    ],
+    "sources": [
+      {
+        "title": "PostgreSQL 18 Architectural Fundamentals",
+        "url": "https://www.postgresql.org/docs/18/tutorial-arch.html"
+      },
+      {
+        "title": "PostgreSQL 18 Write-Ahead Logging",
+        "url": "https://www.postgresql.org/docs/18/wal-intro.html"
+      },
+      {
+        "title": "PostgreSQL 18 Logical Replication Architecture",
+        "url": "https://www.postgresql.org/docs/18/logical-replication-architecture.html"
+      }
+    ]
+  },
+  "sources": [
+    "docs/reference-postgresql.md"
+  ],
+  "evidence": [
+    {
+      "type": "doc",
+      "ref": "docs/reference-postgresql.md#§1"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-postgresql.md#§6"
+    }
+  ],
+  "tiers": [
+    {
+      "id": "flow",
+      "label": "SQL connections, storage, and change delivery",
+      "z": 0,
+      "size": [
+        29,
+        14
+      ]
+    }
+  ],
+  "nodes": {
+    "sql-client": {
+      "label": "SQL client",
+      "kind": "client",
+      "tier": "flow",
+      "x": 1,
+      "y": 4,
+      "description": "Connects to the database, executes SQL, and receives the results.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-postgresql.md#§2"
+        }
+      ]
+    },
+    "listener": {
+      "label": "Connection listener",
+      "kind": "service",
+      "tier": "flow",
+      "x": 7,
+      "y": 4,
+      "description": "Accepts connections and starts a process to handle each connection.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-postgresql.md#§2"
+        }
+      ]
+    },
+    "session": {
+      "label": "SQL session process",
+      "kind": "worker",
+      "tier": "flow",
+      "x": 13,
+      "y": 4,
+      "description": "Authenticates the connection and executes permitted SQL.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-postgresql.md#§2"
+        }
+      ]
+    },
+    "access": {
+      "label": "Connection rules and authentication",
+      "kind": "policy",
+      "tier": "flow",
+      "x": 7,
+      "y": 12,
+      "description": "Determines the authentication method based on the connection source, database, and user.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-postgresql.md#§2"
+        }
+      ]
+    },
+    "page-cache": {
+      "label": "Shared page buffers",
+      "kind": "cache",
+      "tier": "flow",
+      "x": 19,
+      "y": 4,
+      "description": "Shared memory that multiple backend processes use to read and write data pages.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-postgresql.md#§3"
+        }
+      ]
+    },
+    "data-files": {
+      "label": "Table and index files",
+      "kind": "db",
+      "tier": "flow",
+      "x": 25,
+      "y": 4,
+      "description": "Persists table and index pages.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-postgresql.md#§3"
+        }
+      ]
+    },
+    "change-log": {
+      "label": "Write-ahead log",
+      "kind": "file",
+      "tier": "flow",
+      "x": 23,
+      "y": 10,
+      "description": "Before data pages are written out, stores records from which changes can be recovered.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-postgresql.md#§3"
+        }
+      ]
+    },
+    "change-stream": {
+      "label": "Logical change streaming",
+      "kind": "service",
+      "tier": "flow",
+      "x": 14,
+      "y": 10,
+      "drill": "postgresql-logical-decoding",
+      "description": "Converts log records into row changes and delivers them. Retains the position used for delivery.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-postgresql.md#§4"
+        }
+      ]
+    },
+    "subscriber": {
+      "label": "Change subscriber",
+      "kind": "client",
+      "tier": "flow",
+      "x": 1,
+      "y": 10,
+      "drill": "postgresql-snapshot-handoff",
+      "description": "Receives committed row changes over a permitted connection.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-postgresql.md#§4"
+        }
+      ]
+    }
+  },
+  "links": [
+    {
+      "id": "open-sql",
+      "from": "sql-client",
+      "to": "listener",
+      "label": "Open SQL connection",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-postgresql.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "start-session",
+      "from": "listener",
+      "to": "session",
+      "label": "Start the process for the connection",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-postgresql.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "authenticate-sql",
+      "from": "session",
+      "to": "access",
+      "label": "Consult authentication rules",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-postgresql.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "submit-sql",
+      "from": "sql-client",
+      "to": "session",
+      "label": "Send SQL",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-postgresql.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "return-sql",
+      "from": "session",
+      "to": "sql-client",
+      "label": "Return SQL results",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-postgresql.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "access-pages",
+      "from": "session",
+      "to": "page-cache",
+      "label": "Read and write pages",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-postgresql.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "read-pages",
+      "from": "data-files",
+      "to": "page-cache",
+      "label": "Load needed pages",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-postgresql.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "log-commit",
+      "from": "session",
+      "to": "change-log",
+      "label": "Record changes and commits",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-postgresql.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "flush-pages",
+      "from": "page-cache",
+      "to": "data-files",
+      "label": "Write out modified pages",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-postgresql.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "open-replication",
+      "from": "subscriber",
+      "to": "listener",
+      "label": "Open change-delivery connection",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-postgresql.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "start-stream",
+      "from": "listener",
+      "to": "change-stream",
+      "label": "Start the delivery process",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-postgresql.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "authenticate-stream",
+      "from": "change-stream",
+      "to": "access",
+      "label": "Consult authentication rules for the subscription connection",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-postgresql.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "decode-log",
+      "from": "change-log",
+      "to": "change-stream",
+      "label": "Read recorded changes",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-postgresql.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "deliver-change",
+      "from": "change-stream",
+      "to": "subscriber",
+      "label": "Deliver committed row changes",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-postgresql.md#§4"
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "sql-update",
+      "label": "SQL connection and persisting updates",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-postgresql.md#§2"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-postgresql.md#§3"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "open-sql",
+            "start-session",
+            "authenticate-sql"
+          ],
+          "note": "The connection is accepted, and the assigned process authenticates it."
+        },
+        {
+          "links": [
+            "submit-sql",
+            "read-pages",
+            "access-pages"
+          ],
+          "note": "Executes SQL and reads and writes pages in the shared buffers."
+        },
+        {
+          "links": [
+            "log-commit",
+            "return-sql",
+            "flush-pages"
+          ],
+          "note": "With synchronous commit, success is returned only after the WAL has been made durable. Modified pages can be written out later, in accordance with the write-ahead rule."
+        }
+      ]
+    },
+    {
+      "id": "logical-streaming",
+      "label": "Subscribe to committed changes",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-postgresql.md#§4"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "open-replication",
+            "start-stream",
+            "authenticate-stream"
+          ],
+          "note": "Opens a replication connection to the target database."
+        },
+        {
+          "links": [
+            "decode-log",
+            "deliver-change"
+          ],
+          "note": "Extracts table changes from the log and sends them to the subscriber."
+        }
+      ]
+    }
+  ],
+  "unknowns": [
+    {
+      "id": "unverified",
+      "text": "Host fault tolerance, latency, storage capacity, and real-world behavior of the full configuration have not been verified.",
+      "refs": [
+        "log-commit",
+        "deliver-change"
+      ]
+    }
+  ],
+  "implementations": [
+    {
+      "id": "onprem",
+      "label": "PostgreSQL 18 on a self-managed Linux host",
+      "description": "Runs PostgreSQL 18 on a single Linux host. Per-connection backends and the WAL sender handle SQL and logical replication. Client placement is not specified.",
+      "sources": [
+        {
+          "title": "PostgreSQL 18 Architectural Fundamentals",
+          "url": "https://www.postgresql.org/docs/18/tutorial-arch.html"
+        },
+        {
+          "title": "PostgreSQL 18 pg_ctl",
+          "url": "https://www.postgresql.org/docs/18/app-pg-ctl.html"
+        },
+        {
+          "title": "PostgreSQL 18 pg_hba.conf",
+          "url": "https://www.postgresql.org/docs/18/auth-pg-hba-conf.html"
+        },
+        {
+          "title": "PostgreSQL 18 Password Authentication",
+          "url": "https://www.postgresql.org/docs/18/auth-password.html"
+        },
+        {
+          "title": "PostgreSQL 18 Secure TCP/IP Connections",
+          "url": "https://www.postgresql.org/docs/18/ssl-tcp.html"
+        },
+        {
+          "title": "PostgreSQL 18 Database File Layout",
+          "url": "https://www.postgresql.org/docs/18/storage-file-layout.html"
+        },
+        {
+          "title": "PostgreSQL 18 Resource Consumption",
+          "url": "https://www.postgresql.org/docs/18/runtime-config-resource.html"
+        },
+        {
+          "title": "PostgreSQL 18 WAL Configuration",
+          "url": "https://www.postgresql.org/docs/18/wal-configuration.html"
+        },
+        {
+          "title": "PostgreSQL 18 Logical Replication Architecture",
+          "url": "https://www.postgresql.org/docs/18/logical-replication-architecture.html"
+        },
+        {
+          "title": "PostgreSQL 18 Logical Replication Security",
+          "url": "https://www.postgresql.org/docs/18/logical-replication-security.html"
+        },
+        {
+          "title": "PostgreSQL 18 Logical Replication Settings",
+          "url": "https://www.postgresql.org/docs/18/logical-replication-config.html"
+        },
+        {
+          "title": "PostgreSQL 18 Logical Streaming Replication Protocol",
+          "url": "https://www.postgresql.org/docs/18/protocol-logical-replication.html"
+        }
+      ],
+      "tiers": [
+        {
+          "id": "diagram",
+          "label": "PostgreSQL 18 and external clients",
+          "z": 0,
+          "origin": [
+            -2.5,
+            0
+          ],
+          "size": [
+            33,
+            19
+          ]
+        }
+      ],
+      "nodes": {
+        "ex-psql": {
+          "label": "psql",
+          "kind": "client",
+          "tier": "diagram",
+          "x": 1,
+          "y": 5,
+          "realizes": [
+            "sql-client"
+          ],
+          "description": "Opens an SQL connection over TLS and sends SQL using a dedicated login role.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-postgresql.md#§5"
+            }
+          ]
+        },
+        "ex-subscriber": {
+          "label": "pgoutput-compatible subscriber client",
+          "kind": "client",
+          "tier": "diagram",
+          "x": 1,
+          "y": 12,
+          "realizes": [
+            "subscriber"
+          ],
+          "description": "External client that connects using a dedicated replication role. Where it runs is not specified.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-postgresql.md#§5"
+            }
+          ]
+        },
+        "ex-linux": {
+          "label": "Linux host",
+          "kind": "host",
+          "tier": "diagram",
+          "x": 20,
+          "y": 1.9,
+          "replicas": 1,
+          "description": "User-managed runtime host. The user operates the OS, the PostgreSQL startup configuration, and the data directory.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-postgresql.md#§5"
+            }
+          ]
+        },
+        "ex-postmaster": {
+          "label": "postgres parent process",
+          "svc": "postgresql:server",
+          "kind": "service",
+          "tier": "diagram",
+          "x": 8.5,
+          "y": 7.5,
+          "replicas": 1,
+          "realizes": [
+            "listener"
+          ],
+          "description": "Listens for connections on the configured addresses and starts a child process for each connection.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-postgresql.md#§5"
+            }
+          ]
+        },
+        "ex-backend": {
+          "label": "SQL backend",
+          "kind": "worker",
+          "tier": "diagram",
+          "x": 14.8,
+          "y": 5.8,
+          "realizes": [
+            "session"
+          ],
+          "description": "Authenticates the connection and parses, plans, and executes SQL. Privileges follow the connecting role.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-postgresql.md#§5"
+            }
+          ]
+        },
+        "ex-auth": {
+          "label": "pg_hba.conf and DB roles",
+          "kind": "policy",
+          "tier": "diagram",
+          "x": 9.7,
+          "y": 15.2,
+          "realizes": [
+            "access"
+          ],
+          "description": "Selects TLS connections with hostssl and authenticates them with SCRAM-SHA-256. Uses separate DB roles for SQL and for subscription.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-postgresql.md#§5"
+            }
+          ]
+        },
+        "ex-buffers": {
+          "label": "shared_buffers",
+          "kind": "cache",
+          "tier": "diagram",
+          "x": 21,
+          "y": 6,
+          "realizes": [
+            "page-cache"
+          ],
+          "description": "Data page buffer shared among PostgreSQL processes.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-postgresql.md#§5"
+            }
+          ]
+        },
+        "ex-files": {
+          "label": "Data files in PGDATA/base",
+          "kind": "db",
+          "tier": "diagram",
+          "x": 28,
+          "y": 6.2,
+          "realizes": [
+            "data-files"
+          ],
+          "description": "Default data storage location. Holds heap and index pages.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-postgresql.md#§5"
+            }
+          ]
+        },
+        "ex-wal": {
+          "label": "PGDATA/pg_wal",
+          "kind": "file",
+          "tier": "diagram",
+          "x": 28,
+          "y": 12.6,
+          "realizes": [
+            "change-log"
+          ],
+          "description": "Durable WAL files, placed inside PGDATA in this example.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-postgresql.md#§5"
+            }
+          ]
+        },
+        "ex-sender": {
+          "label": "WAL sender and pgoutput",
+          "kind": "service",
+          "tier": "diagram",
+          "x": 15.2,
+          "y": 12.6,
+          "realizes": [
+            "change-stream"
+          ],
+          "description": "Reads WAL from the logical slot's position and delivers the changes covered by the publication over the logical replication protocol.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-postgresql.md#§5"
+            }
+          ]
+        }
+      },
+      "links": [
+        {
+          "id": "run-postgres",
+          "from": "ex-linux",
+          "to": "ex-postmaster",
+          "label": "Start PostgreSQL",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-postgresql.md#§5"
+            }
+          ]
+        }
+      ],
+      "groups": [
+        {
+          "kind": "datacenter",
+          "provider": "onprem",
+          "label": "Self-hosted Linux server",
+          "tier": "diagram",
+          "x0": 5.4,
+          "y0": 0.4,
+          "x1": 31.5,
+          "y1": 18,
+          "nodes": [
+            "ex-linux",
+            "ex-postmaster",
+            "ex-backend",
+            "ex-auth",
+            "ex-buffers",
+            "ex-files",
+            "ex-wal",
+            "ex-sender"
+          ]
+        },
+        {
+          "kind": "cluster",
+          "label": "PostgreSQL 18 cluster",
+          "tier": "diagram",
+          "x0": 6.35,
+          "y0": 4,
+          "x1": 30.6,
+          "y1": 17,
+          "nodes": [
+            "ex-postmaster",
+            "ex-backend",
+            "ex-auth",
+            "ex-buffers",
+            "ex-files",
+            "ex-wal",
+            "ex-sender"
+          ]
+        }
+      ],
+      "layout2d": {
+        "tiers": [
+          {
+            "id": "diagram",
+            "label": "PostgreSQL 18 and external clients",
+            "z": 0,
+            "origin": [
+              -2.5,
+              0
+            ],
+            "size": [
+              33,
+              19
+            ]
+          }
+        ],
+        "nodes": {},
+        "groups": [
+          {
+            "kind": "datacenter",
+            "provider": "onprem",
+            "label": "Self-hosted Linux server",
+            "tier": "diagram",
+            "x0": 5.4,
+            "y0": 0.4,
+            "x1": 31.5,
+            "y1": 18,
+            "nodes": [
+              "ex-linux",
+              "ex-postmaster",
+              "ex-backend",
+              "ex-auth",
+              "ex-buffers",
+              "ex-files",
+              "ex-wal",
+              "ex-sender"
+            ]
+          },
+          {
+            "kind": "cluster",
+            "label": "PostgreSQL 18 cluster",
+            "tier": "diagram",
+            "x0": 6.35,
+            "y0": 4,
+            "x1": 30.6,
+            "y1": 17,
+            "nodes": [
+              "ex-postmaster",
+              "ex-backend",
+              "ex-auth",
+              "ex-buffers",
+              "ex-files",
+              "ex-wal",
+              "ex-sender"
+            ]
+          }
+        ]
+      },
+      "layout3d": {
+        "tiers": [
+          {
+            "id": "processes",
+            "label": "PostgreSQL 18 processes and shared memory",
+            "z": 1,
+            "origin": [
+              7.7,
+              0.5
+            ],
+            "size": [
+              23,
+              12
+            ]
+          },
+          {
+            "id": "storage",
+            "label": "Linux host and persistent storage",
+            "z": 0,
+            "origin": [
+              7.7,
+              0.5
+            ],
+            "size": [
+              23,
+              12
+            ]
+          },
+          {
+            "id": "clients",
+            "label": "External clients",
+            "kind": "origin",
+            "z": 0,
+            "origin": [
+              -2.8,
+              0.5
+            ],
+            "size": [
+              5.4,
+              12
+            ]
+          }
+        ],
+        "nodes": {
+          "ex-psql": {
+            "tier": "clients",
+            "x": 2.6,
+            "y": 2.5
+          },
+          "ex-subscriber": {
+            "tier": "clients",
+            "x": 2.6,
+            "y": 8.2
+          },
+          "ex-linux": {
+            "tier": "storage",
+            "x": 3,
+            "y": 2
+          },
+          "ex-postmaster": {
+            "tier": "processes",
+            "x": 2.6,
+            "y": 2.4
+          },
+          "ex-backend": {
+            "tier": "processes",
+            "x": 9.5,
+            "y": 2.4
+          },
+          "ex-auth": {
+            "tier": "processes",
+            "x": 3.2,
+            "y": 9.3
+          },
+          "ex-buffers": {
+            "tier": "processes",
+            "x": 18.5,
+            "y": 2.5
+          },
+          "ex-files": {
+            "tier": "storage",
+            "x": 18.5,
+            "y": 2.5
+          },
+          "ex-wal": {
+            "tier": "storage",
+            "x": 18.6,
+            "y": 8.4
+          },
+          "ex-sender": {
+            "tier": "processes",
+            "x": 12,
+            "y": 8.4
+          }
+        },
+        "groups": [
+          {
+            "kind": "datacenter",
+            "provider": "onprem",
+            "label": "Self-hosted Linux server",
+            "tier": [
+              "processes",
+              "storage"
+            ],
+            "nodes": [
+              "ex-linux",
+              "ex-postmaster",
+              "ex-backend",
+              "ex-auth",
+              "ex-buffers",
+              "ex-files",
+              "ex-wal",
+              "ex-sender"
+            ]
+          },
+          {
+            "kind": "cluster",
+            "tier": "processes",
+            "x0": 0.4,
+            "y0": 0.65,
+            "x1": 21.2,
+            "y1": 11.2,
+            "nodes": [
+              "ex-postmaster",
+              "ex-backend",
+              "ex-auth",
+              "ex-buffers",
+              "ex-sender"
+            ]
+          },
+          {
+            "kind": "cluster",
+            "tier": "storage",
+            "x0": 15.5,
+            "y0": 0.65,
+            "x1": 21.2,
+            "y1": 10.9,
+            "nodes": [
+              "ex-files",
+              "ex-wal"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

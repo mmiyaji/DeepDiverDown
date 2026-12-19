@@ -1,0 +1,992 @@
+{
+  "name": "Snowflake Optima: Partition Reads and Reclustering",
+  "description": "Traces in a single diagram the additional metadata, indexes, and planning improvements built from query history, along with partition reclustering according to clustering keys (and how Classic and Optima differ).",
+  "parent": {
+    "model": "snowflake",
+    "node": "biwh"
+  },
+  "reference": {
+    "objectives": [
+      "Distinguish expression-specific metadata, search indexes, and planning improvements.",
+      "Trace how standard partition statistics and Optima's additional information are used to narrow down which partitions are read.",
+      "Distinguish Classic Automatic Clustering from Optima Clustering."
+    ],
+    "sources": [
+      {
+        "title": "Optima Metadata",
+        "url": "https://www.snowflake.com/en/blog/engineering/snowflake-optima-metadata-query-pruning/"
+      },
+      {
+        "title": "Optima Planning",
+        "url": "https://www.snowflake.com/en/blog/engineering/snowflake-optima-planning-query-performance/"
+      },
+      {
+        "title": "Current Optima specifications",
+        "url": "https://docs.snowflake.com/en/user-guide/snowflake-optima"
+      },
+      {
+        "title": "Optima Indexing case study",
+        "url": "https://www.snowflake.com/en/blog/engineering/snowflake-optima-query-spike-optimization/"
+      },
+      {
+        "title": "Automatic Clustering at Snowflake (internals as of 2024)",
+        "url": "https://www.snowflake.com/en/blog/engineering/automatic-clustering-at-snowflake/"
+      },
+      {
+        "title": "Automatic Clustering specifications and costs",
+        "url": "https://docs.snowflake.com/en/user-guide/tables-auto-reclustering"
+      },
+      {
+        "title": "Optima Clustering announcement",
+        "url": "https://www.snowflake.com/en/blog/engineering/introducing-snowflake-optima-clustering/"
+      },
+      {
+        "title": "SYSTEM$CLUSTERING_INFORMATION",
+        "url": "https://docs.snowflake.com/en/sql-reference/functions/system_clustering_information"
+      }
+    ]
+  },
+  "sources": [
+    "docs/reference-snowflake-optima-internals.md"
+  ],
+  "evidence": [
+    {
+      "type": "doc",
+      "ref": "docs/reference-snowflake-optima-internals.md#§1"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-snowflake-optima-internals.md#§4"
+    }
+  ],
+  "tiers": [
+    {
+      "id": "input",
+      "label": "SQL",
+      "z": 3,
+      "size": [
+        23,
+        4
+      ]
+    },
+    {
+      "id": "process",
+      "label": "History and automatic optimization",
+      "z": 2,
+      "size": [
+        23,
+        4
+      ]
+    },
+    {
+      "id": "compute",
+      "label": "Reads and computation",
+      "z": 1,
+      "size": [
+        23,
+        4
+      ]
+    },
+    {
+      "id": "data",
+      "label": "Data and partition statistics",
+      "z": 0,
+      "size": [
+        23,
+        4
+      ]
+    }
+  ],
+  "nodes": {
+    "query": {
+      "label": "Query",
+      "kind": "client",
+      "tier": "input",
+      "x": 0,
+      "y": 1.5,
+      "description": "Execute SQL and review the results and execution profile.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-optima-internals.md#§2"
+        }
+      ]
+    },
+    "history": {
+      "label": "Usage patterns",
+      "kind": "db",
+      "tier": "process",
+      "x": 0,
+      "y": 1.5,
+      "description": "Analyze patterns in past queries and executions.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-optima-internals.md#§2"
+        }
+      ]
+    },
+    "metadata": {
+      "label": "Expression-specific metadata",
+      "kind": "service",
+      "tier": "process",
+      "x": 5.2,
+      "y": 1.5,
+      "description": "Generates additional partition metadata tailored to frequently used expressions and uses it to identify partitions that can be skipped.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-optima-internals.md#§2"
+        }
+      ]
+    },
+    "index": {
+      "label": "Search indexes",
+      "kind": "service",
+      "tier": "process",
+      "x": 10.4,
+      "y": 1.5,
+      "description": "Detects highly selective repeated searches and automatically manages indexes built on Search Optimization Service.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-optima-internals.md#§2"
+        }
+      ]
+    },
+    "planning": {
+      "label": "Execution plan improvement",
+      "kind": "service",
+      "tier": "process",
+      "x": 15.600000000000001,
+      "y": 1.5,
+      "description": "Uses past execution signals to improve plan choices for recurring workloads.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-optima-internals.md#§2"
+        }
+      ]
+    },
+    "prune": {
+      "label": "Candidate selection",
+      "kind": "worker",
+      "tier": "compute",
+      "x": 0,
+      "y": 1.5,
+      "description": "Uses partition column statistics, plus any available expression-specific metadata and indexes, to skip unnecessary partitions.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-optima-internals.md#§2"
+        }
+      ]
+    },
+    "plan": {
+      "label": "Execution plan and computation",
+      "kind": "worker",
+      "tier": "compute",
+      "x": 5.2,
+      "y": 1.5,
+      "description": "Reads the target partitions according to the chosen plan and returns computation results.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-optima-internals.md#§2"
+        }
+      ]
+    },
+    "table": {
+      "label": "Partition data",
+      "kind": "db",
+      "tier": "data",
+      "x": 5.2,
+      "y": 1.5,
+      "description": "Table data is managed as micro-partitions, each with per-partition column statistics (such as minimum and maximum values).",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-optima-internals.md#§2"
+        }
+      ]
+    },
+    "key": {
+      "label": "Clustering key",
+      "kind": "file",
+      "tier": "input",
+      "x": 5.2,
+      "y": 1.5,
+      "description": "Specifies which columns or expressions the table is clustered by. Automatic key selection (AUTO) was in private preview when announced in October 2026 and became generally available on December 4, 2026.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-optima-internals.md#§2"
+        }
+      ]
+    },
+    "classic": {
+      "label": "Classic reclustering",
+      "kind": "worker",
+      "tier": "compute",
+      "x": 10.4,
+      "y": 1.5,
+      "description": "Selects targets based on partition overlap (width, depth, and levels), reads and sorts batches, and creates new partitions. Checks for concurrent DML just before commit and rolls back conflicting runs. Based on a public article from 2024.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-optima-internals.md#§3"
+        }
+      ]
+    },
+    "optc": {
+      "label": "Optima Clustering",
+      "kind": "worker",
+      "tier": "compute",
+      "x": 15.6,
+      "y": 1.5,
+      "description": "Reclusters new data quickly and prioritizes important data. The key can be up to 1 KB across all columns. Internal selection and conflict control are not publicly disclosed.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-optima-internals.md#§3"
+        }
+      ]
+    }
+  },
+  "links": [
+    {
+      "id": "submit",
+      "from": "query",
+      "to": "plan",
+      "label": "Execute SQL",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-optima-internals.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "observe",
+      "from": "plan",
+      "to": "history",
+      "label": "Record execution information",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-optima-internals.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "learn-m",
+      "from": "history",
+      "to": "metadata",
+      "label": "Analyze frequently used expressions",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-optima-internals.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "learn-i",
+      "from": "history",
+      "to": "index",
+      "label": "Detect highly selective searches",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-optima-internals.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "learn-p",
+      "from": "history",
+      "to": "planning",
+      "label": "Learn from execution results",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-optima-internals.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "apply-p",
+      "from": "planning",
+      "to": "plan",
+      "label": "Improve plan choices",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-optima-internals.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "extra",
+      "from": "metadata",
+      "to": "prune",
+      "label": "Consult expression-specific statistics",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-optima-internals.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "lookup",
+      "from": "index",
+      "to": "prune",
+      "label": "Consult indexes",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-optima-internals.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "normal",
+      "from": "table",
+      "to": "prune",
+      "label": "Consult partition column statistics",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-optima-internals.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "select",
+      "from": "prune",
+      "to": "plan",
+      "label": "Read only the narrowed-down target partitions",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-optima-internals.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "key-classic",
+      "from": "key",
+      "to": "classic",
+      "label": "Use key (existing tables)",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-optima-internals.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "key-optima",
+      "from": "key",
+      "to": "optc",
+      "label": "Use key (new tables)",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-optima-internals.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "recluster-classic",
+      "from": "classic",
+      "to": "table",
+      "label": "Recluster incrementally",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-optima-internals.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "recluster-optima",
+      "from": "optc",
+      "to": "table",
+      "label": "Recluster in priority order",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-optima-internals.md#§3"
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "flow",
+      "label": "Read pruning and partition reclustering",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-optima-internals.md#§3"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "submit",
+            "observe"
+          ],
+          "note": "Run SQL and observe the workload and execution signals."
+        },
+        {
+          "links": [
+            "learn-m",
+            "learn-i",
+            "learn-p"
+          ],
+          "note": "Evaluate expression metadata, search indexes, and plan improvements separately."
+        },
+        {
+          "links": [
+            "normal",
+            "extra",
+            "lookup",
+            "select",
+            "apply-p"
+          ],
+          "note": "Narrow down partitions using standard statistics plus any available additional metadata and indexes, then read using the improved plan."
+        },
+        {
+          "links": [
+            "key-classic",
+            "recluster-classic"
+          ],
+          "note": "Classic evaluates partition overlap and reclusters in batches. It checks for conflicts with concurrent DML before commit."
+        },
+        {
+          "links": [
+            "key-optima",
+            "recluster-optima"
+          ],
+          "note": "Optima reclusters with priority given to important data. Its internal procedure is not confirmed in public materials."
+        }
+      ]
+    }
+  ],
+  "unknowns": [
+    {
+      "id": "internal-deployment",
+      "text": "Optima Clustering's partition selection, data structures, and conflict validation, as well as each feature's selection thresholds and internal deployment, are not confirmed in public materials.",
+      "refs": [
+        "optc",
+        "index",
+        "metadata",
+        "planning"
+      ]
+    }
+  ],
+  "implementations": [
+    {
+      "id": "snowflake",
+      "label": "Repeated queries and clustering on Snowflake-managed tables",
+      "description": "This example assumes repeated queries against a managed table using a Gen2 standard warehouse or similar. When Optima determines a query is eligible, it consults additional information. This ORDERS example uses an explicit clustering key. Changing an explicit key on a Classic table does not move it to Optima. Separately, dropping any existing key and enabling CLUSTER BY AUTO on the table makes it use Optima Clustering. IS_CLUSTER_BY_AUTO indicates key-selection mode. This is a conceptual example to inspect with Query Profile and SYSTEM$CLUSTERING_INFORMATION.",
+      "sources": [
+        {
+          "title": "Automatic clustering key selection (generally available 2026-12-04)",
+          "url": "https://docs.snowflake.com/en/release-notes/2026/other/2026-12-04-optima-clustering-key-selection-ga"
+        },
+        {
+          "title": "Optima Metadata",
+          "url": "https://www.snowflake.com/en/blog/engineering/snowflake-optima-metadata-query-pruning/"
+        },
+        {
+          "title": "Optima Planning",
+          "url": "https://www.snowflake.com/en/blog/engineering/snowflake-optima-planning-query-performance/"
+        },
+        {
+          "title": "Current Optima specifications",
+          "url": "https://docs.snowflake.com/en/user-guide/snowflake-optima"
+        },
+        {
+          "title": "Optima Indexing case study",
+          "url": "https://www.snowflake.com/en/blog/engineering/snowflake-optima-query-spike-optimization/"
+        },
+        {
+          "title": "Automatic Clustering at Snowflake",
+          "url": "https://www.snowflake.com/en/blog/engineering/automatic-clustering-at-snowflake/"
+        },
+        {
+          "title": "Automatic Clustering specifications and costs",
+          "url": "https://docs.snowflake.com/en/user-guide/tables-auto-reclustering"
+        },
+        {
+          "title": "Optima Clustering announcement",
+          "url": "https://www.snowflake.com/en/blog/engineering/introducing-snowflake-optima-clustering/"
+        }
+      ],
+      "tiers": [
+        {
+          "id": "input",
+          "label": "SQL",
+          "z": 3,
+          "size": [
+            23,
+            4
+          ]
+        },
+        {
+          "id": "process",
+          "label": "History and automatic optimization",
+          "z": 2,
+          "size": [
+            23,
+            4
+          ]
+        },
+        {
+          "id": "compute",
+          "label": "Reads and computation",
+          "z": 1,
+          "size": [
+            23,
+            4
+          ]
+        },
+        {
+          "id": "data",
+          "label": "Data and partition statistics",
+          "z": 0,
+          "size": [
+            23,
+            4
+          ]
+        }
+      ],
+      "nodes": {
+        "ex-query": {
+          "label": "SQL and Query Profile",
+          "kind": "client",
+          "tier": "input",
+          "x": 0,
+          "y": 1.5,
+          "description": "Execute SQL and review the results and execution profile.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-snowflake-optima-internals.md#§5"
+            }
+          ],
+          "realizes": [
+            "query"
+          ]
+        },
+        "ex-history": {
+          "label": "Query history and execution information",
+          "kind": "db",
+          "tier": "process",
+          "x": 0,
+          "y": 1.5,
+          "description": "Analyze patterns in past queries and executions.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-snowflake-optima-internals.md#§5"
+            }
+          ],
+          "realizes": [
+            "history"
+          ]
+        },
+        "ex-metadata": {
+          "label": "Optima Metadata",
+          "kind": "service",
+          "tier": "process",
+          "x": 5.2,
+          "y": 1.5,
+          "description": "Generates additional partition metadata tailored to frequently used expressions and uses it to identify partitions that can be skipped.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-snowflake-optima-internals.md#§5"
+            }
+          ],
+          "realizes": [
+            "metadata"
+          ]
+        },
+        "ex-index": {
+          "label": "Optima Indexing",
+          "kind": "service",
+          "tier": "process",
+          "x": 10.4,
+          "y": 1.5,
+          "description": "Detects highly selective repeated searches and automatically manages indexes built on Search Optimization Service.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-snowflake-optima-internals.md#§5"
+            }
+          ],
+          "realizes": [
+            "index"
+          ]
+        },
+        "ex-planning": {
+          "label": "Optima Planning",
+          "kind": "service",
+          "tier": "process",
+          "x": 15.600000000000001,
+          "y": 1.5,
+          "description": "Uses past execution signals to improve plan choices for recurring workloads.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-snowflake-optima-internals.md#§5"
+            }
+          ],
+          "realizes": [
+            "planning"
+          ]
+        },
+        "ex-prune": {
+          "label": "Partition pruning",
+          "kind": "worker",
+          "tier": "compute",
+          "x": 0,
+          "y": 1.5,
+          "description": "Uses standard statistics plus any available additional metadata or indexes to skip unnecessary partitions.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-snowflake-optima-internals.md#§5"
+            }
+          ],
+          "realizes": [
+            "prune"
+          ]
+        },
+        "ex-plan": {
+          "label": "Virtual Warehouse execution",
+          "kind": "worker",
+          "tier": "compute",
+          "x": 5.2,
+          "y": 1.5,
+          "description": "Reads the target partitions according to the chosen plan and returns computation results.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-snowflake-optima-internals.md#§5"
+            }
+          ],
+          "realizes": [
+            "plan"
+          ],
+          "svc": "snowflake:warehouse"
+        },
+        "ex-table": {
+          "label": "Snowflake-managed table",
+          "kind": "db",
+          "tier": "data",
+          "x": 5.2,
+          "y": 1.5,
+          "description": "ORDERS micro-partitions and per-partition column statistics.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-snowflake-optima-internals.md#§5"
+            }
+          ],
+          "realizes": [
+            "table"
+          ]
+        },
+        "ex-key": {
+          "label": "ORDERS clustering key",
+          "kind": "file",
+          "provider": "snowflake",
+          "tier": "input",
+          "x": 5.2,
+          "y": 1.5,
+          "realizes": [
+            "key"
+          ],
+          "description": "Specified by the user using columns or expressions.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-snowflake-optima-internals.md#§5"
+            }
+          ]
+        },
+        "ex-classic": {
+          "label": "Classic Automatic Clustering",
+          "kind": "worker",
+          "provider": "snowflake",
+          "tier": "compute",
+          "x": 10.4,
+          "y": 1.5,
+          "realizes": [
+            "classic"
+          ],
+          "description": "Runs on existing clustered tables. Selection and execution are handled by internal jobs; users do not operate them directly.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-snowflake-optima-internals.md#§5"
+            }
+          ]
+        },
+        "ex-optc": {
+          "label": "Optima Clustering",
+          "kind": "worker",
+          "provider": "snowflake",
+          "tier": "compute",
+          "x": 15.6,
+          "y": 1.5,
+          "realizes": [
+            "optc"
+          ],
+          "description": "Runs on newly clustered tables. Internal procedure is not disclosed.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-snowflake-optima-internals.md#§5"
+            }
+          ]
+        }
+      },
+      "groups": [
+        {
+          "kind": "cloud",
+          "label": "Snowflake managed services and execution (logical scope)",
+          "provider": "snowflake",
+          "tier": [
+            "input",
+            "process",
+            "compute",
+            "data"
+          ],
+          "nodes": [
+            "ex-history",
+            "ex-metadata",
+            "ex-index",
+            "ex-planning",
+            "ex-prune",
+            "ex-plan",
+            "ex-table",
+            "ex-key",
+            "ex-classic",
+            "ex-optc"
+          ]
+        }
+      ],
+      "layout2d": {
+        "tiers": [
+          {
+            "id": "diagram",
+            "label": "Optima and Automatic Clustering",
+            "z": 0,
+            "size": [
+              26,
+              13
+            ]
+          }
+        ],
+        "nodes": {
+          "ex-query": {
+            "tier": "diagram",
+            "x": 0,
+            "y": 5
+          },
+          "ex-history": {
+            "tier": "diagram",
+            "x": 5,
+            "y": 1.5
+          },
+          "ex-metadata": {
+            "tier": "diagram",
+            "x": 10,
+            "y": 1.5
+          },
+          "ex-index": {
+            "tier": "diagram",
+            "x": 15,
+            "y": 1.5
+          },
+          "ex-planning": {
+            "tier": "diagram",
+            "x": 20,
+            "y": 1.5
+          },
+          "ex-prune": {
+            "tier": "diagram",
+            "x": 10,
+            "y": 5
+          },
+          "ex-plan": {
+            "tier": "diagram",
+            "x": 15,
+            "y": 5
+          },
+          "ex-table": {
+            "tier": "diagram",
+            "x": 10,
+            "y": 9
+          },
+          "ex-key": {
+            "tier": "diagram",
+            "x": 0,
+            "y": 10
+          },
+          "ex-classic": {
+            "tier": "diagram",
+            "x": 5,
+            "y": 10
+          },
+          "ex-optc": {
+            "tier": "diagram",
+            "x": 5,
+            "y": 12
+          }
+        },
+        "groups": [
+          {
+            "kind": "cloud",
+            "provider": "snowflake",
+            "label": "Snowflake managed services and execution (logical scope)",
+            "tier": "diagram",
+            "x0": -1,
+            "y0": -0.5,
+            "x1": 24,
+            "y1": 13.3,
+            "nodes": [
+              "ex-history",
+              "ex-metadata",
+              "ex-index",
+              "ex-planning",
+              "ex-prune",
+              "ex-plan",
+              "ex-table",
+              "ex-key",
+              "ex-classic",
+              "ex-optc"
+            ]
+          }
+        ]
+      },
+      "layout3d": {
+        "tiers": [
+          {
+            "id": "client",
+            "label": "Users",
+            "kind": "origin",
+            "z": 0,
+            "origin": [
+              -5,
+              0
+            ],
+            "size": [
+              3,
+              4
+            ]
+          },
+          {
+            "id": "services",
+            "label": "Snowflake managed services and execution",
+            "z": 0,
+            "origin": [
+              0,
+              0
+            ],
+            "size": [
+              24,
+              10
+            ]
+          }
+        ],
+        "nodes": {
+          "ex-query": {
+            "tier": "client",
+            "x": 1.5,
+            "y": 2
+          },
+          "ex-history": {
+            "tier": "services",
+            "x": 2,
+            "y": 1.5
+          },
+          "ex-metadata": {
+            "tier": "services",
+            "x": 7,
+            "y": 1.5
+          },
+          "ex-index": {
+            "tier": "services",
+            "x": 12,
+            "y": 1.5
+          },
+          "ex-planning": {
+            "tier": "services",
+            "x": 17,
+            "y": 1.5
+          },
+          "ex-prune": {
+            "tier": "services",
+            "x": 7,
+            "y": 5
+          },
+          "ex-plan": {
+            "tier": "services",
+            "x": 12,
+            "y": 5
+          },
+          "ex-table": {
+            "tier": "services",
+            "x": 7,
+            "y": 8.5
+          },
+          "ex-key": {
+            "tier": "services",
+            "x": 12,
+            "y": 8.5
+          },
+          "ex-classic": {
+            "tier": "services",
+            "x": 17,
+            "y": 7
+          },
+          "ex-optc": {
+            "tier": "services",
+            "x": 20.5,
+            "y": 8.5
+          }
+        },
+        "groups": [
+          {
+            "kind": "cloud",
+            "provider": "snowflake",
+            "label": "Snowflake managed services and execution (logical scope)",
+            "tier": [
+              "services"
+            ],
+            "nodes": [
+              "ex-history",
+              "ex-metadata",
+              "ex-index",
+              "ex-planning",
+              "ex-prune",
+              "ex-plan",
+              "ex-table",
+              "ex-key",
+              "ex-classic",
+              "ex-optc"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

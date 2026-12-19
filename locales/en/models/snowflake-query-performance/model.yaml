@@ -1,0 +1,1075 @@
+{
+  "name": "Snowflake: Query Performance and Warehouses",
+  "description": "Investigates concurrency queuing, partition pruning, search structures, result and data caching, and additional parallelism separately.",
+  "parent": {
+    "model": "snowflake",
+    "node": "biwh"
+  },
+  "reference": {
+    "objectives": [
+      "Measure concurrent execution and the scan volume within a single query separately.",
+      "Compare result reuse, the warehouse data cache, and the runtime execution path.",
+      "Confirm the eligibility conditions and maintenance costs of optional optimizations (search structures, Optima, QAS)."
+    ],
+    "sources": [
+      {
+        "title": "Micro-partitions",
+        "url": "https://docs.snowflake.com/en/user-guide/tables-clustering-micropartitions"
+      },
+      {
+        "title": "Multi-cluster warehouses",
+        "url": "https://docs.snowflake.com/en/user-guide/warehouses-multicluster"
+      },
+      {
+        "title": "Persisted query results",
+        "url": "https://docs.snowflake.com/en/user-guide/querying-persisted-results"
+      },
+      {
+        "title": "Optimizing query performance",
+        "url": "https://docs.snowflake.com/en/user-guide/performance-query-options"
+      },
+      {
+        "title": "Query Profile and query investigation",
+        "url": "https://docs.snowflake.com/en/user-guide/ui-snowsight-activity"
+      },
+      {
+        "title": "Top-K pruning",
+        "url": "https://docs.snowflake.com/en/user-guide/querying-top-k-pruning-optimization"
+      },
+      {
+        "title": "Snowflake Optima Metadata",
+        "url": "https://www.snowflake.com/en/blog/engineering/snowflake-optima-metadata-query-pruning/"
+      },
+      {
+        "title": "Search optimization",
+        "url": "https://docs.snowflake.com/en/user-guide/search-optimization-service"
+      },
+      {
+        "title": "Optima",
+        "url": "https://docs.snowflake.com/en/user-guide/snowflake-optima"
+      },
+      {
+        "title": "Query Acceleration Service",
+        "url": "https://docs.snowflake.com/en/user-guide/query-acceleration-service"
+      },
+      {
+        "title": "Warehouse cache",
+        "url": "https://docs.snowflake.com/en/user-guide/performance-query-warehouse-cache"
+      }
+    ]
+  },
+  "sources": [
+    "docs/reference-snowflake-query-performance.md"
+  ],
+  "evidence": [
+    {
+      "type": "doc",
+      "ref": "docs/reference-snowflake-query-performance.md#§1"
+    }
+  ],
+  "tiers": [
+    {
+      "id": "flow",
+      "label": "Architecture and processing flow",
+      "z": 0,
+      "size": [
+        15,
+        6
+      ]
+    }
+  ],
+  "nodes": {
+    "bi": {
+      "label": "BI query",
+      "kind": "client",
+      "tier": "flow",
+      "x": 0,
+      "y": 2,
+      "description": "Aggregates sales by order date.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-query-performance.md#§1"
+        }
+      ]
+    },
+    "control": {
+      "label": "Query intake and planning",
+      "kind": "service",
+      "tier": "flow",
+      "x": 3,
+      "y": 2,
+      "description": "Plans using the filter conditions and partition metadata, and decides whether to reuse results.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-query-performance.md#§1"
+        }
+      ]
+    },
+    "queue": {
+      "label": "Execution queue",
+      "kind": "queue",
+      "tier": "flow",
+      "x": 6,
+      "y": 0,
+      "description": "Waits for an available execution slot.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-query-performance.md#§2"
+        }
+      ]
+    },
+    "clusters": {
+      "label": "Warehouse execution resources",
+      "kind": "worker",
+      "tier": "flow",
+      "x": 9,
+      "y": 0,
+      "description": "Performs partition reads, joins, aggregation, and sorting. Dynamic pruning and Top-K pruning take effect at run time.",
+      "parallel": "N",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-query-performance.md#§2"
+        }
+      ],
+      "drill": "snowflake-aggregation-placement"
+    },
+    "metadata": {
+      "label": "Partition metadata",
+      "kind": "db",
+      "tier": "flow",
+      "x": 9.5,
+      "y": 3,
+      "description": "Includes per-column minimum and maximum values, among others. Excludes partitions whose ranges do not match.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-query-performance.md#§3"
+        }
+      ],
+      "drill": "snowflake-optima-internals"
+    },
+    "micro": {
+      "label": "Columnar storage partitions",
+      "kind": "db",
+      "tier": "flow",
+      "x": 14.5,
+      "y": 2.5,
+      "description": "Reads candidate column data.",
+      "partitions": 4,
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-query-performance.md#§3"
+        }
+      ]
+    },
+    "result": {
+      "label": "Persisted results",
+      "kind": "cache",
+      "tier": "flow",
+      "x": 6,
+      "y": 5,
+      "description": "Eligible execution results can be reused.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-query-performance.md#§4"
+        }
+      ]
+    },
+    "search": {
+      "label": "Search access structure",
+      "kind": "db",
+      "tier": "flow",
+      "x": 12,
+      "y": 0,
+      "description": "Persisted access path for Search Optimization. Narrows the candidates to partitions that may contain the value. Optional, with additional cost.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-query-performance.md#§3"
+        }
+      ]
+    },
+    "optima": {
+      "label": "Additional per-expression statistics",
+      "kind": "db",
+      "tier": "flow",
+      "x": 9,
+      "y": 5,
+      "description": "Optima Metadata generates statistics for frequently used expressions. Applies to Gen2 standard warehouses and Adaptive Warehouses.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-query-performance.md#§3"
+        }
+      ]
+    },
+    "whcache": {
+      "label": "Warehouse data cache",
+      "kind": "cache",
+      "tier": "flow",
+      "x": 6,
+      "y": 3,
+      "description": "Table data available to subsequent queries on a running warehouse. Discarded when the warehouse is suspended.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-query-performance.md#§4"
+        }
+      ]
+    },
+    "qas": {
+      "label": "Query Acceleration Service",
+      "kind": "service",
+      "tier": "flow",
+      "x": 13,
+      "y": 5,
+      "description": "When enabled and eligibility conditions are met, offloads part of the processing to shared compute resources. Requires Enterprise Edition or higher.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-query-performance.md#§3"
+        }
+      ]
+    },
+    "profile": {
+      "label": "Query Profile",
+      "kind": "service",
+      "tier": "flow",
+      "x": 3,
+      "y": 5,
+      "description": "Examines queuing, the number of partitions scanned, per-operator row counts, and spill.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-query-performance.md#§1"
+        }
+      ]
+    }
+  },
+  "links": [
+    {
+      "id": "submit",
+      "from": "bi",
+      "to": "control",
+      "label": "Aggregation SQL",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-query-performance.md#§1"
+        }
+      ]
+    },
+    {
+      "id": "wait",
+      "from": "control",
+      "to": "queue",
+      "label": "Wait for an execution slot",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-query-performance.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "allocate",
+      "from": "queue",
+      "to": "clusters",
+      "label": "Run on an available cluster",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-query-performance.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "bounds",
+      "from": "control",
+      "to": "metadata",
+      "label": "Check candidate ranges",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-query-performance.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "scan",
+      "from": "clusters",
+      "to": "micro",
+      "label": "Read columns from remaining partitions",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-query-performance.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "reuse",
+      "from": "control",
+      "to": "result",
+      "label": "Look up an eligible result",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-query-performance.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "return",
+      "from": "clusters",
+      "to": "bi",
+      "label": "Return aggregate",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-query-performance.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "cached",
+      "from": "result",
+      "to": "bi",
+      "label": "Return stored result",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-query-performance.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "index",
+      "from": "search",
+      "to": "control",
+      "label": "Look up access path",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-query-performance.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "expr",
+      "from": "optima",
+      "to": "control",
+      "label": "Look up expression statistics",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-query-performance.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "warm",
+      "from": "whcache",
+      "to": "clusters",
+      "label": "Read cached data",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-query-performance.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "accel",
+      "from": "clusters",
+      "to": "qas",
+      "label": "Offload eligible work",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-query-performance.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "observe",
+      "from": "clusters",
+      "to": "profile",
+      "label": "Review execution statistics",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-query-performance.md#§1"
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "pruning",
+      "label": "Filter by conditions, execute, and reuse results",
+      "visual": "grid",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-query-performance.md#§3"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "submit",
+            "bounds"
+          ],
+          "note": "Filters for orders on or after January 25 and prunes partitions whose date ranges do not overlap.",
+          "prune": [
+            "row:p1",
+            "row:p2"
+          ]
+        },
+        {
+          "links": [
+            "index",
+            "expr"
+          ],
+          "note": "For eligible search predicates and expressions, the auxiliary search structure and additional statistics may narrow the candidates further."
+        },
+        {
+          "links": [
+            "wait",
+            "allocate"
+          ],
+          "note": "Assigns the query to a cluster that can run it. Under high concurrent demand, the query waits for an available execution slot."
+        },
+        {
+          "links": [
+            "scan",
+            "warm"
+          ],
+          "note": "Reads the required columns from the remaining partitions. Uses the running warehouse's cache when the data is present there.",
+          "read": [
+            "row:p3",
+            "row:p4"
+          ]
+        },
+        {
+          "links": [
+            "accel"
+          ],
+          "note": "If QAS is enabled and the query is eligible, offloads part of the processing to shared compute resources."
+        },
+        {
+          "links": [
+            "return",
+            "observe"
+          ],
+          "note": "Returns the aggregate and checks the number of partitions scanned and spill in Query Profile."
+        },
+        {
+          "links": [
+            "reuse",
+            "cached"
+          ],
+          "note": "An identical request is not guaranteed to reuse a result even if it meets the requirements. On a cache hit, Snowflake returns the stored result without executing the query."
+        }
+      ]
+    }
+  ],
+  "grid": {
+    "title": "Partition pruning by date condition",
+    "rowLabel": "Partition date range",
+    "colLabel": "Column",
+    "unit": " Unit",
+    "node": "micro",
+    "rows": [
+      {
+        "id": "p1",
+        "label": "1/01〜1/07"
+      },
+      {
+        "id": "p2",
+        "label": "1/08〜1/14"
+      },
+      {
+        "id": "p3",
+        "label": "1/24〜1/27"
+      },
+      {
+        "id": "p4",
+        "label": "1/28〜1/31"
+      }
+    ],
+    "cols": [
+      {
+        "id": "date",
+        "label": "Order date"
+      },
+      {
+        "id": "amount",
+        "label": "Amount"
+      }
+    ],
+    "values": [
+      [
+        3,
+        8
+      ],
+      [
+        3,
+        8
+      ],
+      [
+        3,
+        8
+      ],
+      [
+        3,
+        8
+      ]
+    ],
+    "note": "Values are illustrative. 1/24–1/27 remains a candidate because its date range partially overlaps."
+  },
+  "implementations": [
+    {
+      "id": "snowflake-bi",
+      "label": "BI workload investigation on Snowflake Enterprise",
+      "description": "An example of investigating wait time, partition reads, and result reuse on a multi-cluster warehouse dedicated to BI.",
+      "sources": [
+        {
+          "title": "Micro-partitions",
+          "url": "https://docs.snowflake.com/en/user-guide/tables-clustering-micropartitions"
+        },
+        {
+          "title": "Multi-cluster warehouses",
+          "url": "https://docs.snowflake.com/en/user-guide/warehouses-multicluster"
+        },
+        {
+          "title": "Persisted query results",
+          "url": "https://docs.snowflake.com/en/user-guide/querying-persisted-results"
+        },
+        {
+          "title": "QUERY_HISTORY view",
+          "url": "https://docs.snowflake.com/en/sql-reference/account-usage/query_history"
+        },
+        {
+          "title": "Snowflake architecture",
+          "url": "https://docs.snowflake.com/en/user-guide/intro-key-concepts"
+        },
+        {
+          "title": "Search optimization",
+          "url": "https://docs.snowflake.com/en/user-guide/search-optimization-service"
+        },
+        {
+          "title": "Optima",
+          "url": "https://docs.snowflake.com/en/user-guide/snowflake-optima"
+        },
+        {
+          "title": "Query Acceleration Service",
+          "url": "https://docs.snowflake.com/en/user-guide/query-acceleration-service"
+        },
+        {
+          "title": "Warehouse cache",
+          "url": "https://docs.snowflake.com/en/user-guide/performance-query-warehouse-cache"
+        }
+      ],
+      "tiers": [
+        {
+          "id": "flow",
+          "label": "Architecture and processing flow",
+          "z": 0,
+          "size": [
+            15,
+            6
+          ]
+        },
+        {
+          "id": "implementation-setup",
+          "label": "Implementation setup and observability",
+          "z": 1,
+          "size": [
+            8,
+            3
+          ]
+        }
+      ],
+      "nodes": {
+        "example-bi": {
+          "label": "Order aggregation SQL client",
+          "kind": "client",
+          "tier": "flow",
+          "x": 0,
+          "y": 2,
+          "realizes": [
+            "bi"
+          ],
+          "description": "Runs the identical SQL, filtered by order date.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-snowflake-query-performance.md#§5"
+            }
+          ]
+        },
+        "example-control": {
+          "label": "Snowflake Cloud Services",
+          "kind": "service",
+          "tier": "flow",
+          "svc": "snowflake:platform",
+          "x": 3,
+          "y": 2,
+          "realizes": [
+            "control"
+          ],
+          "description": "Accepts queries and coordinates planning and result-reuse decisions.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-snowflake-query-performance.md#§5"
+            }
+          ]
+        },
+        "example-queue": {
+          "svc": "snowflake:warehouse",
+          "label": "BI_WH multi-cluster warehouse",
+          "kind": "queue",
+          "tier": "flow",
+          "x": 6,
+          "y": 0,
+          "realizes": [
+            "queue"
+          ],
+          "description": "Configure the minimum and maximum cluster counts and the scaling policy.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-snowflake-query-performance.md#§5"
+            }
+          ]
+        },
+        "example-metadata": {
+          "label": "Snowflake ORDERS micro-partitions",
+          "kind": "db",
+          "tier": "flow",
+          "x": 9,
+          "y": 3,
+          "realizes": [
+            "metadata",
+            "micro"
+          ],
+          "description": "Excludes unnecessary partitions using service-managed partition metadata.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-snowflake-query-performance.md#§5"
+            }
+          ]
+        },
+        "example-result": {
+          "label": "Snowflake persisted query results",
+          "kind": "cache",
+          "tier": "flow",
+          "x": 6,
+          "y": 5,
+          "realizes": [
+            "result"
+          ],
+          "description": "Snowflake may reuse these results when conditions such as an identical query are met; meeting those conditions does not guarantee reuse.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-snowflake-query-performance.md#§5"
+            }
+          ]
+        },
+        "example-history": {
+          "label": "ACCOUNT_USAGE.QUERY_HISTORY",
+          "kind": "service",
+          "tier": "implementation-setup",
+          "x": 1,
+          "y": 1.5,
+          "description": "Cross-checks wait time and the number of partitions scanned.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-snowflake-query-performance.md#§5"
+            }
+          ]
+        },
+        "example-compute": {
+          "label": "BI_WH clusters",
+          "kind": "worker",
+          "tier": "flow",
+          "x": 7.5,
+          "y": 1,
+          "realizes": [
+            "clusters"
+          ],
+          "description": "Performs partition reads and aggregation. The user configures the size and the minimum and maximum cluster counts.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-snowflake-query-performance.md#§5"
+            }
+          ],
+          "svc": "snowflake:warehouse"
+        },
+        "example-whcache": {
+          "label": "Warehouse data cache",
+          "kind": "cache",
+          "tier": "flow",
+          "x": 7.5,
+          "y": 4,
+          "realizes": [
+            "whcache"
+          ],
+          "description": "Available to subsequent queries while BI_WH is running. Discarded when it is suspended.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-snowflake-query-performance.md#§5"
+            }
+          ],
+          "provider": "snowflake"
+        },
+        "example-search": {
+          "label": "Search Optimization access path (optional)",
+          "kind": "db",
+          "tier": "flow",
+          "x": 11,
+          "y": 0,
+          "realizes": [
+            "search"
+          ],
+          "description": "Used only when enabled on the target table. Building and maintaining it incurs additional cost.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-snowflake-query-performance.md#§5"
+            }
+          ],
+          "provider": "snowflake"
+        },
+        "example-optima": {
+          "label": "Optima Metadata (supported environments)",
+          "kind": "db",
+          "tier": "flow",
+          "x": 11,
+          "y": 5,
+          "realizes": [
+            "optima"
+          ],
+          "description": "Automatically generates statistics for frequently used expressions in eligible environments such as Gen2 standard warehouses.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-snowflake-query-performance.md#§5"
+            }
+          ],
+          "provider": "snowflake"
+        },
+        "example-qas": {
+          "label": "Query Acceleration Service (optional)",
+          "kind": "service",
+          "tier": "flow",
+          "x": 13,
+          "y": 5,
+          "realizes": [
+            "qas"
+          ],
+          "description": "When enabled on the warehouse, offloads part of eligible queries to shared compute resources.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-snowflake-query-performance.md#§5"
+            }
+          ],
+          "provider": "snowflake"
+        },
+        "example-profile": {
+          "label": "Snowsight Query Profile",
+          "kind": "service",
+          "tier": "implementation-setup",
+          "x": 3.5,
+          "y": 1.5,
+          "realizes": [
+            "profile"
+          ],
+          "description": "Checks the number of partitions scanned, per-operator row counts, and spill.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-snowflake-query-performance.md#§5"
+            }
+          ],
+          "provider": "snowflake"
+        }
+      },
+      "links": [
+        {
+          "id": "example-history-connection",
+          "from": "example-queue",
+          "to": "example-history",
+          "label": "Investigate via query history",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-snowflake-query-performance.md#§5"
+            }
+          ]
+        }
+      ],
+      "groups": [
+        {
+          "kind": "cloud",
+          "provider": "snowflake",
+          "label": "Snowflake account",
+          "tier": [
+            "flow",
+            "implementation-setup"
+          ],
+          "nodes": [
+            "example-control",
+            "example-queue",
+            "example-compute",
+            "example-whcache",
+            "example-search",
+            "example-optima",
+            "example-qas",
+            "example-profile",
+            "example-metadata",
+            "example-result",
+            "example-history"
+          ]
+        }
+      ],
+      "layout2d": {
+        "tiers": [
+          {
+            "id": "diagram",
+            "label": "Snowflake query analysis",
+            "z": 0,
+            "size": [
+              31,
+              11
+            ]
+          }
+        ],
+        "nodes": {
+          "example-bi": {
+            "tier": "diagram",
+            "x": 0,
+            "y": 4
+          },
+          "example-control": {
+            "tier": "diagram",
+            "x": 5,
+            "y": 4
+          },
+          "example-queue": {
+            "tier": "diagram",
+            "x": 10,
+            "y": 1
+          },
+          "example-metadata": {
+            "tier": "diagram",
+            "x": 20,
+            "y": 4
+          },
+          "example-result": {
+            "tier": "diagram",
+            "x": 10,
+            "y": 8
+          },
+          "example-history": {
+            "tier": "diagram",
+            "x": 20,
+            "y": 8
+          },
+          "example-compute": {
+            "tier": "diagram",
+            "x": 15,
+            "y": 1
+          },
+          "example-whcache": {
+            "tier": "diagram",
+            "x": 15,
+            "y": 4
+          },
+          "example-qas": {
+            "tier": "diagram",
+            "x": 20,
+            "y": 1
+          },
+          "example-search": {
+            "tier": "diagram",
+            "x": 25,
+            "y": 1
+          },
+          "example-optima": {
+            "tier": "diagram",
+            "x": 25,
+            "y": 4
+          },
+          "example-profile": {
+            "tier": "diagram",
+            "x": 15,
+            "y": 8
+          }
+        },
+        "groups": [
+          {
+            "kind": "cloud",
+            "provider": "snowflake",
+            "label": "Snowflake account",
+            "tier": "diagram",
+            "nodes": [
+              "example-control",
+              "example-queue",
+              "example-compute",
+              "example-whcache",
+              "example-search",
+              "example-optima",
+              "example-qas",
+              "example-profile",
+              "example-metadata",
+              "example-result",
+              "example-history"
+            ],
+            "x0": 3.2,
+            "y0": -0.3,
+            "x1": 29,
+            "y1": 10
+          }
+        ]
+      },
+      "layout3d": {
+        "tiers": [
+          {
+            "id": "services",
+            "label": "Snowflake managed services and data",
+            "z": 0,
+            "size": [
+              30,
+              6
+            ]
+          },
+          {
+            "id": "client",
+            "label": "BI client",
+            "kind": "origin",
+            "z": 0,
+            "origin": [
+              -4,
+              0
+            ],
+            "size": [
+              2,
+              3
+            ]
+          }
+        ],
+        "nodes": {
+          "example-bi": {
+            "tier": "client",
+            "x": 0,
+            "y": 1.5
+          },
+          "example-control": {
+            "tier": "services",
+            "x": 2,
+            "y": 1
+          },
+          "example-queue": {
+            "tier": "services",
+            "x": 6,
+            "y": 1
+          },
+          "example-metadata": {
+            "tier": "services",
+            "x": 10,
+            "y": 4
+          },
+          "example-result": {
+            "tier": "services",
+            "x": 6,
+            "y": 4
+          },
+          "example-history": {
+            "tier": "services",
+            "x": 18,
+            "y": 4
+          },
+          "example-compute": {
+            "tier": "services",
+            "x": 10,
+            "y": 1
+          },
+          "example-qas": {
+            "tier": "services",
+            "x": 14,
+            "y": 1
+          },
+          "example-search": {
+            "tier": "services",
+            "x": 18,
+            "y": 1
+          },
+          "example-optima": {
+            "tier": "services",
+            "x": 22,
+            "y": 1
+          },
+          "example-whcache": {
+            "tier": "services",
+            "x": 14,
+            "y": 4
+          },
+          "example-profile": {
+            "tier": "services",
+            "x": 2,
+            "y": 4
+          }
+        },
+        "groups": [
+          {
+            "kind": "cloud",
+            "provider": "snowflake",
+            "label": "Snowflake account",
+            "tier": "services",
+            "nodes": [
+              "example-control",
+              "example-queue",
+              "example-compute",
+              "example-whcache",
+              "example-search",
+              "example-optima",
+              "example-qas",
+              "example-profile",
+              "example-metadata",
+              "example-result",
+              "example-history"
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "unknowns": [
+    {
+      "id": "internal-deployment",
+      "text": "Internal node count, cache placement, the scale of QAS shared compute resources, and Optima selection thresholds are unverified in public documentation.",
+      "refs": [
+        "clusters",
+        "whcache",
+        "qas",
+        "optima"
+      ]
+    }
+  ]
+}

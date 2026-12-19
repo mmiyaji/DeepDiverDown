@@ -1,0 +1,1060 @@
+{
+  "name": "etcd and Raft quorum",
+  "description": "Follow how a fictional Order API configuration change commits on three etcd members, and what happens when the leader is isolated and the cluster elects a replacement.",
+  "reference": {
+    "objectives": [
+      "Understand the roles of leader, followers, and majority quorum.",
+      "Follow how writes resume on the majority side.",
+      "Distinguish client timeout from commit outcome."
+    ],
+    "sources": [
+      {
+        "title": "etcd Failure modes",
+        "url": "https://etcd.io/docs/v3.6/op-guide/failures/"
+      },
+      {
+        "title": "etcd API guarantees",
+        "url": "https://etcd.io/docs/v3.6/learning/api_guarantees/"
+      },
+      {
+        "title": "In Search of an Understandable Consensus Algorithm (Raft)",
+        "url": "https://raft.github.io/raft.pdf"
+      },
+      {
+        "title": "etcd FAQ",
+        "url": "https://etcd.io/docs/v3.6/faq/"
+      }
+    ]
+  },
+  "sources": [
+    "docs/reference-etcd-raft.md"
+  ],
+  "evidence": [
+    {
+      "type": "doc",
+      "ref": "docs/reference-etcd-raft.md#§1"
+    }
+  ],
+  "tiers": [
+    {
+      "id": "client",
+      "label": "Configuration update",
+      "z": 1,
+      "size": [
+        14,
+        4
+      ],
+      "kind": "origin"
+    },
+    {
+      "id": "cluster",
+      "label": "etcd cluster",
+      "z": 0,
+      "size": [
+        14,
+        7
+      ]
+    }
+  ],
+  "nodes": {
+    "operator": {
+      "label": "Operator",
+      "kind": "actor",
+      "tier": "client",
+      "x": 0,
+      "y": 1.5,
+      "description": "Change the Order API acceptance capacity.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-etcd-raft.md#§1"
+        }
+      ]
+    },
+    "client": {
+      "label": "State-update client",
+      "kind": "client",
+      "tier": "client",
+      "x": 5,
+      "y": 1.5,
+      "description": "Send a Put to the configuration key and verify the result.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-etcd-raft.md#§2"
+        }
+      ]
+    },
+    "member-a": {
+      "label": "Member A",
+      "kind": "db",
+      "tier": "cluster",
+      "x": 2,
+      "y": 1.5,
+      "description": "Initial leader, isolated during the partition.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-etcd-raft.md#§3"
+        }
+      ]
+    },
+    "member-b": {
+      "label": "Member B",
+      "kind": "db",
+      "tier": "cluster",
+      "x": 6,
+      "y": 1.5,
+      "description": "Initial follower, elected leader after the partition in this example.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-etcd-raft.md#§4"
+        }
+      ]
+    },
+    "member-c": {
+      "label": "Member C",
+      "kind": "db",
+      "tier": "cluster",
+      "x": 10,
+      "y": 1.5,
+      "description": "Initial follower, still able to contact B during the partition.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-etcd-raft.md#§4"
+        }
+      ]
+    },
+    "setting": {
+      "label": "Committed configuration value",
+      "kind": "segment",
+      "tier": "cluster",
+      "x": 6,
+      "y": 5,
+      "description": "Logical view of the Order API configuration key applied in each member's state machine.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-etcd-raft.md#§2"
+        }
+      ]
+    }
+  },
+  "links": [
+    {
+      "id": "update",
+      "from": "operator",
+      "to": "client",
+      "label": "Specify the new acceptance capacity",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-etcd-raft.md#§1"
+        }
+      ]
+    },
+    {
+      "id": "put-a",
+      "from": "client",
+      "to": "member-a",
+      "label": "Send Put to A",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-etcd-raft.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "put-b",
+      "from": "client",
+      "to": "member-b",
+      "label": "Send Put to B",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-etcd-raft.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "a-replicate-b",
+      "from": "member-a",
+      "to": "member-b",
+      "label": "Replicate the Raft log",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-etcd-raft.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "a-replicate-c",
+      "from": "member-a",
+      "to": "member-c",
+      "label": "Replicate the Raft log",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-etcd-raft.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "elect-replicate",
+      "from": "member-b",
+      "to": "member-c",
+      "label": "Vote and replicate log",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-etcd-raft.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "apply-a",
+      "from": "member-a",
+      "to": "setting",
+      "label": "Apply to configuration after commit",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-etcd-raft.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "apply-b",
+      "from": "member-b",
+      "to": "setting",
+      "label": "Apply to configuration after commit",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-etcd-raft.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "catch-up",
+      "from": "member-b",
+      "to": "member-a",
+      "label": "Returning member A catches up",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-etcd-raft.md#§5"
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "write-majority",
+      "label": "Update configuration with three members",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-etcd-raft.md#§2"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-etcd-raft.md#§3"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "update",
+            "put-a"
+          ],
+          "note": "The client sends leader A a Put setting acceptance capacity to 100."
+        },
+        {
+          "links": [
+            "a-replicate-b",
+            "a-replicate-c"
+          ],
+          "note": "A replicates an entry from the current term. A plus one follower form a two-of-three majority."
+        },
+        {
+          "links": [
+            "apply-a"
+          ],
+          "note": "Apply the committed update to the state machine and return success for the Put."
+        }
+      ]
+    },
+    {
+      "id": "partition",
+      "label": "Leader isolated by a one-versus-two partition",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-etcd-raft.md#§3"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-etcd-raft.md#§4"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-etcd-raft.md#§5"
+        }
+      ],
+      "visual": "partition-quorum",
+      "steps": [
+        {
+          "links": [
+            "put-a"
+          ],
+          "note": "The partition isolates A. It cannot reach a majority and cannot commit further updates.",
+          "lanes": {
+            "a": {
+              "sub": "Isolated; one of three reachable",
+              "tone": "down"
+            },
+            "b": {
+              "sub": "Majority side; before the election"
+            },
+            "c": {
+              "sub": "Majority side; before the election"
+            }
+          }
+        },
+        {
+          "links": [
+            "elect-replicate"
+          ],
+          "note": "B and C can communicate. B receives enough votes and becomes leader.",
+          "lanes": {
+            "a": {
+              "sub": "Isolated; one of three reachable",
+              "tone": "down"
+            },
+            "b": {
+              "sub": "New leader; two of three reachable",
+              "tone": "new"
+            },
+            "c": {
+              "sub": "Follower"
+            }
+          }
+        },
+        {
+          "links": [
+            "put-b"
+          ],
+          "note": "The client sends B a Put setting acceptance capacity to 120, and B appends the value to its log.",
+          "lanes": {
+            "a": {
+              "sub": "Isolated; one of three reachable",
+              "tone": "down"
+            },
+            "b": {
+              "sub": "Leader; two of three reachable"
+            },
+            "c": {
+              "sub": "Follower"
+            }
+          },
+          "blocks": {
+            "b": [
+              {
+                "id": "b120",
+                "label": "Value 120",
+                "k": 3
+              }
+            ]
+          }
+        },
+        {
+          "links": [
+            "elect-replicate",
+            "apply-b"
+          ],
+          "note": "B replicates the entry to C. Together they commit and apply the update.",
+          "blocks": {
+            "b": [
+              {
+                "id": "b120",
+                "label": "Value 120",
+                "k": 0
+              }
+            ],
+            "c": [
+              {
+                "id": "c120",
+                "label": "Value 120",
+                "k": 0,
+                "from": [
+                  "b120"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "links": [
+            "catch-up"
+          ],
+          "note": "Returning A follows the new leader and catches up with committed state.",
+          "lanes": {
+            "a": {
+              "sub": "Returned follower",
+              "tone": "new"
+            },
+            "b": {
+              "sub": "Leader; all three reachable"
+            },
+            "c": {
+              "sub": "Follower"
+            }
+          },
+          "blocks": {
+            "a": [
+              {
+                "id": "a120",
+                "label": "Value 120",
+                "k": 0,
+                "from": [
+                  "b120"
+                ]
+              }
+            ],
+            "b": [
+              {
+                "id": "b120",
+                "label": "Value 120",
+                "k": 0
+              }
+            ],
+            "c": [
+              {
+                "id": "c120",
+                "label": "Value 120",
+                "k": 0
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "blocks": {
+    "id": "partition-quorum",
+    "title": "Pre-partition members and the new configuration",
+    "note": "Follow acceptance capacity 120 through commit and application on the members.",
+    "legend": {
+      "0": "Committed",
+      "3": "Uncommitted"
+    },
+    "lanes": [
+      {
+        "id": "a",
+        "label": "Member A",
+        "sub": "Initial leader",
+        "node": "member-a"
+      },
+      {
+        "id": "b",
+        "label": "Member B",
+        "sub": "Initial follower",
+        "node": "member-b"
+      },
+      {
+        "id": "c",
+        "label": "Member C",
+        "sub": "Initial follower",
+        "node": "member-c"
+      }
+    ],
+    "items": {
+      "a": [],
+      "b": [],
+      "c": []
+    }
+  },
+  "implementations": [
+    {
+      "id": "etcd",
+      "label": "AWS: etcd on EC2 in three AZs",
+      "description": "Place an etcd member and dedicated EBS volume in each AZ and inspect status with etcdctl.",
+      "sources": [
+        {
+          "title": "etcd Clustering Guide",
+          "url": "https://etcd.io/docs/v3.6/op-guide/clustering/"
+        },
+        {
+          "title": "etcd Cluster Status",
+          "url": "https://etcd.io/docs/v3.6/tasks/operator/how-to-check-cluster-status/"
+        },
+        {
+          "title": "etcd API guarantees",
+          "url": "https://etcd.io/docs/v3.6/learning/api_guarantees/"
+        },
+        {
+          "title": "etcd hardware requirements",
+          "url": "https://etcd.io/docs/v3.6/op-guide/hardware/"
+        },
+        {
+          "title": "Attaching an Amazon EBS volume",
+          "url": "https://docs.aws.amazon.com/ebs/latest/userguide/ebs-attaching-volume.html"
+        }
+      ],
+      "tiers": [
+        {
+          "id": "client",
+          "label": "Configuration update",
+          "z": 2,
+          "kind": "origin"
+        },
+        {
+          "id": "cluster",
+          "label": "etcd cluster",
+          "z": 1
+        },
+        {
+          "id": "disk",
+          "label": "Local persistent storage per member",
+          "z": 0,
+          "size": [
+            14,
+            4
+          ]
+        }
+      ],
+      "groups": [
+        {
+          "kind": "cloud",
+          "provider": "aws",
+          "label": "AWS account",
+          "tier": [
+            "cluster",
+            "disk"
+          ]
+        },
+        {
+          "kind": "cluster",
+          "label": "Three members across AZs in one Region and VPC",
+          "tier": [
+            "cluster"
+          ],
+          "nodes": [
+            "etcd-member-a",
+            "etcd-member-b",
+            "etcd-member-c",
+            "etcd-setting"
+          ]
+        }
+      ],
+      "nodes": {
+        "etcd-operator": {
+          "label": "Operator changing configuration",
+          "kind": "actor",
+          "tier": "client",
+          "realizes": [
+            "operator"
+          ],
+          "description": "Change the test acceptance-capacity key.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-etcd-raft.md#§6"
+            }
+          ]
+        },
+        "etcd-client": {
+          "label": "etcdctl put",
+          "kind": "client",
+          "tier": "client",
+          "realizes": [
+            "client"
+          ],
+          "description": "Specify multiple client endpoints from an authenticated client.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-etcd-raft.md#§6"
+            }
+          ]
+        },
+        "etcd-member-a": {
+          "label": "EC2 (etcd member A, AZ A)",
+          "kind": "db",
+          "tier": "cluster",
+          "svc": "ec2",
+          "x": 2,
+          "y": 1.5,
+          "realizes": [
+            "member-a"
+          ],
+          "description": "Example initial leader. Stores the Raft log and local data.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-etcd-raft.md#§6"
+            }
+          ],
+          "management": {
+            "type": "shared",
+            "scope": "AWS runs EC2; the customer manages the OS, etcd, and backups."
+          }
+        },
+        "etcd-member-b": {
+          "label": "EC2 (etcd member B, AZ B)",
+          "kind": "db",
+          "tier": "cluster",
+          "svc": "ec2",
+          "x": 6,
+          "y": 1.5,
+          "realizes": [
+            "member-b"
+          ],
+          "description": "Candidate to become leader after A stops.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-etcd-raft.md#§6"
+            }
+          ],
+          "management": {
+            "type": "shared",
+            "scope": "AWS runs EC2; the customer manages the OS, etcd, and backups."
+          }
+        },
+        "etcd-member-c": {
+          "label": "EC2 (etcd member C, AZ C)",
+          "kind": "db",
+          "tier": "cluster",
+          "svc": "ec2",
+          "x": 10,
+          "y": 1.5,
+          "realizes": [
+            "member-c"
+          ],
+          "description": "Participates in the same Raft group.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-etcd-raft.md#§6"
+            }
+          ],
+          "management": {
+            "type": "shared",
+            "scope": "AWS runs EC2; the customer manages the OS, etcd, and backups."
+          }
+        },
+        "etcd-setting": {
+          "label": "Acceptance-capacity key under etcd MVCC",
+          "kind": "table",
+          "tier": "cluster",
+          "x": 6,
+          "y": 5,
+          "realizes": [
+            "setting"
+          ],
+          "description": "Shows the same key in each member's applied state. It does not model copying to a separate storage system.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-etcd-raft.md#§6"
+            }
+          ]
+        },
+        "etcd-health": {
+          "label": "etcdctl endpoint status",
+          "kind": "monitor",
+          "tier": "client",
+          "description": "Identify the leader and inspect each endpoint.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-etcd-raft.md#§6"
+            }
+          ]
+        },
+        "etcd-ebs-a": {
+          "label": "Amazon EBS (A data)",
+          "svc": "ebs",
+          "kind": "db",
+          "tier": "disk",
+          "x": 2,
+          "y": 1.5,
+          "description": "Persist the etcd WAL and backend exclusively for member A in the same AZ.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS runs EBS; the customer manages volumes, data, and backups."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-etcd-raft.md#§6"
+            }
+          ]
+        },
+        "etcd-ebs-b": {
+          "label": "Amazon EBS (B data)",
+          "svc": "ebs",
+          "kind": "db",
+          "tier": "disk",
+          "x": 6,
+          "y": 1.5,
+          "description": "Persist the etcd WAL and backend exclusively for member B in the same AZ.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS runs EBS; the customer manages volumes, data, and backups."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-etcd-raft.md#§6"
+            }
+          ]
+        },
+        "etcd-ebs-c": {
+          "label": "Amazon EBS (C data)",
+          "svc": "ebs",
+          "kind": "db",
+          "tier": "disk",
+          "x": 10,
+          "y": 1.5,
+          "description": "Persist the etcd WAL and backend exclusively for member C in the same AZ.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS runs EBS; the customer manages volumes, data, and backups."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-etcd-raft.md#§6"
+            }
+          ]
+        }
+      },
+      "links": [
+        {
+          "id": "etcd-local-a",
+          "from": "etcd-member-a",
+          "to": "etcd-ebs-a",
+          "label": "Persist A's WAL and state"
+        },
+        {
+          "id": "etcd-local-b",
+          "from": "etcd-member-b",
+          "to": "etcd-ebs-b",
+          "label": "Persist B's WAL and state"
+        },
+        {
+          "id": "etcd-local-c",
+          "from": "etcd-member-c",
+          "to": "etcd-ebs-c",
+          "label": "Persist C's WAL and state"
+        },
+        {
+          "id": "etcd-observe-a",
+          "from": "etcd-health",
+          "to": "etcd-member-a",
+          "label": "Get status",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-etcd-raft.md#§6"
+            }
+          ]
+        },
+        {
+          "id": "etcd-observe-b",
+          "from": "etcd-health",
+          "to": "etcd-member-b",
+          "label": "Get status",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-etcd-raft.md#§6"
+            }
+          ]
+        },
+        {
+          "id": "etcd-observe-c",
+          "from": "etcd-health",
+          "to": "etcd-member-c",
+          "label": "Get status",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-etcd-raft.md#§6"
+            }
+          ]
+        }
+      ],
+      "layout2d": {
+        "tiers": [
+          {
+            "id": "diagram",
+            "label": "Implementation architecture",
+            "z": 0,
+            "size": [
+              31,
+              17
+            ]
+          }
+        ],
+        "nodes": {
+          "etcd-operator": {
+            "tier": "diagram",
+            "x": 2,
+            "y": 2
+          },
+          "etcd-client": {
+            "tier": "diagram",
+            "x": 2,
+            "y": 5
+          },
+          "etcd-health": {
+            "tier": "diagram",
+            "x": 2,
+            "y": 8
+          },
+          "etcd-member-a": {
+            "tier": "diagram",
+            "x": 8,
+            "y": 2
+          },
+          "etcd-ebs-a": {
+            "tier": "diagram",
+            "x": 8,
+            "y": 10
+          },
+          "etcd-member-b": {
+            "tier": "diagram",
+            "x": 14,
+            "y": 2
+          },
+          "etcd-ebs-b": {
+            "tier": "diagram",
+            "x": 14,
+            "y": 10
+          },
+          "etcd-member-c": {
+            "tier": "diagram",
+            "x": 20,
+            "y": 2
+          },
+          "etcd-ebs-c": {
+            "tier": "diagram",
+            "x": 20,
+            "y": 10
+          },
+          "etcd-setting": {
+            "tier": "diagram",
+            "x": 26,
+            "y": 2
+          }
+        },
+        "groups": [
+          {
+            "kind": "cloud",
+            "provider": "aws",
+            "label": "AWS account",
+            "tier": [
+              "diagram"
+            ],
+            "x0": 5,
+            "y0": 0,
+            "x1": 30,
+            "y1": 16,
+            "nodes": [
+              "etcd-member-a",
+              "etcd-ebs-a",
+              "etcd-member-b",
+              "etcd-ebs-b",
+              "etcd-member-c",
+              "etcd-ebs-c",
+              "etcd-setting"
+            ]
+          },
+          {
+            "kind": "vpc",
+            "provider": "aws",
+            "label": "Customer VPC",
+            "tier": [
+              "diagram"
+            ],
+            "x0": 6,
+            "y0": 0,
+            "x1": 22,
+            "y1": 4,
+            "nodes": [
+              "etcd-member-a",
+              "etcd-member-b",
+              "etcd-member-c"
+            ]
+          }
+        ]
+      },
+      "layout3d": {
+        "tiers": [
+          {
+            "id": "zone0",
+            "label": "Operator",
+            "z": 0,
+            "origin": [
+              0,
+              0
+            ],
+            "size": [
+              5,
+              9
+            ]
+          },
+          {
+            "id": "zone1",
+            "label": "AZ A",
+            "z": 0,
+            "origin": [
+              7,
+              0
+            ],
+            "size": [
+              5,
+              6
+            ]
+          },
+          {
+            "id": "zone2",
+            "label": "AZ B",
+            "z": 0,
+            "origin": [
+              14,
+              0
+            ],
+            "size": [
+              5,
+              6
+            ]
+          },
+          {
+            "id": "zone3",
+            "label": "AZ C",
+            "z": 0,
+            "origin": [
+              21,
+              0
+            ],
+            "size": [
+              5,
+              6
+            ]
+          },
+          {
+            "id": "zone4",
+            "label": "Logical shared state",
+            "z": 0,
+            "origin": [
+              28,
+              0
+            ],
+            "size": [
+              5,
+              5
+            ]
+          }
+        ],
+        "nodes": {
+          "etcd-operator": {
+            "tier": "zone0",
+            "x": 2,
+            "y": 1
+          },
+          "etcd-client": {
+            "tier": "zone0",
+            "x": 2,
+            "y": 4
+          },
+          "etcd-health": {
+            "tier": "zone0",
+            "x": 2,
+            "y": 7
+          },
+          "etcd-member-a": {
+            "tier": "zone1",
+            "x": 2,
+            "y": 1
+          },
+          "etcd-ebs-a": {
+            "tier": "zone1",
+            "x": 2,
+            "y": 4
+          },
+          "etcd-member-b": {
+            "tier": "zone2",
+            "x": 2,
+            "y": 1
+          },
+          "etcd-ebs-b": {
+            "tier": "zone2",
+            "x": 2,
+            "y": 4
+          },
+          "etcd-member-c": {
+            "tier": "zone3",
+            "x": 2,
+            "y": 1
+          },
+          "etcd-ebs-c": {
+            "tier": "zone3",
+            "x": 2,
+            "y": 4
+          },
+          "etcd-setting": {
+            "tier": "zone4",
+            "x": 2,
+            "y": 1
+          }
+        },
+        "groups": [
+          {
+            "kind": "cloud",
+            "provider": "aws",
+            "label": "AWS account",
+            "tier": [
+              "zone1",
+              "zone2",
+              "zone3",
+              "zone4"
+            ],
+            "nodes": [
+              "etcd-member-a",
+              "etcd-ebs-a",
+              "etcd-member-b",
+              "etcd-ebs-b",
+              "etcd-member-c",
+              "etcd-ebs-c",
+              "etcd-setting"
+            ]
+          },
+          {
+            "kind": "vpc",
+            "provider": "aws",
+            "label": "Customer VPC",
+            "tier": [
+              "zone1",
+              "zone2",
+              "zone3"
+            ],
+            "nodes": [
+              "etcd-member-a",
+              "etcd-member-b",
+              "etcd-member-c"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

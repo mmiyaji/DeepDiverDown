@@ -4,6 +4,13 @@
    シナリオのステップは read（読む区画）、write（書く区画）、marks（位置の印：[{ label, at, tone }]）を持てる。
    at はバイト数、または [区画 ID, 区画内の割合 0〜1] */
 
+import { language, ui } from './ui-language.js';
+
+const offsets = {
+  ja: new Intl.NumberFormat('ja-JP'),
+  en: new Intl.NumberFormat('en'),
+};
+
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 export const fmtBytes = n => {
   if (n == null) return '—';
@@ -111,6 +118,8 @@ export class FileMap {
 
   render() {
     const L = this.L, z = this.zoom && this.byId.get(this.zoom);
+    const { format } = offsets[language()];
+    const sep = ui('｜', ' · ');
     const segs = z ? z.seg.children : L.segments;
     const base = z ? z.offset : 0, total = z ? z.seg.bytes : L.size;
     const path = [];
@@ -120,28 +129,33 @@ export class FileMap {
     const bar = segs.map(s => {
       const r = this.byId.get(s.id), st = this.state(s.id), ratio = s.bytes / total;
       return `<button type="button" class="fm-seg k-${esc(s.kind || 'data')} ${st ? 's-' + st : ''} ${this.sel === s.id ? 'sel' : ''}"
-        data-seg="${esc(s.id)}" style="flex:${Math.max(ratio, 0.0001)} 1 0" title="${esc(s.label)}｜${fmtBytes(s.bytes)}｜オフセット ${esc(r.offset.toLocaleString())}"
-        aria-label="${esc(s.label)} ${fmtBytes(s.bytes)}${s.children?.length ? '（中を開く）' : ''}">
+        data-seg="${esc(s.id)}" style="flex:${Math.max(ratio, 0.0001)} 1 0" title="${esc(s.label)}${sep}${fmtBytes(s.bytes)}${sep}${ui('オフセット', 'Offset')} ${esc(format(r.offset))}"
+        aria-label="${esc(s.label)} ${fmtBytes(s.bytes)}${s.children?.length ? ui('（中を開く）', ', open nested sections') : ''}">
         <span class="fm-name">${esc(s.label)}${s.children?.length ? ' <i>▸</i>' : ''}</span><span class="fm-size">${fmtBytes(s.bytes)}</span></button>`;
     }).join('');
 
     // 目盛り：この帯の先頭・中央・末尾のオフセット
-    const ticks = [0, 0.5, 1].map(f => `<span style="left:${f * 100}%">${Math.round(base + total * f).toLocaleString()}</span>`).join('');
+    const ticks = [0, 0.5, 1].map(f => `<span style="left:${f * 100}%">${esc(format(Math.round(base + total * f)))}</span>`).join('');
 
-    const crumbs = [`<button type="button" class="fm-crumb" data-crumb="">${esc(L.file || 'ファイル')}</button>`]
+    const crumbs = [`<button type="button" class="fm-crumb" data-crumb="">${esc(L.file || ui('ファイル', 'File'))}</button>`]
       .concat(path.map(id => `<button type="button" class="fm-crumb" data-crumb="${esc(id)}">${esc(this.byId.get(id).seg.label)}</button>`)).join('<span class="fm-sep">›</span>');
 
     const R = this.reads, rb = R ? this.readBytes() : 0;
-    const meter = R && rb ? `<div class="fm-meter"><b>${fmtBytes(rb)}</b> / ${fmtBytes(L.size)} を読む（${(rb / L.size * 100).toFixed(rb / L.size < 0.01 ? 3 : 1)}%）${R.finished ? '・灰色は読まずに済んだ範囲' : ''}</div>` : '';
+    const pct = rb ? (rb / L.size * 100).toFixed(rb / L.size < 0.01 ? 3 : 1) : '';
+    const read = `<b>${fmtBytes(rb)}</b> / ${fmtBytes(L.size)}`;
+    const skipped = R?.finished ? ui('・灰色は読まずに済んだ範囲', ' · Gray indicates skipped ranges') : '';
+    const meter = R && rb ? `<div class="fm-meter">${ui(`${read} を読む（${pct}%）`,
+      `Read ${read} (${pct}%)`)}${skipped}</div>` : '';
 
     const s = this.sel && this.byId.get(this.sel);
-    const info = s ? `<div class="fm-info"><div class="fm-info-head"><b>${esc(s.seg.label)}</b><span class="mono">${fmtBytes(s.seg.bytes)}・バイト ${esc(s.offset.toLocaleString())}〜${(s.offset + s.seg.bytes - 1).toLocaleString()}</span></div>
+    const info = s ? `<div class="fm-info"><div class="fm-info-head"><b>${esc(s.seg.label)}</b><span class="mono">${fmtBytes(s.seg.bytes)}${ui('・バイト ', ' · Bytes ')}${esc(format(s.offset))}${ui('〜', '–')}${esc(format(s.offset + s.seg.bytes - 1))}</span></div>
         ${s.seg.description ? `<p>${esc(s.seg.description)}</p>` : ''}
-        ${s.seg.sample ? `<div class="fm-sample-h">中身の例</div><pre class="fm-sample">${esc(String(s.seg.sample).trimEnd())}</pre>` : ''}</div>`
-      : `<div class="fm-info fm-hint">区画を選ぶと中身へズームし、説明と中身の例を表示します。シナリオを再生すると、読む範囲が帯の上で光ります。</div>`;
+        ${s.seg.sample ? `<div class="fm-sample-h">${esc(ui('中身の例', 'Sample contents'))}</div><pre class="fm-sample">${esc(String(s.seg.sample).trimEnd())}</pre>` : ''}</div>`
+      : `<div class="fm-info fm-hint">${esc(ui('区画を選ぶと中身へズームし、説明と中身の例を表示します。シナリオを再生すると、読む範囲が帯の上で光ります。',
+        'Select a section to zoom in and see its description and sample contents. A scenario highlights the byte ranges being read.'))}</div>`;
 
-    this.el.innerHTML = `<div class="fm-head"><span class="fm-title">ファイルの解剖図</span><nav class="fm-crumbs" aria-label="区画の階層">${crumbs}</nav>${meter}</div>
-      <div class="fm-barwrap"><div class="fm-bar" role="group" aria-label="バイト順の区画">${bar}</div><div class="fm-marks"></div></div><div class="fm-ticks">${ticks}</div>
+    this.el.innerHTML = `<div class="fm-head"><span class="fm-title">${esc(ui('ファイルの解剖図', 'File anatomy'))}</span><nav class="fm-crumbs" aria-label="${esc(ui('区画の階層', 'Section hierarchy'))}">${crumbs}</nav>${meter}</div>
+      <div class="fm-barwrap"><div class="fm-bar" role="group" aria-label="${esc(ui('バイト順の区画', 'Sections in byte order'))}">${bar}</div><div class="fm-marks"></div></div><div class="fm-ticks">${ticks}</div>
       ${L.note ? `<div class="fm-note">${esc(L.note)}</div>` : ''}${info}`;
     this.placeMarks();
   }

@@ -1,0 +1,1367 @@
+{
+  "name": "Apache Flink: Basic Architecture",
+  "description": "The roles of the JobManager (Dispatcher, JobMaster, ResourceManager), TaskManager slots, Sources and Sinks, the state backend, and checkpoint storage, and the flow from job execution through recovery.",
+  "reference": {
+    "objectives": [
+      "Distinguish the three roles of the JobManager (Dispatcher, JobMaster, ResourceManager) from TaskManager slots.",
+      "Explain how data flows through Source, Operator, and Sink, and where state and checkpoints are stored.",
+      "Compare what the customer manages in Amazon Managed Service for Apache Flink versus a self-hosted Standalone cluster."
+    ],
+    "sources": [
+      {
+        "title": "Flink · Flink Architecture",
+        "url": "https://nightlies.apache.org/flink/flink-docs-stable/docs/concepts/flink-architecture/"
+      },
+      {
+        "title": "Flink · Overview (API layers)",
+        "url": "https://nightlies.apache.org/flink/flink-docs-stable/docs/concepts/overview/"
+      },
+      {
+        "title": "Flink · Stateful Stream Processing",
+        "url": "https://nightlies.apache.org/flink/flink-docs-stable/docs/concepts/stateful-stream-processing/"
+      },
+      {
+        "title": "Flink · State Backends",
+        "url": "https://nightlies.apache.org/flink/flink-docs-stable/docs/ops/state/state_backends/"
+      },
+      {
+        "title": "Flink · Native Kubernetes",
+        "url": "https://nightlies.apache.org/flink/flink-docs-stable/docs/deployment/resource-providers/native_kubernetes/"
+      },
+      {
+        "title": "Managed Service for Apache Flink · How it works",
+        "url": "https://docs.aws.amazon.com/managed-flink/latest/java/how-it-works.html"
+      }
+    ]
+  },
+  "sources": [
+    "docs/reference-flink.md"
+  ],
+  "evidence": [
+    {
+      "type": "doc",
+      "ref": "docs/reference-flink.md#§1"
+    }
+  ],
+  "tiers": [
+    {
+      "id": "control",
+      "label": "Client and JobManager",
+      "z": 2,
+      "size": [
+        22,
+        3
+      ]
+    },
+    {
+      "id": "flow",
+      "label": "Data flow (TaskManager)",
+      "z": 1,
+      "size": [
+        22,
+        3
+      ]
+    },
+    {
+      "id": "fault",
+      "label": "State and checkpoints",
+      "z": 0,
+      "size": [
+        22,
+        3
+      ]
+    }
+  ],
+  "nodes": {
+    "client": {
+      "label": "Client",
+      "kind": "client",
+      "tier": "control",
+      "x": 0,
+      "y": 1.5,
+      "replicas": 2,
+      "description": "Builds the application's dataflow and submits it to the JobManager. Not part of the runtime.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-flink.md#§2"
+        }
+      ]
+    },
+    "dispatcher": {
+      "label": "Dispatcher",
+      "kind": "service",
+      "tier": "control",
+      "x": 5,
+      "y": 1.5,
+      "replicas": 1,
+      "description": "Provides the REST interface that accepts submissions and the Web UI, and starts a JobMaster for each job.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-flink.md#§2"
+        }
+      ]
+    },
+    "jobmaster": {
+      "label": "JobMaster",
+      "kind": "scheduler",
+      "tier": "control",
+      "x": 10,
+      "y": 1.5,
+      "replicas": 1,
+      "description": "Manages the execution of a single job's JobGraph. Checkpoints are also triggered from here.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-flink.md#§2"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-flink.md#§4"
+        }
+      ]
+    },
+    "resourcemanager": {
+      "label": "ResourceManager",
+      "kind": "scheduler",
+      "tier": "control",
+      "x": 16,
+      "y": 1.5,
+      "replicas": 1,
+      "description": "Responsible for allocating and provisioning resources, including task slots. In Standalone mode it only distributes the slots of already-running TaskManagers.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-flink.md#§2"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-flink.md#§5"
+        }
+      ]
+    },
+    "source": {
+      "label": "Source (replayable input)",
+      "kind": "queue",
+      "tier": "flow",
+      "x": 1,
+      "y": 1.5,
+      "replicas": 2,
+      "description": "Reads from Kafka or similar systems and records read positions in checkpoints. Resuming from a checkpoint requires an input whose position can be rewound.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-flink.md#§3"
+        }
+      ]
+    },
+    "operator": {
+      "label": "Tasks running in TaskManager slots",
+      "kind": "worker",
+      "tier": "flow",
+      "x": 6,
+      "y": 1.5,
+      "parallel": "N",
+      "slots": 2,
+      "description": "TaskManagers (JVM processes) run Tasks in parallel in their slots and exchange data between Tasks.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-flink.md#§2"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-flink.md#§3"
+        }
+      ]
+    },
+    "exchange": {
+      "label": "Data exchange between Tasks",
+      "kind": "queue",
+      "tier": "flow",
+      "x": 12,
+      "y": 1.5,
+      "replicas": 2,
+      "description": "On redistribution such as keyBy, Tasks pass data to each other through buffers.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-flink.md#§3"
+        }
+      ]
+    },
+    "sink": {
+      "label": "Sink (output)",
+      "kind": "queue",
+      "tier": "flow",
+      "x": 17,
+      "y": 1.5,
+      "replicas": 2,
+      "description": "Writes aggregated results to external systems such as Kafka.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-flink.md#§3"
+        }
+      ]
+    },
+    "state": {
+      "label": "State backend",
+      "kind": "db",
+      "tier": "fault",
+      "x": 9,
+      "y": 1.5,
+      "partitions": 4,
+      "description": "Where keyed state is held. HashMapStateBackend uses the JVM heap; EmbeddedRocksDBStateBackend uses TaskManager local disk and supports incremental checkpoints. The experimental ForStStateBackend can keep state files on a remote filesystem and takes asynchronous incremental snapshots.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-flink.md#§4"
+        }
+      ]
+    },
+    "checkpoint": {
+      "label": "Checkpoint storage",
+      "kind": "db",
+      "tier": "fault",
+      "x": 17,
+      "y": 1.5,
+      "replicas": 2,
+      "description": "Where the state and input positions of completed checkpoints are stored. Set execution.checkpointing.dir to a distributed file system path. Chosen independently of the state backend.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-flink.md#§4"
+        }
+      ]
+    }
+  },
+  "links": [
+    {
+      "id": "submit",
+      "from": "client",
+      "to": "dispatcher",
+      "label": "Submit dataflow",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-flink.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "start",
+      "from": "dispatcher",
+      "to": "jobmaster",
+      "label": "Start JobMaster",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-flink.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "request",
+      "from": "jobmaster",
+      "to": "resourcemanager",
+      "label": "Request slots",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-flink.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "deploy",
+      "from": "jobmaster",
+      "to": "operator",
+      "label": "Deploy Tasks",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-flink.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "allocate",
+      "from": "resourcemanager",
+      "to": "operator",
+      "label": "Allocate slots",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-flink.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "ingest",
+      "from": "source",
+      "to": "operator",
+      "label": "Ingest events",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-flink.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "shuffle",
+      "from": "operator",
+      "to": "exchange",
+      "label": "Redistribute and pass on",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-flink.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "emit",
+      "from": "exchange",
+      "to": "sink",
+      "label": "Emit results",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-flink.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "aggregate",
+      "from": "operator",
+      "to": "state",
+      "label": "Update keyed state",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-flink.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "trigger",
+      "from": "jobmaster",
+      "to": "source",
+      "label": "Trigger checkpoint (inject barriers)",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-flink.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "snapshot",
+      "from": "operator",
+      "to": "checkpoint",
+      "label": "Save state and input positions",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-flink.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "restore",
+      "from": "checkpoint",
+      "to": "operator",
+      "label": "Restore from latest completed checkpoint",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-flink.md#§4"
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "job-run",
+      "label": "A job is submitted and starts running",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-flink.md#§6"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "submit",
+            "start"
+          ],
+          "note": "The client submits the dataflow to the Dispatcher, and the Dispatcher starts a JobMaster for the job."
+        },
+        {
+          "links": [
+            "request",
+            "allocate"
+          ],
+          "note": "The JobMaster requests slots from the ResourceManager, and TaskManager slots are allocated."
+        },
+        {
+          "links": [
+            "deploy",
+            "ingest"
+          ],
+          "note": "The JobMaster deploys Tasks to the slots, and events read from the Source flow into the Tasks."
+        },
+        {
+          "links": [
+            "shuffle",
+            "aggregate",
+            "emit"
+          ],
+          "note": "Tasks update keyed state and emit results to the Sink."
+        }
+      ]
+    },
+    {
+      "id": "checkpoint-recovery",
+      "label": "Checkpointing and recovery",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-flink.md#§6"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "trigger",
+            "ingest"
+          ],
+          "note": "The JobMaster injects barriers into the Source, and the barriers flow along with the events."
+        },
+        {
+          "links": [
+            "aggregate",
+            "snapshot"
+          ],
+          "note": "Each Task writes its state and input positions to checkpoint storage."
+        },
+        {
+          "links": [
+            "restore"
+          ],
+          "note": "On failure, the job restores state and input positions from the latest completed checkpoint and resumes."
+        }
+      ]
+    }
+  ],
+  "unknowns": [
+    {
+      "id": "UNK-01",
+      "text": "The internals of Managed Service for Apache Flink (placement of the JobManager and TaskManagers, the state backend, and checkpoint storage) are not documented in the materials reviewed. The diagram depicts them as a single component of the service.",
+      "refs": [
+        "jobmaster",
+        "state",
+        "checkpoint"
+      ]
+    },
+    {
+      "id": "UNK-02",
+      "text": "JobManager high-availability configurations (standby JobManagers, leader election via ZooKeeper or Kubernetes) are out of scope for this diagram. Kubernetes HA is covered in \"Flink: Running on Kubernetes\". HA configuration for Standalone is unverified.",
+      "refs": [
+        "jobmaster"
+      ]
+    },
+    {
+      "id": "UNK-03",
+      "text": "Standalone cluster startup scripts, configuration files, and required Java version could not be determined from the materials reviewed this time (the Standalone overview page has not been checked).",
+      "refs": [
+        "dispatcher",
+        "operator"
+      ]
+    },
+    {
+      "id": "UNK-04",
+      "text": "The network path by which Managed Service for Apache Flink connects to MSK (VPC configuration, etc.) is not documented in the materials reviewed this time.",
+      "refs": [
+        "source",
+        "sink"
+      ]
+    }
+  ],
+  "gates": {
+    "maxDrift": 0,
+    "maxHigh": 4
+  },
+  "implementations": [
+    {
+      "id": "msf",
+      "label": "Amazon Managed Service for Apache Flink with MSK",
+      "description": "Example setup that runs application code from S3 on Managed Service for Apache Flink, reading from an MSK orders topic and writing to a separate topic.",
+      "sources": [
+        {
+          "title": "Managed Service for Apache Flink · How it works",
+          "url": "https://docs.aws.amazon.com/managed-flink/latest/java/how-it-works.html"
+        },
+        {
+          "title": "Managed Service for Apache Flink · Fault tolerance",
+          "url": "https://docs.aws.amazon.com/managed-flink/latest/java/how-fault.html"
+        },
+        {
+          "title": "Managed Service for Apache Flink · Application scaling",
+          "url": "https://docs.aws.amazon.com/managed-flink/latest/java/how-scaling.html"
+        },
+        {
+          "title": "Flink · Flink Architecture",
+          "url": "https://nightlies.apache.org/flink/flink-docs-stable/docs/concepts/flink-architecture/"
+        }
+      ],
+      "tiers": [
+        {
+          "id": "entry",
+          "label": "Users",
+          "kind": "origin",
+          "z": 2,
+          "size": [
+            16,
+            3
+          ]
+        },
+        {
+          "id": "managed",
+          "label": "Flink execution (operated by the service)",
+          "z": 1,
+          "size": [
+            16,
+            4
+          ]
+        },
+        {
+          "id": "data",
+          "label": "Input/output, code, and logs",
+          "z": 0,
+          "size": [
+            16,
+            4
+          ]
+        }
+      ],
+      "nodes": {
+        "msf-client": {
+          "label": "AWS Console / CLI",
+          "kind": "client",
+          "tier": "entry",
+          "x": 1,
+          "y": 1.5,
+          "realizes": [
+            "client"
+          ],
+          "description": "Creates and starts the application with CreateApplication and StartApplication.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-flink.md#§7"
+            }
+          ]
+        },
+        "msf-app": {
+          "svc": "oss:flink",
+          "label": "Flink application",
+          "kind": "service",
+          "tier": "managed",
+          "x": 3,
+          "y": 1.5,
+          "provider": "aws",
+          "realizes": [
+            "dispatcher",
+            "jobmaster",
+            "resourcemanager",
+            "operator",
+            "state",
+            "exchange"
+          ],
+          "description": "Runs the code from S3. KPUs are determined by Parallelism and ParallelismPerKPU (1 KPU = 1 vCPU and 4 GB). The internal placement of the JobManager and TaskManagers cannot be confirmed from public documentation.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-flink.md#§7"
+            }
+          ],
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the service's runtime infrastructure. The customer manages application code, parallelism, checkpoint settings, and permissions. The sources reviewed do not describe how the internal JobManager and TaskManagers are deployed or how much control the customer has over them."
+          }
+        },
+        "msf-checkpoint": {
+          "label": "Checkpoints and snapshots",
+          "kind": "db",
+          "tier": "managed",
+          "x": 11,
+          "y": 1.5,
+          "provider": "aws",
+          "realizes": [
+            "checkpoint"
+          ],
+          "description": "Checkpointing is enabled by default, with a 60,000 ms interval and a 5,000 ms minimum pause. Checkpoint storage and the state backend are not documented in the sources reviewed. Customers can create snapshots, and the service also takes system snapshots during updates and scaling.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-flink.md#§7"
+            }
+          ],
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the service's runtime infrastructure. The customer manages application code, parallelism, checkpoint settings, and permissions. The sources reviewed do not describe how the internal JobManager and TaskManagers are deployed or how much control the customer has over them."
+          }
+        },
+        "msf-code": {
+          "label": "Application code in S3",
+          "kind": "db",
+          "tier": "data",
+          "x": 1,
+          "y": 1.5,
+          "svc": "s3",
+          "description": "Specifies the JAR or ZIP by S3 bucket and key at creation time.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-flink.md#§7"
+            }
+          ],
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the S3 infrastructure; the customer manages buckets, data, and permissions."
+          }
+        },
+        "msf-source": {
+          "label": "MSK orders topic",
+          "kind": "queue",
+          "tier": "data",
+          "x": 6,
+          "y": 1.5,
+          "svc": "msk",
+          "realizes": [
+            "source"
+          ],
+          "description": "Holds the events read by KafkaSource.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-flink.md#§7"
+            }
+          ],
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the MSK infrastructure; users manage topics and access permissions."
+          }
+        },
+        "msf-sink": {
+          "label": "MSK aggregates topic",
+          "kind": "queue",
+          "tier": "data",
+          "x": 11,
+          "y": 1.5,
+          "svc": "msk",
+          "realizes": [
+            "sink"
+          ],
+          "description": "KafkaSink writes results here.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-flink.md#§7"
+            }
+          ],
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the MSK infrastructure; users manage topics and access permissions."
+          }
+        },
+        "msf-role": {
+          "label": "IAM service execution role",
+          "kind": "policy",
+          "tier": "managed",
+          "x": 7,
+          "y": 1.5,
+          "svc": "iam",
+          "description": "Permissions for the application to access its code in S3 and its inputs and outputs (ServiceExecutionRole).",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-flink.md#§7"
+            }
+          ],
+          "management": {
+            "type": "customer",
+            "scope": "The customer configures the role and policies."
+          }
+        },
+        "msf-logs": {
+          "label": "CloudWatch Logs",
+          "kind": "monitor",
+          "tier": "data",
+          "x": 15,
+          "y": 1.5,
+          "svc": "cloudwatch",
+          "description": "Destination for application logs.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-flink.md#§7"
+            }
+          ],
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the logging infrastructure; the customer manages retention settings and log access."
+          }
+        }
+      },
+      "links": [
+        {
+          "id": "msf-load-code",
+          "from": "msf-code",
+          "to": "msf-app",
+          "label": "Fetch code",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-flink.md#§7"
+            }
+          ]
+        },
+        {
+          "id": "msf-assume",
+          "from": "msf-role",
+          "to": "msf-app",
+          "label": "Grant execution permissions",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-flink.md#§7"
+            }
+          ]
+        },
+        {
+          "id": "msf-log",
+          "from": "msf-app",
+          "to": "msf-logs",
+          "label": "Write logs",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-flink.md#§7"
+            }
+          ]
+        }
+      ],
+      "groups": [
+        {
+          "kind": "cloud",
+          "label": "AWS account",
+          "provider": "aws",
+          "tier": [
+            "managed",
+            "data"
+          ],
+          "nodes": [
+            "msf-app",
+            "msf-checkpoint",
+            "msf-code",
+            "msf-source",
+            "msf-sink",
+            "msf-role",
+            "msf-logs"
+          ]
+        }
+      ],
+      "layout2d": {
+        "tiers": [
+          {
+            "id": "diagram",
+            "label": "Managed Service for Apache Flink with MSK",
+            "z": 0,
+            "size": [
+              22,
+              12
+            ]
+          }
+        ],
+        "nodes": {
+          "msf-client": {
+            "tier": "diagram",
+            "x": 1.5,
+            "y": 5.5
+          },
+          "msf-source": {
+            "tier": "diagram",
+            "x": 7,
+            "y": 5.5
+          },
+          "msf-app": {
+            "tier": "diagram",
+            "x": 12,
+            "y": 5.5
+          },
+          "msf-sink": {
+            "tier": "diagram",
+            "x": 17,
+            "y": 5.5
+          },
+          "msf-role": {
+            "tier": "diagram",
+            "x": 12,
+            "y": 2
+          },
+          "msf-code": {
+            "tier": "diagram",
+            "x": 7,
+            "y": 9
+          },
+          "msf-logs": {
+            "tier": "diagram",
+            "x": 12,
+            "y": 9
+          },
+          "msf-checkpoint": {
+            "tier": "diagram",
+            "x": 17,
+            "y": 9
+          }
+        },
+        "groups": [
+          {
+            "kind": "cloud",
+            "label": "AWS account",
+            "provider": "aws",
+            "tier": [
+              "diagram"
+            ],
+            "x0": 4.5,
+            "y0": 0,
+            "x1": 20,
+            "y1": 11.5,
+            "nodes": [
+              "msf-app",
+              "msf-checkpoint",
+              "msf-code",
+              "msf-source",
+              "msf-sink",
+              "msf-role",
+              "msf-logs"
+            ]
+          }
+        ]
+      },
+      "layout3d": {
+        "tiers": [
+          {
+            "id": "entry",
+            "label": "Users",
+            "kind": "origin",
+            "z": 0,
+            "origin": [
+              -5,
+              0
+            ],
+            "size": [
+              3,
+              8
+            ]
+          },
+          {
+            "id": "managed",
+            "label": "Managed Service for Apache Flink",
+            "z": 0,
+            "size": [
+              10,
+              8
+            ]
+          },
+          {
+            "id": "support",
+            "label": "Input/output, code, permissions, and logs",
+            "z": 0,
+            "origin": [
+              12,
+              0
+            ],
+            "size": [
+              17,
+              8
+            ]
+          }
+        ],
+        "nodes": {
+          "msf-client": {
+            "tier": "entry",
+            "x": 1.5,
+            "y": 4
+          },
+          "msf-app": {
+            "tier": "managed",
+            "x": 3,
+            "y": 3
+          },
+          "msf-checkpoint": {
+            "tier": "managed",
+            "x": 7.5,
+            "y": 6
+          },
+          "msf-source": {
+            "tier": "support",
+            "x": 3,
+            "y": 2
+          },
+          "msf-sink": {
+            "tier": "support",
+            "x": 8.5,
+            "y": 2
+          },
+          "msf-role": {
+            "tier": "support",
+            "x": 14,
+            "y": 2
+          },
+          "msf-code": {
+            "tier": "support",
+            "x": 3,
+            "y": 6
+          },
+          "msf-logs": {
+            "tier": "support",
+            "x": 11.5,
+            "y": 6
+          }
+        },
+        "groups": [
+          {
+            "kind": "cloud",
+            "label": "AWS account",
+            "provider": "aws",
+            "tier": [
+              "managed",
+              "support"
+            ],
+            "nodes": [
+              "msf-app",
+              "msf-checkpoint",
+              "msf-code",
+              "msf-source",
+              "msf-sink",
+              "msf-role",
+              "msf-logs"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "standalone",
+      "label": "Self-hosted Standalone cluster with Kafka and HDFS",
+      "description": "Example setup that runs Flink JobManager and TaskManagers on self-managed servers, reads from self-managed Kafka, and stores checkpoints in HDFS.",
+      "sources": [
+        {
+          "title": "Flink · Standalone deployment",
+          "url": "https://nightlies.apache.org/flink/flink-docs-stable/docs/deployment/resource-providers/standalone/overview/"
+        },
+        {
+          "title": "Flink · Flink Architecture",
+          "url": "https://nightlies.apache.org/flink/flink-docs-stable/docs/concepts/flink-architecture/"
+        },
+        {
+          "title": "Flink · State Backends",
+          "url": "https://nightlies.apache.org/flink/flink-docs-stable/docs/ops/state/state_backends/"
+        },
+        {
+          "title": "Flink · Kafka connector",
+          "url": "https://nightlies.apache.org/flink/flink-docs-stable/docs/connectors/datastream/kafka/"
+        }
+      ],
+      "tiers": [
+        {
+          "id": "entry",
+          "label": "Operator",
+          "kind": "origin",
+          "z": 2,
+          "size": [
+            16,
+            3
+          ]
+        },
+        {
+          "id": "flink",
+          "label": "Flink cluster",
+          "z": 1,
+          "size": [
+            16,
+            4
+          ]
+        },
+        {
+          "id": "data",
+          "label": "Input/output and storage",
+          "z": 0,
+          "size": [
+            16,
+            4
+          ]
+        }
+      ],
+      "nodes": {
+        "standalone-client": {
+          "label": "Flink CLI・Web UI",
+          "kind": "client",
+          "tier": "entry",
+          "x": 1,
+          "y": 1.5,
+          "realizes": [
+            "client"
+          ],
+          "description": "Submits jobs to the JobManager.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-flink.md#§8"
+            }
+          ]
+        },
+        "standalone-jm": {
+          "label": "JobManager process",
+          "kind": "service",
+          "tier": "flink",
+          "x": 3,
+          "y": 1.5,
+          "realizes": [
+            "dispatcher",
+            "jobmaster",
+            "resourcemanager"
+          ],
+          "description": "Hosts the Dispatcher, JobMaster, and ResourceManager. In Standalone mode the ResourceManager only distributes the slots of already-running TaskManagers.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-flink.md#§8"
+            }
+          ],
+          "management": {
+            "type": "customer",
+            "scope": "The customer manages Flink configuration, jobs, parallelism, and updates."
+          }
+        },
+        "standalone-tm": {
+          "label": "TaskManager processes",
+          "kind": "worker",
+          "tier": "flink",
+          "x": 9,
+          "y": 1.5,
+          "parallel": "N",
+          "slots": 2,
+          "realizes": [
+            "operator",
+            "exchange"
+          ],
+          "description": "Runs tasks in parallel across multiple hosts.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-flink.md#§8"
+            }
+          ],
+          "management": {
+            "type": "customer",
+            "scope": "The customer manages Flink configuration, jobs, parallelism, and updates."
+          }
+        },
+        "standalone-rocks": {
+          "label": "RocksDB (TaskManager local disk)",
+          "kind": "db",
+          "tier": "flink",
+          "x": 14,
+          "y": 1.5,
+          "realizes": [
+            "state"
+          ],
+          "description": "EmbeddedRocksDBStateBackend stores keyed state on the TaskManager's local disk.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-flink.md#§8"
+            }
+          ],
+          "management": {
+            "type": "customer",
+            "scope": "The customer manages Flink configuration, jobs, parallelism, and updates."
+          }
+        },
+        "standalone-kafka-in": {
+          "label": "Kafka orders topic",
+          "kind": "queue",
+          "tier": "data",
+          "x": 1,
+          "y": 1.5,
+          "realizes": [
+            "source"
+          ],
+          "description": "Self-managed Kafka holds the input events.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-flink.md#§8"
+            }
+          ],
+          "management": {
+            "type": "customer",
+            "scope": "The customer operates the Kafka cluster."
+          }
+        },
+        "standalone-kafka-out": {
+          "label": "Kafka aggregates topic",
+          "kind": "queue",
+          "tier": "data",
+          "x": 6,
+          "y": 1.5,
+          "realizes": [
+            "sink"
+          ],
+          "description": "KafkaSink writes results here.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-flink.md#§8"
+            }
+          ],
+          "management": {
+            "type": "customer",
+            "scope": "The customer operates the Kafka cluster."
+          }
+        },
+        "standalone-hdfs": {
+          "label": "HDFS checkpoint directory",
+          "kind": "db",
+          "tier": "data",
+          "x": 12,
+          "y": 1.5,
+          "realizes": [
+            "checkpoint"
+          ],
+          "description": "Set execution.checkpointing.dir to an hdfs:// path (official example).",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-flink.md#§8"
+            }
+          ],
+          "management": {
+            "type": "customer",
+            "scope": "The customer operates HDFS."
+          }
+        }
+      },
+      "links": [],
+      "groups": [
+        {
+          "kind": "datacenter",
+          "label": "Self-managed data center",
+          "provider": "onprem",
+          "tier": [
+            "flink",
+            "data"
+          ],
+          "nodes": [
+            "standalone-jm",
+            "standalone-tm",
+            "standalone-rocks",
+            "standalone-kafka-in",
+            "standalone-kafka-out",
+            "standalone-hdfs"
+          ]
+        }
+      ],
+      "layout2d": {
+        "tiers": [
+          {
+            "id": "diagram",
+            "label": "Standalone Flink with Kafka and HDFS",
+            "z": 0,
+            "size": [
+              27,
+              12
+            ]
+          }
+        ],
+        "nodes": {
+          "standalone-client": {
+            "tier": "diagram",
+            "x": 0,
+            "y": 2
+          },
+          "standalone-jm": {
+            "tier": "diagram",
+            "x": 10,
+            "y": 2
+          },
+          "standalone-tm": {
+            "tier": "diagram",
+            "x": 15.5,
+            "y": 5.5
+          },
+          "standalone-rocks": {
+            "tier": "diagram",
+            "x": 15.5,
+            "y": 9
+          },
+          "standalone-kafka-in": {
+            "tier": "diagram",
+            "x": 5,
+            "y": 5.5
+          },
+          "standalone-kafka-out": {
+            "tier": "diagram",
+            "x": 23,
+            "y": 5.5
+          },
+          "standalone-hdfs": {
+            "tier": "diagram",
+            "x": 23,
+            "y": 9
+          }
+        },
+        "groups": [
+          {
+            "kind": "datacenter",
+            "label": "Self-managed data center",
+            "provider": "onprem",
+            "tier": [
+              "diagram"
+            ],
+            "x0": 2.8,
+            "y0": 0,
+            "x1": 26,
+            "y1": 11.5,
+            "nodes": [
+              "standalone-jm",
+              "standalone-tm",
+              "standalone-rocks",
+              "standalone-kafka-in",
+              "standalone-kafka-out",
+              "standalone-hdfs"
+            ]
+          },
+          {
+            "kind": "cluster",
+            "label": "Flink cluster",
+            "tier": [
+              "diagram"
+            ],
+            "x0": 7.45,
+            "y0": 0.5,
+            "x1": 18.9,
+            "y1": 11,
+            "nodes": [
+              "standalone-jm",
+              "standalone-tm",
+              "standalone-rocks"
+            ]
+          }
+        ]
+      },
+      "layout3d": {
+        "tiers": [
+          {
+            "id": "entry",
+            "label": "Operator",
+            "kind": "origin",
+            "z": 0,
+            "origin": [
+              -7,
+              0
+            ],
+            "size": [
+              4,
+              9
+            ]
+          },
+          {
+            "id": "onprem",
+            "label": "Self-managed servers: execution, I/O, and storage",
+            "z": 0,
+            "size": [
+              28,
+              9
+            ]
+          }
+        ],
+        "nodes": {
+          "standalone-client": {
+            "tier": "entry",
+            "x": 1.5,
+            "y": 3
+          },
+          "standalone-jm": {
+            "tier": "onprem",
+            "x": 9,
+            "y": 2
+          },
+          "standalone-tm": {
+            "tier": "onprem",
+            "x": 15,
+            "y": 4
+          },
+          "standalone-rocks": {
+            "tier": "onprem",
+            "x": 15,
+            "y": 7.5
+          },
+          "standalone-kafka-in": {
+            "tier": "onprem",
+            "x": 3,
+            "y": 6
+          },
+          "standalone-kafka-out": {
+            "tier": "onprem",
+            "x": 24,
+            "y": 3
+          },
+          "standalone-hdfs": {
+            "tier": "onprem",
+            "x": 24,
+            "y": 7
+          }
+        },
+        "groups": [
+          {
+            "kind": "datacenter",
+            "label": "Self-managed data center",
+            "provider": "onprem",
+            "tier": [
+              "onprem"
+            ],
+            "nodes": [
+              "standalone-jm",
+              "standalone-tm",
+              "standalone-rocks",
+              "standalone-kafka-in",
+              "standalone-kafka-out",
+              "standalone-hdfs"
+            ]
+          },
+          {
+            "kind": "cluster",
+            "label": "Flink cluster",
+            "tier": [
+              "onprem"
+            ],
+            "nodes": [
+              "standalone-jm",
+              "standalone-tm",
+              "standalone-rocks"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

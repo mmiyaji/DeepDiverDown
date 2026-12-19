@@ -1,0 +1,1895 @@
+{
+  "name": "Distributed Scans in Iceberg: Data Distribution and File Retrieval",
+  "description": "Example of hidden partitioning and three stages of pruning, followed by splitting and parallel range GETs by workers. Pruning and the ranges fetched depend on the implementation and file statistics.",
+  "reference": {
+    "objectives": [
+      "Explain how hidden partitioning (day and bucket transforms) distributes data and for which predicates it is effective.",
+      "Trace how the three stages of Manifest List, Manifest, and in-file statistics determine which files to skip.",
+      "Understand how scans are divided into Splits, assigned to Workers, and read column by column with range GETs.",
+      "Explain why small files, Delete files, and skew degrade performance.",
+      "Understand how the physical layout of metadata/data, the respective roles of Avro and Parquet, and encoding and compression affect reads."
+    ],
+    "sources": [
+      {
+        "title": "Apache Iceberg Specification",
+        "url": "https://iceberg.apache.org/spec/"
+      },
+      {
+        "title": "Iceberg Partitioning",
+        "url": "https://iceberg.apache.org/docs/latest/partitioning/"
+      },
+      {
+        "title": "Iceberg Performance",
+        "url": "https://iceberg.apache.org/docs/latest/performance/"
+      },
+      {
+        "title": "Iceberg Configuration",
+        "url": "https://iceberg.apache.org/docs/latest/configuration/"
+      },
+      {
+        "title": "Trino Iceberg connector",
+        "url": "https://trino.io/docs/current/connector/iceberg.html"
+      },
+      {
+        "title": "Apache Parquet File Format",
+        "url": "https://parquet.apache.org/docs/file-format/"
+      },
+      {
+        "title": "Apache Avro Specification",
+        "url": "https://avro.apache.org/docs/current/specification/"
+      },
+      {
+        "title": "Iceberg AWS - Object Store File Layout",
+        "url": "https://iceberg.apache.org/docs/latest/aws/#object-store-file-layout"
+      }
+    ]
+  },
+  "sources": [
+    "docs/reference-iceberg-distributed-scan.md"
+  ],
+  "evidence": [
+    {
+      "type": "doc",
+      "ref": "docs/reference-iceberg-distributed-scan.md#§1"
+    }
+  ],
+  "tiers": [
+    {
+      "id": "plan",
+      "label": "Coordinator (read planning)",
+      "z": 2,
+      "size": [
+        14,
+        3
+      ]
+    },
+    {
+      "id": "exec",
+      "label": "Worker (parallel execution)",
+      "z": 1,
+      "size": [
+        14,
+        3
+      ]
+    },
+    {
+      "id": "storage",
+      "label": "Object storage",
+      "z": 0,
+      "size": [
+        14,
+        3
+      ]
+    }
+  ],
+  "groups": [
+    {
+      "kind": "parallel",
+      "label": "Workers fetch each Split in parallel",
+      "tier": "exec",
+      "nodes": [
+        "worker",
+        "reader"
+      ]
+    }
+  ],
+  "nodes": {
+    "analyst": {
+      "label": "SQL user",
+      "kind": "actor",
+      "tier": "plan",
+      "x": 0,
+      "y": 1.5,
+      "description": "Queries the events table by event_ts and user_id.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-iceberg-distributed-scan.md#§1"
+        }
+      ]
+    },
+    "planner": {
+      "label": "SQL and file-range planning",
+      "kind": "service",
+      "tier": "plan",
+      "x": 4,
+      "y": 1.5,
+      "description": "Derives partition predicates from the query predicates, determines the files to read from metadata alone, and creates Splits.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-iceberg-distributed-scan.md#§2"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-iceberg-distributed-scan.md#§3"
+        }
+      ]
+    },
+    "splits": {
+      "label": "Read ranges awaiting assignment",
+      "kind": "queue",
+      "tier": "plan",
+      "x": 10,
+      "y": 1.5,
+      "partitions": 6,
+      "description": "Scan tasks formed by splitting or combining files. split_offsets is optional boundary metadata; the engine and settings such as target-size and open-file-cost determine how tasks are formed.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-iceberg-distributed-scan.md#§5"
+        }
+      ]
+    },
+    "worker": {
+      "label": "Distributed task execution",
+      "kind": "worker",
+      "tier": "exec",
+      "x": 4,
+      "y": 1.5,
+      "parallel": "N",
+      "slots": 4,
+      "description": "Applies the corresponding delete files to the assigned Split during query processing.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-iceberg-distributed-scan.md#§4"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-iceberg-distributed-scan.md#§5"
+        }
+      ]
+    },
+    "reader": {
+      "label": "Reading Parquet column data",
+      "kind": "worker",
+      "tier": "exec",
+      "x": 9,
+      "y": 1.5,
+      "parallel": "N",
+      "description": "Uses the footer to request byte ranges for required columns in the remaining row groups. Dictionary-encoded values also require the dictionary page for decoding. Actual read ranges depend on the reader.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-iceberg-distributed-scan.md#§6"
+        }
+      ]
+    },
+    "mlist": {
+      "label": "Manifest List",
+      "kind": "db",
+      "tier": "storage",
+      "x": 1,
+      "y": 0.5,
+      "description": "Example metadata/snap-*.avro in format v2 and v3, with partition summaries per manifest (bounds and null presence). Manifest lists are optional in v1; new v4 snapshots use a root manifest.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-iceberg-distributed-scan.md#§3"
+        }
+      ]
+    },
+    "manifest": {
+      "label": "Manifests",
+      "kind": "db",
+      "tier": "storage",
+      "x": 4,
+      "y": 0.5,
+      "description": "Example metadata/*-m0.avro in v2 and v3. It records full data file paths, partition values, and file sizes; use column statistics and split_offsets if present.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-iceberg-distributed-scan.md#§3"
+        }
+      ]
+    },
+    "deletes": {
+      "label": "Delete Files",
+      "kind": "db",
+      "tier": "storage",
+      "x": 7,
+      "y": 0.5,
+      "description": "Scan planning associates deletes with data files. v2 uses position and equality deletes; v3 writes new positional deletions as deletion vectors. Existing position delete files remain readable after upgrade, and v3 can still use equality deletes.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-iceberg-distributed-scan.md#§4"
+        }
+      ]
+    },
+    "metajson": {
+      "drill": "iceberg-catalog-read",
+      "label": "metadata.json",
+      "kind": "db",
+      "tier": "storage",
+      "x": 1,
+      "y": 2.5,
+      "description": "Table metadata (JSON). A new file is written on each commit, and the catalog pointer is swapped to it.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-iceberg-distributed-scan.md#§9"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-iceberg-distributed-scan.md#§10"
+        }
+      ]
+    },
+    "data": {
+      "drill": "parquet-internals",
+      "label": "Data Files (Parquet)",
+      "kind": "db",
+      "shape3D": "crate",
+      "tier": "storage",
+      "x": 11,
+      "y": 1.5,
+      "partitions": 6,
+      "description": "Parquet under data/ (Row Group → column chunk → zstd-compressed pages, with a footer at the end). Distributed by day(event_ts) × bucket(16, user_id). Full paths are recorded in the Manifest, so no LIST is performed.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-iceberg-distributed-scan.md#§2"
+        }
+      ]
+    }
+  },
+  "links": [
+    {
+      "id": "submit",
+      "from": "analyst",
+      "to": "planner",
+      "label": "SQL and predicates",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-iceberg-distributed-scan.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "resolve",
+      "from": "planner",
+      "to": "metajson",
+      "label": "Resolve current table metadata",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-iceberg-distributed-scan.md#§9"
+        }
+      ]
+    },
+    {
+      "id": "prune-mlist",
+      "from": "planner",
+      "to": "mlist",
+      "label": "① Skip entire Manifests",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-iceberg-distributed-scan.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "prune-manifest",
+      "from": "planner",
+      "to": "manifest",
+      "label": "② Skip files by column statistics",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-iceberg-distributed-scan.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "attach-deletes",
+      "from": "planner",
+      "to": "deletes",
+      "label": "Attach Delete files",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-iceberg-distributed-scan.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "plan-splits",
+      "from": "planner",
+      "to": "splits",
+      "label": "Split or combine files into scan tasks",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-iceberg-distributed-scan.md#§5"
+        }
+      ]
+    },
+    {
+      "id": "assign",
+      "from": "splits",
+      "to": "worker",
+      "label": "Dispatch to idle Workers",
+      "sync": false,
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-iceberg-distributed-scan.md#§5"
+        }
+      ]
+    },
+    {
+      "id": "open",
+      "from": "worker",
+      "to": "reader",
+      "label": "Read Split",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-iceberg-distributed-scan.md#§6"
+        }
+      ]
+    },
+    {
+      "id": "footer",
+      "from": "reader",
+      "to": "data",
+      "label": "③ Read footer range",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-iceberg-distributed-scan.md#§6"
+        }
+      ]
+    },
+    {
+      "id": "chunks",
+      "from": "reader",
+      "to": "data",
+      "label": "Read required column chunk ranges",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-iceberg-distributed-scan.md#§6"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-iceberg-distributed-scan.md#§10"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-iceberg-distributed-scan.md#§11"
+        }
+      ]
+    },
+    {
+      "id": "decode",
+      "from": "reader",
+      "to": "worker",
+      "label": "Decompressed and decoded columns",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-iceberg-distributed-scan.md#§11"
+        }
+      ]
+    },
+    {
+      "id": "apply-deletes",
+      "from": "worker",
+      "to": "deletes",
+      "label": "Remove deleted rows",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-iceberg-distributed-scan.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "result",
+      "from": "worker",
+      "to": "analyst",
+      "label": "Return partial results",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-iceberg-distributed-scan.md#§5"
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "pruned-scan",
+      "label": "Search filtered by date and user",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-iceberg-distributed-scan.md#§8"
+        }
+      ],
+      "steps": [
+        {
+          "prune": [
+            "m-1101",
+            "m-1103"
+          ],
+          "links": [
+            "submit",
+            "prune-mlist"
+          ],
+          "note": "Derives a day-transform partition predicate from the event_ts range and skips out-of-range Manifests without opening them."
+        },
+        {
+          "prune": [
+            "f2-b3",
+            "f2-b7b",
+            "f2-b12",
+            "dm-1101",
+            "dm-1103"
+          ],
+          "links": [
+            "prune-manifest"
+          ],
+          "note": "Determines the files to read using the user_id bucket and the column lower and upper bounds. No LIST is used."
+        },
+        {
+          "links": [
+            "plan-splits",
+            "assign"
+          ],
+          "note": "Splits large files at split_offsets, combines small files into Splits, and dispatches them to idle Workers in turn."
+        },
+        {
+          "read": [
+            "f2-b7a",
+            "del-1102"
+          ],
+          "links": [
+            "open",
+            "footer",
+            "chunks"
+          ],
+          "note": "In this example, workers request the footer and ranges for the required columns in the remaining row groups in parallel. Actual ranges depend on the reader."
+        },
+        {
+          "links": [
+            "result"
+          ],
+          "note": "Aggregates and returns the partial results."
+        }
+      ]
+    },
+    {
+      "id": "delete-merge",
+      "label": "Reading a table with Delete files",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-iceberg-distributed-scan.md#§4"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "prune-manifest",
+            "attach-deletes"
+          ],
+          "note": "For each data file to be read, matches the applicable Delete files at planning time."
+        },
+        {
+          "links": [
+            "assign",
+            "open",
+            "chunks"
+          ],
+          "note": "Each Split contains a pairing of data files and Delete files."
+        },
+        {
+          "links": [
+            "apply-deletes"
+          ],
+          "note": "Removes deleted rows while reading. The more Delete files there are, the heavier the matching becomes."
+        }
+      ]
+    },
+    {
+      "id": "small-files",
+      "label": "When there are many small files",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-iceberg-distributed-scan.md#§7"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "prune-mlist",
+            "prune-manifest"
+          ],
+          "note": "The number of Manifests and files grows, inflating the metadata read at planning time."
+        },
+        {
+          "links": [
+            "plan-splits"
+          ],
+          "note": "Even when open-file-cost combines small files, per-file opens still remain."
+        },
+        {
+          "links": [
+            "footer"
+          ],
+          "note": "Each file requires a range GET for its footer, so round-trip waits pile up. Compaction resolves this."
+        }
+      ]
+    },
+    {
+      "id": "physical-read",
+      "label": "Reading physical files (Avro and Parquet)",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-iceberg-distributed-scan.md#§12"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "resolve"
+          ],
+          "note": "Obtains the current snapshot from the latest metadata.json (JSON) that the catalog points to."
+        },
+        {
+          "links": [
+            "prune-mlist",
+            "prune-manifest"
+          ],
+          "note": "Reads the Avro manifest list and manifests to obtain each data file's full path and size, without listing directories."
+        },
+        {
+          "links": [
+            "footer"
+          ],
+          "note": "Range-GETs the footer at the end of the Parquet file to obtain Row Group and column chunk locations and statistics."
+        },
+        {
+          "links": [
+            "chunks"
+          ],
+          "note": "In this example, reads target ranges for required column chunks in the remaining row groups. Compression is per page; dictionary-encoded values also need the dictionary page for decoding."
+        },
+        {
+          "links": [
+            "decode"
+          ],
+          "note": "Decompresses pages (for example, zstd), then decodes dictionary, RLE, and delta encodings to recover column values."
+        }
+      ]
+    }
+  ],
+  "requirements": [
+    {
+      "id": "IS-01",
+      "kind": "usecase",
+      "title": "Determine read ranges from metadata alone",
+      "text": "Determine the files to read from Manifest List and Manifest statistics, without relying on storage LIST.",
+      "links": [
+        "prune-mlist",
+        "prune-manifest"
+      ],
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-iceberg-distributed-scan.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "IS-02",
+      "kind": "usecase",
+      "title": "Parallel range retrieval",
+      "text": "Splits are scheduled to workers, which can fetch required column ranges in parallel. Actual ranges and savings depend on the reader and file layout.",
+      "links": [
+        "assign",
+        "footer",
+        "chunks"
+      ],
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-iceberg-distributed-scan.md#§5"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-iceberg-distributed-scan.md#§6"
+        }
+      ]
+    },
+    {
+      "id": "IS-03",
+      "kind": "nfr",
+      "title": "Managing file counts and Delete files",
+      "text": "Use compaction to curb the accumulation of small files, Manifests, and Delete files.",
+      "links": [
+        "plan-splits",
+        "apply-deletes"
+      ],
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-iceberg-distributed-scan.md#§7"
+        }
+      ]
+    },
+    {
+      "id": "IS-04",
+      "kind": "rule",
+      "title": "Splittable formats and compression",
+      "text": "Write data as Parquet (or ORC or Avro) compressed per Row Group/page, and avoid whole-file compression that would hinder splitting and range reads.",
+      "links": [
+        "chunks",
+        "decode"
+      ],
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-iceberg-distributed-scan.md#§10"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-iceberg-distributed-scan.md#§11"
+        }
+      ]
+    }
+  ],
+  "unknowns": [
+    {
+      "id": "UNK-01",
+      "text": "The actual engine, Worker count, Split size settings, availability of statistics and sort order, compression codec, and Row Group size are not yet determined.",
+      "refs": [
+        "planner",
+        "worker",
+        "splits"
+      ]
+    }
+  ],
+  "gates": {
+    "maxDrift": 0,
+    "maxHigh": 0
+  },
+  "treeLayout": {
+    "title": "Metadata tree (events table)",
+    "unit": "File",
+    "levels": [
+      "Table Metadata",
+      "Snapshot",
+      "Manifest List",
+      "Manifest",
+      "Data and Delete files"
+    ],
+    "note": "Example: WHERE event_ts falls on 11-02 and user_id = 42 (bucket 7). Numbers are illustrative.",
+    "root": {
+      "id": "meta",
+      "label": "v42.metadata.json",
+      "kind": "meta",
+      "node": "metajson",
+      "description": "The current table metadata the catalog points to. Holds the snapshot list, schema, and partition spec.",
+      "sample": "{ \"format-version\": 2,\n  \"current-snapshot-id\": 8812,\n  \"partition-specs\": [{ \"fields\": [\n      { \"name\": \"event_ts_day\", \"transform\": \"day\" },\n      { \"name\": \"user_id_bucket\", \"transform\": \"bucket[16]\" } ] }],\n  \"snapshots\": [ …, { \"snapshot-id\": 8812,\n      \"manifest-list\": \"s3://lake/db/events/metadata/snap-8812-1-….avro\" } ] }\n",
+      "children": [
+        {
+          "id": "snap",
+          "label": "Snapshot 8812",
+          "kind": "snapshot",
+          "node": "metajson",
+          "description": "The state of the table as of the point the query reads.",
+          "children": [
+            {
+              "id": "mlist",
+              "label": "snap-8812.avro",
+              "kind": "list",
+              "node": "mlist",
+              "description": "Manifest List. Holds a partition summary per Manifest; Manifests whose dates do not match are skipped here without being opened.",
+              "sample": "manifest_path: …/m-1101.avro  partitions: day [11-01, 11-01]\nmanifest_path: …/m-1102.avro  partitions: day [11-02, 11-02]\nmanifest_path: …/m-1103.avro  partitions: day [11-03, 11-03]\nmanifest_path: …/d-1102.avro  content: deletes\n",
+              "children": [
+                {
+                  "id": "m-1101",
+                  "label": "Manifest（day=11-01）",
+                  "kind": "manifest",
+                  "node": "manifest",
+                  "sub": "4 data files for 11-01",
+                  "children": [
+                    {
+                      "id": "f1-b3",
+                      "label": "b=3 …00001.parquet",
+                      "kind": "data",
+                      "node": "data",
+                      "sub": "11-01"
+                    },
+                    {
+                      "id": "f1-b7",
+                      "label": "b=7 …00002.parquet",
+                      "kind": "data",
+                      "node": "data",
+                      "sub": "11-01"
+                    },
+                    {
+                      "id": "f1-b9",
+                      "label": "b=9 …00003.parquet",
+                      "kind": "data",
+                      "node": "data",
+                      "sub": "11-01"
+                    },
+                    {
+                      "id": "f1-b12",
+                      "label": "b=12 …00004.parquet",
+                      "kind": "data",
+                      "node": "data",
+                      "sub": "11-01"
+                    }
+                  ]
+                },
+                {
+                  "id": "m-1102",
+                  "label": "Manifest（day=11-02）",
+                  "kind": "manifest",
+                  "node": "manifest",
+                  "sub": "4 data files for 11-02",
+                  "children": [
+                    {
+                      "id": "f2-b3",
+                      "label": "b=3 …00011.parquet",
+                      "kind": "data",
+                      "node": "data",
+                      "sub": "bucket 3",
+                      "description": "Skipped because the bucket differs."
+                    },
+                    {
+                      "id": "f2-b7a",
+                      "label": "b=7 …00012.parquet",
+                      "kind": "data",
+                      "node": "data",
+                      "sub": "user_id 5〜90",
+                      "description": "The only data file read. It is in bucket 7, and its user_id range includes 42.",
+                      "sample": "file_path: s3://lake/db/events/data/…/00012.parquet\nfile_size_in_bytes: 134,217,728\npartition: { event_ts_day: 2026-11-02, user_id_bucket: 7 }\nlower_bounds: { user_id: 5 }  upper_bounds: { user_id: 90 }\nsplit_offsets: [4, 67,108,868]"
+                    },
+                    {
+                      "id": "f2-b7b",
+                      "label": "b=7 …00013.parquet",
+                      "kind": "data",
+                      "node": "data",
+                      "sub": "user_id 100〜180",
+                      "description": "Same bucket 7, but skipped because 42 is outside its column statistics range."
+                    },
+                    {
+                      "id": "f2-b12",
+                      "label": "b=12 …00014.parquet",
+                      "kind": "data",
+                      "node": "data",
+                      "sub": "bucket 12",
+                      "description": "Skipped because the bucket differs."
+                    }
+                  ]
+                },
+                {
+                  "id": "m-1103",
+                  "label": "Manifest（day=11-03）",
+                  "kind": "manifest",
+                  "node": "manifest",
+                  "sub": "4 data files for 11-03",
+                  "children": [
+                    {
+                      "id": "f3-b3",
+                      "label": "b=3 …00021.parquet",
+                      "kind": "data",
+                      "node": "data",
+                      "sub": "11-03"
+                    },
+                    {
+                      "id": "f3-b7",
+                      "label": "b=7 …00022.parquet",
+                      "kind": "data",
+                      "node": "data",
+                      "sub": "11-03"
+                    },
+                    {
+                      "id": "f3-b9",
+                      "label": "b=9 …00023.parquet",
+                      "kind": "data",
+                      "node": "data",
+                      "sub": "11-03"
+                    },
+                    {
+                      "id": "f3-b12",
+                      "label": "b=12 …00024.parquet",
+                      "kind": "data",
+                      "node": "data",
+                      "sub": "11-03"
+                    }
+                  ]
+                },
+                {
+                  "id": "dm-1102",
+                  "label": "Delete Manifest",
+                  "kind": "manifest",
+                  "node": "deletes",
+                  "description": "List of position delete files. Only the deletes corresponding to the data files being read are used.",
+                  "children": [
+                    {
+                      "id": "del-1102",
+                      "label": "…00012-deletes.parquet",
+                      "kind": "delete",
+                      "node": "deletes",
+                      "sub": "Position deletes for 00012",
+                      "description": "Position delete file representing the deleted rows of data file 00012, which is read. Matched while reading.",
+                      "sample": "file_path: …/00012.parquet  pos: 1,204\nfile_path: …/00012.parquet  pos: 88,310"
+                    },
+                    {
+                      "id": "dm-1101",
+                      "label": "…00002-deletes.parquet",
+                      "kind": "delete",
+                      "node": "deletes",
+                      "sub": "Position deletes for 11-01",
+                      "description": "Not used, because it holds deletes for a data file on an out-of-scope date."
+                    },
+                    {
+                      "id": "dm-1103",
+                      "label": "…00022-deletes.parquet",
+                      "kind": "delete",
+                      "node": "deletes",
+                      "sub": "Position deletes for 11-03"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "implementations": [
+    {
+      "id": "trino-rest-s3",
+      "label": "Trino, Iceberg REST catalog, S3",
+      "description": "An example in which Trino resolves the Iceberg events table through a REST catalog and reads metadata and Parquet files on S3 in a distributed manner. Verify delete file and format support against the specific combination of Trino and Iceberg in use.",
+      "sources": [
+        {
+          "title": "Apache Iceberg Specification",
+          "url": "https://iceberg.apache.org/spec/"
+        },
+        {
+          "title": "Iceberg Partitioning",
+          "url": "https://iceberg.apache.org/docs/latest/partitioning/"
+        },
+        {
+          "title": "Iceberg Performance",
+          "url": "https://iceberg.apache.org/docs/latest/performance/"
+        },
+        {
+          "title": "Iceberg Configuration",
+          "url": "https://iceberg.apache.org/docs/latest/configuration/"
+        },
+        {
+          "title": "Trino deployment",
+          "url": "https://trino.io/docs/current/installation/deployment.html"
+        },
+        {
+          "title": "Trino Iceberg connector",
+          "url": "https://trino.io/docs/current/connector/iceberg.html"
+        },
+        {
+          "title": "Apache Parquet File Format",
+          "url": "https://parquet.apache.org/docs/file-format/"
+        },
+        {
+          "title": "Apache Avro Specification",
+          "url": "https://avro.apache.org/docs/current/specification/"
+        },
+        {
+          "title": "Iceberg AWS - Object Store File Layout",
+          "url": "https://iceberg.apache.org/docs/latest/aws/#object-store-file-layout"
+        },
+        {
+          "title": "Trino S3 file system support",
+          "url": "https://trino.io/docs/current/object-storage/file-system-s3.html"
+        }
+      ],
+      "tiers": [
+        {
+          "id": "processing",
+          "label": "Data processing and storage",
+          "z": 0,
+          "size": [
+            14,
+            5
+          ]
+        },
+        {
+          "id": "setup",
+          "label": "Runtime configuration and artifacts",
+          "z": 1,
+          "size": [
+            14,
+            3
+          ]
+        }
+      ],
+      "nodes": {
+        "trino-rest-s3-host": {
+          "label": "Self-managed Linux Trino hosts",
+          "kind": "host",
+          "tier": "processing",
+          "x": 2,
+          "y": 0,
+          "description": "The user runs the Coordinator and Workers on separate hosts.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-iceberg-distributed-scan.md#§13"
+            }
+          ]
+        },
+        "trino-rest-s3-catalog-host": {
+          "label": "Self-managed REST catalog host",
+          "kind": "host",
+          "tier": "setup",
+          "x": 4,
+          "y": 0,
+          "description": "The user operates the REST API and a persistent backend. The product and backend are unspecified.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-iceberg-distributed-scan.md#§13"
+            }
+          ]
+        },
+        "trino-rest-s3-client": {
+          "label": "Trino CLI SQL client",
+          "kind": "client",
+          "tier": "processing",
+          "x": 1,
+          "y": 1.15,
+          "realizes": [
+            "analyst"
+          ],
+          "description": "Sends conditions on event time and user ID to the Coordinator.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-iceberg-distributed-scan.md#§13"
+            }
+          ]
+        },
+        "trino-rest-s3-coord": {
+          "label": "Trino Coordinator and Iceberg Split management",
+          "kind": "service",
+          "tier": "processing",
+          "x": 1,
+          "y": 3.65,
+          "realizes": [
+            "planner",
+            "splits"
+          ],
+          "description": "Plans read units from snapshot information and assigns them to Workers.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-iceberg-distributed-scan.md#§13"
+            }
+          ]
+        },
+        "trino-rest-s3-storage": {
+          "label": "Iceberg metadata and data on S3",
+          "kind": "db",
+          "tier": "processing",
+          "x": 5,
+          "y": 1.15,
+          "svc": "s3",
+          "realizes": [
+            "mlist",
+            "manifest",
+            "deletes",
+            "metajson",
+            "data"
+          ],
+          "description": "Holds metadata.json, manifests, data files, and applicable delete files at managed paths.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-iceberg-distributed-scan.md#§13"
+            }
+          ]
+        },
+        "trino-rest-s3-workers": {
+          "label": "Trino Worker Iceberg Tasks and Parquet Reader",
+          "kind": "worker",
+          "tier": "processing",
+          "x": 5,
+          "y": 3.65,
+          "realizes": [
+            "worker",
+            "reader"
+          ],
+          "description": "Reads the needed columns from its assigned range and applies the applicable delete conditions during query processing.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-iceberg-distributed-scan.md#§13"
+            }
+          ]
+        },
+        "trino-rest-s3-rest": {
+          "label": "Iceberg REST Catalog",
+          "kind": "catalog",
+          "tier": "setup",
+          "x": 1,
+          "y": 1.5,
+          "description": "Provides the catalog API needed to resolve tables; the endpoint is configured on the Trino side.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-iceberg-distributed-scan.md#§13"
+            }
+          ]
+        }
+      },
+      "links": [
+        {
+          "id": "trino-rest-s3-host-coord",
+          "from": "trino-rest-s3-host",
+          "to": "trino-rest-s3-coord",
+          "label": "Runs the Coordinator"
+        },
+        {
+          "id": "trino-rest-s3-host-workers",
+          "from": "trino-rest-s3-host",
+          "to": "trino-rest-s3-workers",
+          "label": "Runs the Workers"
+        },
+        {
+          "id": "trino-rest-s3-host-catalog",
+          "from": "trino-rest-s3-catalog-host",
+          "to": "trino-rest-s3-rest",
+          "label": "Run the REST catalog"
+        },
+        {
+          "id": "trino-rest-s3-rest-connection",
+          "from": "trino-rest-s3-rest",
+          "to": "trino-rest-s3-coord",
+          "label": "Resolve target table information"
+        }
+      ],
+      "groups": [
+        {
+          "kind": "datacenter",
+          "provider": "onprem",
+          "label": "Self-managed Linux hosts",
+          "nodes": [
+            "trino-rest-s3-host",
+            "trino-rest-s3-catalog-host",
+            "trino-rest-s3-coord",
+            "trino-rest-s3-workers",
+            "trino-rest-s3-rest"
+          ]
+        },
+        {
+          "kind": "cloud",
+          "provider": "aws",
+          "label": "AWS services",
+          "tier": [
+            "processing"
+          ],
+          "nodes": [
+            "trino-rest-s3-storage"
+          ]
+        }
+      ],
+      "layout2d": {
+        "tiers": [
+          {
+            "id": "diagram",
+            "label": "Implementation architecture",
+            "z": 0,
+            "size": [
+              33,
+              20
+            ]
+          }
+        ],
+        "nodes": {
+          "trino-rest-s3-client": {
+            "tier": "diagram",
+            "x": 2,
+            "y": 2
+          },
+          "trino-rest-s3-host": {
+            "tier": "diagram",
+            "x": 8,
+            "y": 2
+          },
+          "trino-rest-s3-coord": {
+            "tier": "diagram",
+            "x": 8,
+            "y": 5
+          },
+          "trino-rest-s3-workers": {
+            "tier": "diagram",
+            "x": 8,
+            "y": 8
+          },
+          "trino-rest-s3-catalog-host": {
+            "tier": "diagram",
+            "x": 14,
+            "y": 2
+          },
+          "trino-rest-s3-rest": {
+            "tier": "diagram",
+            "x": 14,
+            "y": 5
+          },
+          "trino-rest-s3-storage": {
+            "tier": "diagram",
+            "x": 20,
+            "y": 2
+          }
+        },
+        "groups": [
+          {
+            "kind": "cloud",
+            "provider": "aws",
+            "label": "Logical ownership in AWS",
+            "tier": [
+              "diagram"
+            ],
+            "nodes": [
+              "trino-rest-s3-storage"
+            ]
+          },
+          {
+            "kind": "datacenter",
+            "label": "Self-managed Linux hosts",
+            "provider": "onprem",
+            "tier": [
+              "diagram"
+            ],
+            "nodes": [
+              "trino-rest-s3-host",
+              "trino-rest-s3-catalog-host",
+              "trino-rest-s3-coord",
+              "trino-rest-s3-workers",
+              "trino-rest-s3-rest"
+            ]
+          },
+          {
+            "kind": "cluster",
+            "label": "Self-managed Trino",
+            "tier": [
+              "diagram"
+            ],
+            "x0": 6,
+            "y0": 0,
+            "x1": 10,
+            "y1": 12,
+            "nodes": [
+              "trino-rest-s3-host",
+              "trino-rest-s3-coord",
+              "trino-rest-s3-workers"
+            ]
+          },
+          {
+            "kind": "nodegroup",
+            "label": "Self-managed REST catalog",
+            "tier": [
+              "diagram"
+            ],
+            "x0": 12,
+            "y0": 0,
+            "x1": 16,
+            "y1": 9,
+            "nodes": [
+              "trino-rest-s3-catalog-host",
+              "trino-rest-s3-rest"
+            ]
+          }
+        ]
+      },
+      "layout3d": {
+        "tiers": [
+          {
+            "id": "zone0",
+            "label": "SQL client",
+            "z": 0,
+            "origin": [
+              0,
+              0
+            ],
+            "size": [
+              5,
+              5
+            ]
+          },
+          {
+            "id": "zone1",
+            "label": "Self-managed Trino",
+            "z": 0,
+            "origin": [
+              7,
+              0
+            ],
+            "size": [
+              5,
+              9
+            ]
+          },
+          {
+            "id": "zone2",
+            "label": "Self-managed REST catalog",
+            "z": 0,
+            "origin": [
+              14,
+              0
+            ],
+            "size": [
+              5,
+              6
+            ]
+          },
+          {
+            "id": "zone3",
+            "label": "AWS S3",
+            "z": 0,
+            "origin": [
+              21,
+              0
+            ],
+            "size": [
+              5,
+              5
+            ]
+          }
+        ],
+        "nodes": {
+          "trino-rest-s3-client": {
+            "tier": "zone0",
+            "x": 2,
+            "y": 1
+          },
+          "trino-rest-s3-host": {
+            "tier": "zone1",
+            "x": 2,
+            "y": 1
+          },
+          "trino-rest-s3-coord": {
+            "tier": "zone1",
+            "x": 2,
+            "y": 4
+          },
+          "trino-rest-s3-workers": {
+            "tier": "zone1",
+            "x": 2,
+            "y": 7
+          },
+          "trino-rest-s3-catalog-host": {
+            "tier": "zone2",
+            "x": 2,
+            "y": 1
+          },
+          "trino-rest-s3-rest": {
+            "tier": "zone2",
+            "x": 2,
+            "y": 4
+          },
+          "trino-rest-s3-storage": {
+            "tier": "zone3",
+            "x": 2,
+            "y": 1
+          }
+        },
+        "groups": [
+          {
+            "kind": "cloud",
+            "provider": "aws",
+            "label": "Logical ownership in AWS",
+            "tier": [
+              "zone0",
+              "zone1",
+              "zone2",
+              "zone3"
+            ],
+            "nodes": [
+              "trino-rest-s3-storage"
+            ]
+          },
+          {
+            "kind": "datacenter",
+            "label": "Self-managed Linux hosts",
+            "provider": "onprem",
+            "tier": [
+              "zone0",
+              "zone1",
+              "zone2",
+              "zone3"
+            ],
+            "nodes": [
+              "trino-rest-s3-host",
+              "trino-rest-s3-catalog-host",
+              "trino-rest-s3-coord",
+              "trino-rest-s3-workers",
+              "trino-rest-s3-rest"
+            ]
+          },
+          {
+            "kind": "cluster",
+            "label": "Self-managed Trino",
+            "tier": [
+              "zone1"
+            ],
+            "nodes": [
+              "trino-rest-s3-host",
+              "trino-rest-s3-coord",
+              "trino-rest-s3-workers"
+            ]
+          },
+          {
+            "kind": "nodegroup",
+            "label": "Self-managed REST catalog",
+            "tier": [
+              "zone2"
+            ],
+            "nodes": [
+              "trino-rest-s3-catalog-host",
+              "trino-rest-s3-rest"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "aws-eks-trino",
+      "label": "AWS（Trino on EKS・Glue・S3）",
+      "description": "An example in which Trino on EKS resolves Iceberg tables through the Glue Data Catalog and reads Iceberg files on Amazon S3 in a distributed manner.",
+      "sources": [
+        {
+          "title": "Trino on Kubernetes with Helm",
+          "url": "https://trino.io/docs/current/installation/kubernetes.html"
+        },
+        {
+          "title": "Trino Iceberg connector",
+          "url": "https://trino.io/docs/current/connector/iceberg.html"
+        },
+        {
+          "title": "Trino native S3 file system",
+          "url": "https://trino.io/docs/current/object-storage/file-system-s3.html"
+        },
+        {
+          "title": "EKS managed node groups",
+          "url": "https://docs.aws.amazon.com/eks/latest/userguide/managed-node-groups.html"
+        }
+      ],
+      "tiers": [
+        {
+          "id": "entry",
+          "label": "SQL client",
+          "z": 0,
+          "size": [
+            4,
+            3
+          ]
+        },
+        {
+          "id": "query",
+          "label": "Query execution",
+          "z": 1,
+          "size": [
+            16,
+            4
+          ]
+        },
+        {
+          "id": "files",
+          "label": "Catalog and objects",
+          "z": 0,
+          "size": [
+            16,
+            4
+          ]
+        }
+      ],
+      "groups": [
+        {
+          "kind": "cloud",
+          "label": "AWS account",
+          "provider": "aws",
+          "tier": [
+            "entry",
+            "query",
+            "files"
+          ],
+          "nodes": [
+            "aws-eks",
+            "aws-ec2",
+            "aws-coordinator",
+            "aws-workers",
+            "aws-glue",
+            "aws-s3"
+          ]
+        },
+        {
+          "kind": "cluster",
+          "label": "EKS cluster hosting customer-managed Trino",
+          "tier": "query",
+          "nodes": [
+            "aws-ec2",
+            "aws-coordinator",
+            "aws-workers"
+          ]
+        }
+      ],
+      "nodes": {
+        "aws-client": {
+          "label": "Trino CLI",
+          "kind": "client",
+          "tier": "entry",
+          "x": 1,
+          "y": 1.5,
+          "realizes": [
+            "analyst"
+          ],
+          "description": "Sends SQL from the user's CLI.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-iceberg-distributed-scan.md#§14"
+            }
+          ]
+        },
+        "aws-eks": {
+          "label": "Amazon EKS (control plane)",
+          "svc": "eks",
+          "kind": "service",
+          "tier": "query",
+          "x": 2,
+          "y": 1.5,
+          "description": "Manages Kubernetes and maintains EC2 nodes through managed node groups.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the control plane; the customer works with the Kubernetes API and configuration."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-iceberg-distributed-scan.md#§14"
+            }
+          ]
+        },
+        "aws-ec2": {
+          "label": "Amazon EC2 (EKS managed nodes)",
+          "svc": "ec2",
+          "kind": "host",
+          "tier": "query",
+          "x": 6,
+          "y": 1.5,
+          "description": "Runs the Trino Coordinator and Worker Pods.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the EC2 infrastructure; the customer manages the nodes."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-iceberg-distributed-scan.md#§14"
+            }
+          ]
+        },
+        "aws-coordinator": {
+          "label": "Trino Coordinator Pod",
+          "kind": "service",
+          "tier": "query",
+          "x": 10,
+          "y": 1.5,
+          "realizes": [
+            "planner",
+            "splits"
+          ],
+          "description": "Applies predicates through the Iceberg connector and packages the required files, ranges, and delete information into Splits.",
+          "management": {
+            "type": "customer",
+            "scope": "The customer manages Trino and the catalog configuration."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-iceberg-distributed-scan.md#§14"
+            }
+          ]
+        },
+        "aws-workers": {
+          "label": "Trino Worker Pods",
+          "kind": "worker",
+          "tier": "query",
+          "x": 14,
+          "y": 1.5,
+          "realizes": [
+            "worker",
+            "reader"
+          ],
+          "description": "Reads the Parquet data in each Split and applies the corresponding delete files.",
+          "management": {
+            "type": "customer",
+            "scope": "The customer manages the Trino Workers and their configuration."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-iceberg-distributed-scan.md#§14"
+            }
+          ]
+        },
+        "aws-glue": {
+          "label": "AWS Glue Data Catalog",
+          "svc": "glue",
+          "kind": "catalog",
+          "tier": "files",
+          "x": 6,
+          "y": 1.5,
+          "description": "Resolves tables and returns the location of the current Iceberg metadata.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the Glue infrastructure, and the user manages the catalog and permissions."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-iceberg-distributed-scan.md#§14"
+            }
+          ]
+        },
+        "aws-s3": {
+          "label": "Amazon S3 (Iceberg metadata and data)",
+          "svc": "s3",
+          "kind": "db",
+          "tier": "files",
+          "x": 13,
+          "y": 1.5,
+          "realizes": [
+            "metajson",
+            "mlist",
+            "manifest",
+            "data",
+            "deletes"
+          ],
+          "description": "Holds metadata, manifests, data files, and delete files.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the S3 infrastructure; the user manages data and permissions."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-iceberg-distributed-scan.md#§14"
+            }
+          ]
+        }
+      },
+      "links": [
+        {
+          "id": "aws-provision",
+          "from": "aws-eks",
+          "to": "aws-ec2",
+          "label": "Manages the node group"
+        },
+        {
+          "id": "aws-host-coordinator",
+          "from": "aws-ec2",
+          "to": "aws-coordinator",
+          "label": "Run the coordinator pod"
+        },
+        {
+          "id": "aws-host-workers",
+          "from": "aws-ec2",
+          "to": "aws-workers",
+          "label": "Run worker pods"
+        },
+        {
+          "id": "aws-catalog",
+          "from": "aws-coordinator",
+          "to": "aws-glue",
+          "label": "Get current metadata location",
+          "realizes": [
+            "resolve"
+          ],
+          "replace": true
+        },
+        {
+          "id": "aws-metadata",
+          "from": "aws-coordinator",
+          "to": "aws-s3",
+          "label": "Read metadata and prune files",
+          "realizes": [
+            "resolve",
+            "prune-mlist",
+            "prune-manifest",
+            "attach-deletes"
+          ],
+          "replace": true
+        },
+        {
+          "id": "aws-range-read",
+          "from": "aws-workers",
+          "to": "aws-s3",
+          "label": "Read required Parquet ranges and delete files",
+          "realizes": [
+            "footer",
+            "chunks",
+            "apply-deletes"
+          ],
+          "replace": true
+        }
+      ],
+      "layout2d": {
+        "tiers": [
+          {
+            "id": "diagram",
+            "label": "Implementation architecture",
+            "z": 0,
+            "size": [
+              33,
+              20
+            ]
+          }
+        ],
+        "nodes": {
+          "aws-client": {
+            "tier": "diagram",
+            "x": 2,
+            "y": 2
+          },
+          "aws-eks": {
+            "tier": "diagram",
+            "x": 8,
+            "y": 2
+          },
+          "aws-ec2": {
+            "tier": "diagram",
+            "x": 14,
+            "y": 2
+          },
+          "aws-coordinator": {
+            "tier": "diagram",
+            "x": 14,
+            "y": 5
+          },
+          "aws-workers": {
+            "tier": "diagram",
+            "x": 14,
+            "y": 8
+          },
+          "aws-glue": {
+            "tier": "diagram",
+            "x": 20,
+            "y": 2
+          },
+          "aws-s3": {
+            "tier": "diagram",
+            "x": 20,
+            "y": 5
+          }
+        },
+        "groups": [
+          {
+            "kind": "cloud",
+            "provider": "aws",
+            "label": "Logical ownership in AWS",
+            "tier": [
+              "diagram"
+            ],
+            "nodes": [
+              "aws-eks",
+              "aws-ec2",
+              "aws-coordinator",
+              "aws-workers",
+              "aws-glue",
+              "aws-s3"
+            ]
+          },
+          {
+            "kind": "vpc",
+            "provider": "aws",
+            "label": "Customer VPC",
+            "tier": [
+              "diagram"
+            ],
+            "nodes": [
+              "aws-ec2",
+              "aws-coordinator",
+              "aws-workers"
+            ]
+          },
+          {
+            "kind": "cluster",
+            "label": "EKS workers",
+            "tier": [
+              "diagram"
+            ],
+            "x0": 12,
+            "y0": 0,
+            "x1": 16,
+            "y1": 12,
+            "nodes": [
+              "aws-ec2",
+              "aws-coordinator",
+              "aws-workers"
+            ]
+          }
+        ]
+      },
+      "layout3d": {
+        "tiers": [
+          {
+            "id": "zone0",
+            "label": "SQL client",
+            "z": 0,
+            "origin": [
+              0,
+              0
+            ],
+            "size": [
+              5,
+              5
+            ]
+          },
+          {
+            "id": "zone1",
+            "label": "EKS control plane",
+            "z": 0,
+            "origin": [
+              7,
+              0
+            ],
+            "size": [
+              5,
+              5
+            ]
+          },
+          {
+            "id": "zone2",
+            "label": "EKS workers",
+            "z": 0,
+            "origin": [
+              14,
+              0
+            ],
+            "size": [
+              5,
+              9
+            ]
+          },
+          {
+            "id": "zone3",
+            "label": "Glue and S3",
+            "z": 0,
+            "origin": [
+              21,
+              0
+            ],
+            "size": [
+              5,
+              6
+            ]
+          }
+        ],
+        "nodes": {
+          "aws-client": {
+            "tier": "zone0",
+            "x": 2,
+            "y": 1
+          },
+          "aws-eks": {
+            "tier": "zone1",
+            "x": 2,
+            "y": 1
+          },
+          "aws-ec2": {
+            "tier": "zone2",
+            "x": 2,
+            "y": 1
+          },
+          "aws-coordinator": {
+            "tier": "zone2",
+            "x": 2,
+            "y": 4
+          },
+          "aws-workers": {
+            "tier": "zone2",
+            "x": 2,
+            "y": 7
+          },
+          "aws-glue": {
+            "tier": "zone3",
+            "x": 2,
+            "y": 1
+          },
+          "aws-s3": {
+            "tier": "zone3",
+            "x": 2,
+            "y": 4
+          }
+        },
+        "groups": [
+          {
+            "kind": "cloud",
+            "provider": "aws",
+            "label": "Logical ownership in AWS",
+            "tier": [
+              "zone0",
+              "zone1",
+              "zone2",
+              "zone3"
+            ],
+            "nodes": [
+              "aws-eks",
+              "aws-ec2",
+              "aws-coordinator",
+              "aws-workers",
+              "aws-glue",
+              "aws-s3"
+            ]
+          },
+          {
+            "kind": "vpc",
+            "provider": "aws",
+            "label": "Customer VPC",
+            "tier": [
+              "zone0",
+              "zone1",
+              "zone2",
+              "zone3"
+            ],
+            "nodes": [
+              "aws-ec2",
+              "aws-coordinator",
+              "aws-workers"
+            ]
+          },
+          {
+            "kind": "cluster",
+            "label": "EKS workers",
+            "tier": [
+              "zone2"
+            ],
+            "nodes": [
+              "aws-ec2",
+              "aws-coordinator",
+              "aws-workers"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

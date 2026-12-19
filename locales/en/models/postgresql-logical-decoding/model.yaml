@@ -1,0 +1,1783 @@
+{
+  "name": "PostgreSQL Logical Decoding: WAL, Slots, and Resumption",
+  "description": "Shows how committed order updates become CDC events from WAL, and what slot and connector progress must be available to resume streaming.",
+  "parent": {
+    "model": "postgresql",
+    "node": "change-stream"
+  },
+  "reference": {
+    "objectives": [
+      "Explain the roles of WAL, the output plugin, the Publication, and the logical replication slot.",
+      "Distinguish restart_lsn, confirmed_flush_lsn, and the connector's source offset.",
+      "Explain when restarting CDC can cause redelivery and what happens if the required WAL is lost."
+    ],
+    "sources": [
+      {
+        "title": "PostgreSQL 18 Logical Decoding Concepts",
+        "url": "https://www.postgresql.org/docs/18/logicaldecoding-explanation.html"
+      },
+      {
+        "title": "PostgreSQL 18 pg_replication_slots",
+        "url": "https://www.postgresql.org/docs/18/view-pg-replication-slots.html"
+      },
+      {
+        "title": "PostgreSQL 18 Logical Replication Publications",
+        "url": "https://www.postgresql.org/docs/18/logical-replication-publication.html"
+      },
+      {
+        "title": "Debezium PostgreSQL Connector",
+        "url": "https://debezium.io/documentation/reference/stable/connectors/postgresql.html"
+      }
+    ]
+  },
+  "sources": [
+    "docs/reference-postgresql-logical-decoding.md"
+  ],
+  "evidence": [
+    {
+      "type": "doc",
+      "ref": "docs/reference-postgresql-logical-decoding.md#§1"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-postgresql-logical-decoding.md#§2"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-postgresql-logical-decoding.md#§3"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-postgresql-logical-decoding.md#§4"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-postgresql-logical-decoding.md#§5"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-postgresql-logical-decoding.md#§6"
+    }
+  ],
+  "tiers": [
+    {
+      "id": "database",
+      "label": "PostgreSQL",
+      "z": 0,
+      "origin": [
+        0,
+        0
+      ],
+      "size": [
+        16,
+        3
+      ]
+    },
+    {
+      "id": "client",
+      "label": "Debezium / Kafka",
+      "z": 1,
+      "origin": [
+        3,
+        0
+      ],
+      "size": [
+        13,
+        3
+      ]
+    }
+  ],
+  "nodes": {
+    "orders": {
+      "label": "Order transaction",
+      "kind": "db",
+      "tier": "database",
+      "x": 0,
+      "y": 1.5,
+      "description": "Commits updates to orders.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-postgresql-logical-decoding.md#§2"
+        }
+      ]
+    },
+    "wal": {
+      "label": "WAL",
+      "kind": "queue",
+      "tier": "database",
+      "x": 3,
+      "y": 1.5,
+      "description": "Holds update records for durability. An LSN is a position in the WAL.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-postgresql-logical-decoding.md#§2"
+        }
+      ]
+    },
+    "slot": {
+      "label": "Logical slot",
+      "kind": "db",
+      "tier": "database",
+      "x": 6,
+      "y": 0.4,
+      "description": "The persistent slot in this example keeps its progress after the connection closes and is used to retain the WAL it still needs.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-postgresql-logical-decoding.md#§3"
+        }
+      ]
+    },
+    "publication": {
+      "label": "Publication",
+      "kind": "service",
+      "tier": "database",
+      "x": 6,
+      "y": 2.6,
+      "description": "Defines the tables and operations to publish.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-postgresql-logical-decoding.md#§2"
+        }
+      ]
+    },
+    "decoder": {
+      "label": "Logical decoder and output plugin",
+      "kind": "worker",
+      "tier": "database",
+      "x": 10,
+      "y": 1.5,
+      "description": "Reconstructs row changes from WAL and passes them on in the published logical format.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-postgresql-logical-decoding.md#§2"
+        }
+      ]
+    },
+    "connector": {
+      "label": "Change data capture task",
+      "kind": "worker",
+      "tier": "client",
+      "x": 7,
+      "y": 1.5,
+      "description": "Subscribes to row changes and publishes them to the downstream event log.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-postgresql-logical-decoding.md#§2"
+        }
+      ]
+    },
+    "offset": {
+      "label": "Capture task's durable offset",
+      "kind": "db",
+      "tier": "client",
+      "x": 10,
+      "y": 0.4,
+      "description": "Holds the position the connector uses to request resumption.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-postgresql-logical-decoding.md#§4"
+        }
+      ]
+    },
+    "kafka": {
+      "label": "Downstream change event log",
+      "kind": "queue",
+      "tier": "client",
+      "x": 13,
+      "y": 1.5,
+      "description": "Change events consumed downstream. May contain duplicates on resumption.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-postgresql-logical-decoding.md#§4"
+        }
+      ]
+    }
+  },
+  "links": [
+    {
+      "id": "log",
+      "from": "orders",
+      "to": "wal",
+      "label": "Generate WAL and commit",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-postgresql-logical-decoding.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "retain",
+      "from": "slot",
+      "to": "wal",
+      "label": "Retain required WAL",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-postgresql-logical-decoding.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "decode",
+      "from": "wal",
+      "to": "decoder",
+      "label": "Reconstruct row changes from WAL",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-postgresql-logical-decoding.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "select",
+      "from": "publication",
+      "to": "decoder",
+      "label": "Apply publication settings",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-postgresql-logical-decoding.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "stream",
+      "from": "decoder",
+      "to": "connector",
+      "label": "Send published row changes",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-postgresql-logical-decoding.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "publish",
+      "from": "connector",
+      "to": "kafka",
+      "label": "Publish change events downstream",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-postgresql-logical-decoding.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "feedback",
+      "from": "connector",
+      "to": "slot",
+      "label": "Report received position",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-postgresql-logical-decoding.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "persist",
+      "from": "connector",
+      "to": "offset",
+      "label": "Save processed offset",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-postgresql-logical-decoding.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "resume",
+      "from": "offset",
+      "to": "connector",
+      "label": "Request resumption using the last recorded position",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-postgresql-logical-decoding.md#§4"
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "stream-update",
+      "label": "Deliver the update to order 42 to Kafka",
+      "visual": "stream",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-postgresql-logical-decoding.md#§2"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "log"
+          ],
+          "note": "T1 updates order 42 to paid and commits. The records needed for processing remain in the WAL.",
+          "blocks": {
+            "storage": [
+              {
+                "id": "tx-1",
+                "label": "T1 · 0/180",
+                "k": 0
+              }
+            ],
+            "wire": [],
+            "topic": []
+          },
+          "highlight": [
+            "tx-1"
+          ]
+        },
+        {
+          "links": [
+            "retain",
+            "decode",
+            "select",
+            "stream"
+          ],
+          "note": "The slot retains the required WAL, and logical decoding with pgoutput sends the row changes in the publication's scope.",
+          "blocks": {
+            "storage": [
+              {
+                "id": "tx-1",
+                "label": "T1 · 0/180",
+                "k": 0
+              }
+            ],
+            "wire": [
+              {
+                "id": "update",
+                "label": "UPDATE #42",
+                "k": 1,
+                "from": [
+                  "tx-1"
+                ]
+              }
+            ],
+            "topic": []
+          },
+          "highlight": [
+            "update"
+          ]
+        },
+        {
+          "links": [
+            "publish"
+          ],
+          "note": "Debezium turns the change into a Kafka event.",
+          "blocks": {
+            "storage": [
+              {
+                "id": "tx-1",
+                "label": "T1 · 0/180",
+                "k": 0
+              }
+            ],
+            "wire": [
+              {
+                "id": "update",
+                "label": "UPDATE #42",
+                "k": 1
+              }
+            ],
+            "topic": [
+              {
+                "id": "event",
+                "label": "Order #42 · paid",
+                "k": 2,
+                "from": [
+                  "update"
+                ]
+              }
+            ]
+          },
+          "highlight": [
+            "event"
+          ]
+        },
+        {
+          "links": [
+            "persist",
+            "feedback"
+          ],
+          "note": "Saves the connector-side resume position and also reports the received position to the server-side logical slot.",
+          "highlight": [
+            "event"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "restart",
+      "label": "T2 may be redelivered after the connector stops",
+      "visual": "restart",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-postgresql-logical-decoding.md#§4"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "persist",
+            "feedback"
+          ],
+          "note": "Resume information is persisted up to T1. In the WAL, T2 is also committed.",
+          "highlight": [
+            "saved"
+          ]
+        },
+        {
+          "links": [
+            "stream",
+            "publish"
+          ],
+          "note": "After publishing T2 to Kafka, the connector stops before saving the offset and confirming to the slot.",
+          "blocks": {
+            "wal": [
+              {
+                "id": "tx-1",
+                "label": "T1 · 0/180",
+                "k": 0
+              },
+              {
+                "id": "tx-2",
+                "label": "T2 · 0/1C0",
+                "k": 1
+              }
+            ],
+            "offset": [
+              {
+                "id": "saved",
+                "label": "Saved · T1",
+                "k": 2
+              }
+            ],
+            "kafka": [
+              {
+                "id": "published",
+                "label": "T2 published",
+                "k": 1,
+                "from": [
+                  "tx-2"
+                ]
+              }
+            ]
+          },
+          "highlight": [
+            "published"
+          ]
+        },
+        {
+          "links": [
+            "resume",
+            "decode",
+            "stream",
+            "publish"
+          ],
+          "note": "Streaming resumes at the later of the position requested using the saved offset and the slot's confirmed_flush_lsn. If the slot is still valid, the required WAL is retained, and the start position does not skip T2, the connector may receive T2 again and republish it to Kafka.",
+          "blocks": {
+            "wal": [
+              {
+                "id": "tx-1",
+                "label": "T1 · 0/180",
+                "k": 0
+              },
+              {
+                "id": "tx-2",
+                "label": "T2 · 0/1C0",
+                "k": 1
+              }
+            ],
+            "offset": [
+              {
+                "id": "saved",
+                "label": "Saved · T1",
+                "k": 2
+              }
+            ],
+            "kafka": [
+              {
+                "id": "published",
+                "label": "T2 published",
+                "k": 1,
+                "from": [
+                  "tx-2"
+                ]
+              },
+              {
+                "id": "replayed",
+                "label": "T2 redelivery",
+                "k": 3,
+                "from": [
+                  "tx-2"
+                ]
+              }
+            ]
+          },
+          "highlight": [
+            "published",
+            "replayed"
+          ]
+        }
+      ]
+    }
+  ],
+  "requirements": [
+    {
+      "id": "BR-01",
+      "kind": "usecase",
+      "title": "Deliver committed updates",
+      "text": "Deliver the target updates as change events that downstream systems can process.",
+      "links": [
+        "decode",
+        "stream",
+        "publish"
+      ],
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-postgresql-logical-decoding.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "BR-02",
+      "kind": "rule",
+      "title": "Resume subscription safely",
+      "text": "Confirm that the required history is still available, and make processing of redelivered updates idempotent.",
+      "links": [
+        "retain",
+        "resume",
+        "publish"
+      ],
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-postgresql-logical-decoding.md#§4"
+        }
+      ]
+    }
+  ],
+  "unknowns": [
+    {
+      "id": "UNK-01",
+      "text": "Replica identity, slot retention settings, offset save interval, and downstream duplicate handling in the real environment have not been verified.",
+      "refs": [
+        "publication",
+        "slot",
+        "offset",
+        "kafka"
+      ]
+    }
+  ],
+  "gates": {
+    "maxDrift": 0,
+    "maxHigh": 0
+  },
+  "blocks": [
+    {
+      "id": "stream",
+      "title": "From WAL records to Kafka events",
+      "note": "T1 and the LSNs are illustrative. A single transaction can also produce multiple events.",
+      "legend": {
+        "0": "WAL records",
+        "1": "Changes in the replication protocol",
+        "2": "CDC events"
+      },
+      "lanes": [
+        {
+          "id": "storage",
+          "label": "WAL",
+          "node": "wal"
+        },
+        {
+          "id": "wire",
+          "label": "pgoutput",
+          "node": "decoder"
+        },
+        {
+          "id": "topic",
+          "label": "Kafka",
+          "node": "kafka"
+        }
+      ],
+      "items": {
+        "storage": [],
+        "wire": [],
+        "topic": []
+      }
+    },
+    {
+      "id": "restart",
+      "title": "Redelivery of published events",
+      "note": "In this example, the slot confirmation and source offset save for T2 have not completed.",
+      "legend": {
+        "0": "Durable boundary",
+        "1": "Update T2",
+        "2": "Saved Connect position",
+        "3": "Redelivery"
+      },
+      "lanes": [
+        {
+          "id": "wal",
+          "label": "WAL",
+          "node": "wal"
+        },
+        {
+          "id": "offset",
+          "label": "Source offset",
+          "node": "offset"
+        },
+        {
+          "id": "kafka",
+          "label": "Kafka",
+          "node": "kafka"
+        }
+      ],
+      "items": {
+        "wal": [
+          {
+            "id": "tx-1",
+            "label": "T1 · 0/180",
+            "k": 0
+          },
+          {
+            "id": "tx-2",
+            "label": "T2 · 0/1C0",
+            "k": 1
+          }
+        ],
+        "offset": [
+          {
+            "id": "saved",
+            "label": "Saved · T1",
+            "k": 2
+          }
+        ],
+        "kafka": []
+      }
+    }
+  ],
+  "implementations": [
+    {
+      "id": "pg-connect",
+      "label": "PostgreSQL 18・Debezium・Kafka Connect",
+      "description": "An example in which PostgreSQL 18 logical decoding is exposed through pgoutput, and distributed Kafka Connect running Debezium sends order changes. It separates the database's retention state from the connector's progress.",
+      "sources": [
+        {
+          "title": "PostgreSQL 18 Logical Decoding Concepts",
+          "url": "https://www.postgresql.org/docs/18/logicaldecoding-explanation.html"
+        },
+        {
+          "title": "PostgreSQL 18 pg_replication_slots",
+          "url": "https://www.postgresql.org/docs/18/view-pg-replication-slots.html"
+        },
+        {
+          "title": "PostgreSQL 18 Logical Replication Publications",
+          "url": "https://www.postgresql.org/docs/18/logical-replication-publication.html"
+        },
+        {
+          "title": "Debezium PostgreSQL Connector",
+          "url": "https://debezium.io/documentation/reference/stable/connectors/postgresql.html"
+        },
+        {
+          "title": "Kafka Connect Distributed mode",
+          "url": "https://kafka.apache.org/44/kafka-connect/user-guide/"
+        }
+      ],
+      "tiers": [
+        {
+          "id": "processing",
+          "label": "Data processing and storage",
+          "z": 0,
+          "size": [
+            14,
+            5
+          ]
+        },
+        {
+          "id": "setup",
+          "label": "Runtime configuration and artifacts",
+          "z": 1,
+          "size": [
+            14,
+            3
+          ]
+        }
+      ],
+      "groups": [
+        {
+          "kind": "datacenter",
+          "provider": "onprem",
+          "label": "Customer-managed data center (example configuration)",
+          "tier": [
+            "processing",
+            "setup"
+          ],
+          "nodes": [
+            "pg-connect-db-host",
+            "pg-connect-connect-host",
+            "pg-connect-kafka-host",
+            "pg-connect-postgres",
+            "pg-connect-connect",
+            "pg-connect-kafka",
+            "pg-connect-health"
+          ]
+        }
+      ],
+      "nodes": {
+        "pg-connect-db-host": {
+          "label": "Self-managed Linux PostgreSQL host",
+          "kind": "host",
+          "tier": "processing",
+          "x": 0,
+          "y": 0,
+          "description": "The customer operates PostgreSQL 18 and the WAL disk.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-postgresql-logical-decoding.md#§7"
+            }
+          ]
+        },
+        "pg-connect-connect-host": {
+          "label": "Self-managed Linux Connect workers",
+          "kind": "host",
+          "tier": "processing",
+          "x": 4,
+          "y": 0,
+          "description": "The customer operates the distributed Connect JVMs and Debezium.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-postgresql-logical-decoding.md#§7"
+            }
+          ]
+        },
+        "pg-connect-kafka-host": {
+          "label": "Self-managed Kafka brokers",
+          "kind": "host",
+          "tier": "processing",
+          "x": 8,
+          "y": 0,
+          "description": "The customer manages the Kafka brokers and internal topics.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-postgresql-logical-decoding.md#§7"
+            }
+          ]
+        },
+        "pg-connect-postgres": {
+          "label": "PostgreSQL 18 primary and pgoutput",
+          "svc": "postgresql:server",
+          "kind": "db",
+          "tier": "processing",
+          "x": 1,
+          "y": 1.15,
+          "realizes": [
+            "orders",
+            "wal",
+            "slot",
+            "publication",
+            "decoder"
+          ],
+          "description": "The same PostgreSQL instance handles the orders table, WAL, logical slot, Publication, and built-in plugin.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-postgresql-logical-decoding.md#§7"
+            }
+          ]
+        },
+        "pg-connect-connect": {
+          "label": "Debezium source task on distributed Kafka Connect",
+          "kind": "worker",
+          "tier": "processing",
+          "x": 1,
+          "y": 3.65,
+          "realizes": [
+            "connector"
+          ],
+          "description": "Publishes row changes to Kafka. Kafka Connect saves the finalized read position to the source offset topic.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-postgresql-logical-decoding.md#§7"
+            }
+          ]
+        },
+        "pg-connect-kafka": {
+          "label": "Kafka CDC topics and Connect internal topics",
+          "kind": "queue",
+          "tier": "processing",
+          "x": 5,
+          "y": 1.15,
+          "realizes": [
+            "offset",
+            "kafka"
+          ],
+          "description": "Keeps business events and source offsets for distributed Kafka Connect in separate topics.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-postgresql-logical-decoding.md#§7"
+            }
+          ]
+        },
+        "pg-connect-health": {
+          "label": "pg_replication_slots monitoring",
+          "kind": "monitor",
+          "tier": "setup",
+          "x": 1,
+          "y": 1.5,
+          "description": "Monitors restart_lsn, confirmed_flush_lsn, and wal_status to distinguish retention while stopped from signs of loss.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-postgresql-logical-decoding.md#§7"
+            }
+          ]
+        }
+      },
+      "links": [
+        {
+          "id": "pg-connect-db-run",
+          "from": "pg-connect-db-host",
+          "to": "pg-connect-postgres",
+          "label": "Run PostgreSQL"
+        },
+        {
+          "id": "pg-connect-worker-run",
+          "from": "pg-connect-connect-host",
+          "to": "pg-connect-connect",
+          "label": "Run Connect JVM"
+        },
+        {
+          "id": "pg-connect-broker-run",
+          "from": "pg-connect-kafka-host",
+          "to": "pg-connect-kafka",
+          "label": "Serve Kafka topics"
+        },
+        {
+          "id": "pg-connect-health-connection",
+          "from": "pg-connect-health",
+          "to": "pg-connect-postgres",
+          "label": "Check slot retention status"
+        }
+      ],
+      "layout2d": {
+        "tiers": [
+          {
+            "id": "diagram",
+            "label": "Implementation architecture",
+            "z": 0,
+            "size": [
+              27,
+              16
+            ]
+          }
+        ],
+        "nodes": {
+          "pg-connect-db-host": {
+            "tier": "diagram",
+            "x": 2,
+            "y": 2
+          },
+          "pg-connect-postgres": {
+            "tier": "diagram",
+            "x": 2,
+            "y": 5
+          },
+          "pg-connect-health": {
+            "tier": "diagram",
+            "x": 2,
+            "y": 8
+          },
+          "pg-connect-connect-host": {
+            "tier": "diagram",
+            "x": 8,
+            "y": 2
+          },
+          "pg-connect-connect": {
+            "tier": "diagram",
+            "x": 8,
+            "y": 5
+          },
+          "pg-connect-kafka-host": {
+            "tier": "diagram",
+            "x": 14,
+            "y": 2
+          },
+          "pg-connect-kafka": {
+            "tier": "diagram",
+            "x": 14,
+            "y": 5
+          }
+        },
+        "groups": [
+          {
+            "kind": "datacenter",
+            "provider": "onprem",
+            "label": "Customer-managed data center (example configuration)",
+            "tier": [
+              "diagram"
+            ],
+            "x0": -1.5,
+            "y0": -1.5,
+            "x1": 17.5,
+            "y1": 13,
+            "nodes": [
+              "pg-connect-db-host",
+              "pg-connect-connect-host",
+              "pg-connect-kafka-host",
+              "pg-connect-postgres",
+              "pg-connect-connect",
+              "pg-connect-kafka",
+              "pg-connect-health"
+            ]
+          },
+          {
+            "kind": "nodegroup",
+            "label": "PostgreSQL host",
+            "tier": [
+              "diagram"
+            ],
+            "x0": 0,
+            "y0": 0,
+            "x1": 4,
+            "y1": 12,
+            "nodes": [
+              "pg-connect-db-host",
+              "pg-connect-postgres",
+              "pg-connect-health"
+            ]
+          },
+          {
+            "kind": "nodegroup",
+            "label": "Connect hosts",
+            "tier": [
+              "diagram"
+            ],
+            "x0": 6,
+            "y0": 0,
+            "x1": 10,
+            "y1": 9,
+            "nodes": [
+              "pg-connect-connect-host",
+              "pg-connect-connect"
+            ]
+          },
+          {
+            "kind": "nodegroup",
+            "label": "Kafka hosts",
+            "tier": [
+              "diagram"
+            ],
+            "x0": 12,
+            "y0": 0,
+            "x1": 16,
+            "y1": 9,
+            "nodes": [
+              "pg-connect-kafka-host",
+              "pg-connect-kafka"
+            ]
+          }
+        ]
+      },
+      "layout3d": {
+        "tiers": [
+          {
+            "id": "pg-host",
+            "label": "PostgreSQL host",
+            "z": 0,
+            "origin": [
+              0,
+              0
+            ],
+            "size": [
+              5,
+              7
+            ]
+          },
+          {
+            "id": "pg-runtime",
+            "label": "PostgreSQL and monitoring",
+            "z": 1,
+            "origin": [
+              0,
+              0
+            ],
+            "size": [
+              5,
+              7
+            ]
+          },
+          {
+            "id": "connect-host",
+            "label": "Connect hosts",
+            "z": 0,
+            "origin": [
+              8,
+              0
+            ],
+            "size": [
+              5,
+              7
+            ]
+          },
+          {
+            "id": "connect-runtime",
+            "label": "Debezium and Connect",
+            "z": 1,
+            "origin": [
+              8,
+              0
+            ],
+            "size": [
+              5,
+              7
+            ]
+          },
+          {
+            "id": "kafka-host",
+            "label": "Kafka hosts",
+            "z": 0,
+            "origin": [
+              12,
+              -8
+            ],
+            "size": [
+              5,
+              7
+            ]
+          },
+          {
+            "id": "kafka-runtime",
+            "label": "Kafka brokers",
+            "z": 1,
+            "origin": [
+              12,
+              -8
+            ],
+            "size": [
+              5,
+              7
+            ]
+          }
+        ],
+        "nodes": {
+          "pg-connect-db-host": {
+            "tier": "pg-host",
+            "x": 2.5,
+            "y": 3
+          },
+          "pg-connect-postgres": {
+            "tier": "pg-runtime",
+            "x": 2.5,
+            "y": 2
+          },
+          "pg-connect-health": {
+            "tier": "pg-runtime",
+            "x": 2.5,
+            "y": 5
+          },
+          "pg-connect-connect-host": {
+            "tier": "connect-host",
+            "x": 2.5,
+            "y": 3
+          },
+          "pg-connect-connect": {
+            "tier": "connect-runtime",
+            "x": 2.5,
+            "y": 3
+          },
+          "pg-connect-kafka-host": {
+            "tier": "kafka-host",
+            "x": 2.5,
+            "y": 3
+          },
+          "pg-connect-kafka": {
+            "tier": "kafka-runtime",
+            "x": 2.5,
+            "y": 3
+          }
+        },
+        "groups": [
+          {
+            "kind": "datacenter",
+            "provider": "onprem",
+            "label": "Customer-managed data center (example configuration)",
+            "tier": [
+              "pg-host",
+              "pg-runtime",
+              "connect-host",
+              "connect-runtime",
+              "kafka-host",
+              "kafka-runtime"
+            ],
+            "nodes": [
+              "pg-connect-db-host",
+              "pg-connect-connect-host",
+              "pg-connect-kafka-host",
+              "pg-connect-postgres",
+              "pg-connect-connect",
+              "pg-connect-kafka",
+              "pg-connect-health"
+            ]
+          },
+          {
+            "kind": "nodegroup",
+            "label": "PostgreSQL host",
+            "tier": [
+              "pg-host",
+              "pg-runtime"
+            ],
+            "nodes": [
+              "pg-connect-db-host",
+              "pg-connect-postgres",
+              "pg-connect-health"
+            ]
+          },
+          {
+            "kind": "nodegroup",
+            "label": "Connect hosts",
+            "tier": [
+              "connect-host",
+              "connect-runtime"
+            ],
+            "nodes": [
+              "pg-connect-connect-host",
+              "pg-connect-connect"
+            ]
+          },
+          {
+            "kind": "nodegroup",
+            "label": "Kafka hosts",
+            "tier": [
+              "kafka-host",
+              "kafka-runtime"
+            ],
+            "nodes": [
+              "pg-connect-kafka-host",
+              "pg-connect-kafka"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "aws-rds-msk",
+      "label": "AWS (Amazon RDS and MSK Connect)",
+      "description": "An example in which Debezium on MSK Connect reads changes from a logical slot on RDS for PostgreSQL and publishes them to Amazon MSK.",
+      "sources": [
+        {
+          "title": "Logical replication for RDS for PostgreSQL",
+          "url": "https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/PostgreSQL.Concepts.General.FeatureSupport.LogicalReplication.html"
+        },
+        {
+          "title": "Debezium PostgreSQL Connector",
+          "url": "https://debezium.io/documentation/reference/stable/connectors/postgresql.html"
+        },
+        {
+          "title": "Example PostgreSQL CDC architecture on AWS",
+          "url": "https://aws.amazon.com/blogs/database/implementing-real-time-change-data-capture-with-debezium-for-amazon-aurora-postgresql-and-amazon-rds-for-postgresql/"
+        },
+        {
+          "title": "MSK Connect plugins",
+          "url": "https://docs.aws.amazon.com/msk/latest/developerguide/msk-connect-plugins.html"
+        },
+        {
+          "title": "MSK Connect workers",
+          "url": "https://docs.aws.amazon.com/msk/latest/developerguide/msk-connect-workers.html"
+        },
+        {
+          "title": "MSK Connect source offsets",
+          "url": "https://docs.aws.amazon.com/msk/latest/developerguide/msk-connect-set-offset-storage-topic.html"
+        },
+        {
+          "title": "Amazon RDS CloudWatch metrics",
+          "url": "https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/rds-metrics.html"
+        }
+      ],
+      "tiers": [
+        {
+          "id": "processing",
+          "label": "Logical decoding and change delivery",
+          "z": 0,
+          "size": [
+            19,
+            4
+          ]
+        },
+        {
+          "id": "operations",
+          "label": "Storage monitoring and connector management",
+          "z": 1,
+          "size": [
+            19,
+            3
+          ]
+        }
+      ],
+      "groups": [
+        {
+          "kind": "cloud",
+          "label": "AWS account",
+          "provider": "aws",
+          "tier": [
+            "processing",
+            "operations"
+          ]
+        },
+        {
+          "kind": "vpc",
+          "label": "VPC (MSK Connect via connection ENIs)",
+          "tier": "processing",
+          "nodes": [
+            "aws-rds",
+            "aws-eni",
+            "aws-msk"
+          ]
+        }
+      ],
+      "nodes": {
+        "aws-eni": {
+          "label": "MSK Connect connection ENI",
+          "kind": "gateway",
+          "tier": "processing",
+          "x": 6,
+          "y": 3,
+          "description": "Connects MSK Connect workers to customer subnets.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS creates the ENIs; the customer specifies the subnets and security groups."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-postgresql-logical-decoding.md#§8"
+            }
+          ]
+        },
+        "aws-plugin": {
+          "label": "Debezium plugin ZIP",
+          "kind": "file",
+          "tier": "operations",
+          "x": 14,
+          "y": 1.5,
+          "description": "Placed in S3 by the customer and copied when the MSK Connect custom plugin is created.",
+          "management": {
+            "type": "customer",
+            "scope": "The customer manages the ZIP contents and version."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-postgresql-logical-decoding.md#§8"
+            }
+          ]
+        },
+        "aws-bucket": {
+          "label": "Amazon S3",
+          "svc": "s3",
+          "kind": "db",
+          "tier": "operations",
+          "x": 18,
+          "y": 1.5,
+          "description": "Stores the custom plugin ZIP.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the S3 infrastructure; the customer manages buckets, data, and permissions."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-postgresql-logical-decoding.md#§8"
+            }
+          ]
+        },
+        "aws-rds": {
+          "label": "RDS for PostgreSQL（pgoutput）",
+          "svc": "rds",
+          "kind": "db",
+          "tier": "processing",
+          "x": 2,
+          "y": 1.5,
+          "realizes": [
+            "orders",
+            "wal",
+            "slot",
+            "publication",
+            "decoder"
+          ],
+          "description": "Holds the orders table, WAL, logical slot, and Publication, and outputs via pgoutput.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the RDS infrastructure; the customer manages the database, logical slots, and permissions."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-postgresql-logical-decoding.md#§8"
+            }
+          ]
+        },
+        "aws-task": {
+          "label": "MSK Connect (Debezium task)",
+          "svc": "mskconnect",
+          "kind": "worker",
+          "tier": "processing",
+          "x": 9,
+          "y": 1.5,
+          "realizes": [
+            "connector"
+          ],
+          "description": "Subscribes to row changes over a logical replication connection, publishes events, and saves progress.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the workers; the customer configures the plugin and connections."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-postgresql-logical-decoding.md#§8"
+            }
+          ]
+        },
+        "aws-msk": {
+          "label": "Amazon MSK (CDC and source offsets)",
+          "svc": "msk",
+          "kind": "queue",
+          "tier": "processing",
+          "x": 16,
+          "y": 1.5,
+          "realizes": [
+            "kafka",
+            "offset"
+          ],
+          "description": "Keeps CDC events and read positions in separate topics.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the MSK infrastructure; users manage topics and permissions."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-postgresql-logical-decoding.md#§8"
+            }
+          ]
+        },
+        "aws-monitor": {
+          "label": "CloudWatch (RDS WAL usage)",
+          "svc": "cloudwatch",
+          "kind": "monitor",
+          "tier": "operations",
+          "x": 2,
+          "y": 1.5,
+          "description": "Monitors TransactionLogsDiskUsage and FreeStorageSpace.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the monitoring infrastructure; the customer configures metrics and alarms."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-postgresql-logical-decoding.md#§8"
+            }
+          ]
+        },
+        "aws-worker": {
+          "label": "MSK Connect (worker management)",
+          "svc": "mskconnect",
+          "kind": "service",
+          "tier": "operations",
+          "x": 9,
+          "y": 1.5,
+          "description": "Runs Debezium, registered as a custom plugin, on the workers.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the workers; the customer manages capacity and configuration."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-postgresql-logical-decoding.md#§8"
+            }
+          ]
+        }
+      },
+      "links": [
+        {
+          "id": "aws-plugin-store",
+          "from": "aws-plugin",
+          "to": "aws-bucket",
+          "label": "Store ZIP",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-postgresql-logical-decoding.md#§8"
+            }
+          ]
+        },
+        {
+          "id": "aws-plugin-register",
+          "from": "aws-bucket",
+          "to": "aws-worker",
+          "label": "Copy ZIP and register plugin",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-postgresql-logical-decoding.md#§8"
+            }
+          ]
+        },
+        {
+          "id": "aws-stream-eni",
+          "from": "aws-rds",
+          "to": "aws-eni",
+          "label": "Return row changes",
+          "realizes": [
+            "stream"
+          ],
+          "replace": true
+        },
+        {
+          "id": "aws-stream-task",
+          "from": "aws-eni",
+          "to": "aws-task",
+          "label": "Receive row changes",
+          "realizes": [
+            "stream"
+          ],
+          "replace": true
+        },
+        {
+          "id": "aws-publish-eni",
+          "from": "aws-task",
+          "to": "aws-eni",
+          "label": "Send events",
+          "realizes": [
+            "publish"
+          ],
+          "replace": true
+        },
+        {
+          "id": "aws-publish-msk",
+          "from": "aws-eni",
+          "to": "aws-msk",
+          "label": "Publish events",
+          "realizes": [
+            "publish"
+          ],
+          "replace": true
+        },
+        {
+          "id": "aws-persist-eni",
+          "from": "aws-task",
+          "to": "aws-eni",
+          "label": "Send progress",
+          "realizes": [
+            "persist"
+          ],
+          "replace": true
+        },
+        {
+          "id": "aws-persist-msk",
+          "from": "aws-eni",
+          "to": "aws-msk",
+          "label": "Save progress",
+          "realizes": [
+            "persist"
+          ],
+          "replace": true
+        },
+        {
+          "id": "aws-resume-eni",
+          "from": "aws-msk",
+          "to": "aws-eni",
+          "label": "Return progress",
+          "realizes": [
+            "resume"
+          ],
+          "replace": true
+        },
+        {
+          "id": "aws-resume-task",
+          "from": "aws-eni",
+          "to": "aws-task",
+          "label": "Read stored progress",
+          "realizes": [
+            "resume"
+          ],
+          "replace": true
+        },
+        {
+          "id": "aws-feedback-eni",
+          "from": "aws-task",
+          "to": "aws-eni",
+          "label": "Send received position",
+          "realizes": [
+            "feedback"
+          ],
+          "replace": true
+        },
+        {
+          "id": "aws-feedback-rds",
+          "from": "aws-eni",
+          "to": "aws-rds",
+          "label": "Report received position to slot",
+          "realizes": [
+            "feedback"
+          ],
+          "replace": true
+        },
+        {
+          "id": "aws-rds-metrics",
+          "from": "aws-rds",
+          "to": "aws-monitor",
+          "label": "Measure WAL usage and free space"
+        },
+        {
+          "id": "aws-start-task",
+          "from": "aws-worker",
+          "to": "aws-task",
+          "label": "Start Debezium task"
+        }
+      ],
+      "layout2d": {
+        "tiers": [
+          {
+            "id": "diagram",
+            "label": "Implementation architecture",
+            "z": 0,
+            "size": [
+              27,
+              16
+            ]
+          }
+        ],
+        "nodes": {
+          "aws-task": {
+            "tier": "diagram",
+            "x": 2,
+            "y": 2
+          },
+          "aws-worker": {
+            "tier": "diagram",
+            "x": 2,
+            "y": 5
+          },
+          "aws-rds": {
+            "tier": "diagram",
+            "x": 8,
+            "y": 2
+          },
+          "aws-eni": {
+            "tier": "diagram",
+            "x": 8,
+            "y": 5
+          },
+          "aws-msk": {
+            "tier": "diagram",
+            "x": 8,
+            "y": 8
+          },
+          "aws-plugin": {
+            "tier": "diagram",
+            "x": 14,
+            "y": 2
+          },
+          "aws-bucket": {
+            "tier": "diagram",
+            "x": 20,
+            "y": 2
+          },
+          "aws-monitor": {
+            "tier": "diagram",
+            "x": 14,
+            "y": 5
+          }
+        },
+        "groups": [
+          {
+            "kind": "cloud",
+            "provider": "aws",
+            "label": "Logical ownership in AWS",
+            "tier": [
+              "diagram"
+            ],
+            "x0": -1.2,
+            "y0": -1.7,
+            "x1": 23,
+            "y1": 12.9,
+            "nodes": [
+              "aws-task",
+              "aws-worker",
+              "aws-rds",
+              "aws-eni",
+              "aws-msk",
+              "aws-plugin",
+              "aws-bucket",
+              "aws-monitor"
+            ]
+          },
+          {
+            "kind": "vpc",
+            "provider": "aws",
+            "label": "Customer VPC",
+            "tier": [
+              "diagram"
+            ],
+            "x0": 5.6,
+            "y0": -0.4,
+            "x1": 10.4,
+            "y1": 11.8,
+            "nodes": [
+              "aws-rds",
+              "aws-eni",
+              "aws-msk"
+            ]
+          }
+        ]
+      },
+      "layout3d": {
+        "tiers": [
+          {
+            "id": "zone0",
+            "label": "MSK Connect",
+            "z": 0,
+            "origin": [
+              0,
+              0
+            ],
+            "size": [
+              5,
+              6
+            ]
+          },
+          {
+            "id": "zone1",
+            "label": "Customer VPC",
+            "z": 0,
+            "origin": [
+              7,
+              0
+            ],
+            "size": [
+              5,
+              9
+            ]
+          },
+          {
+            "id": "zone2",
+            "label": "S3 and monitoring",
+            "z": 0,
+            "origin": [
+              14,
+              0
+            ],
+            "size": [
+              8,
+              8
+            ]
+          }
+        ],
+        "nodes": {
+          "aws-task": {
+            "tier": "zone0",
+            "x": 2,
+            "y": 1
+          },
+          "aws-worker": {
+            "tier": "zone0",
+            "x": 2,
+            "y": 4
+          },
+          "aws-rds": {
+            "tier": "zone1",
+            "x": 2,
+            "y": 1
+          },
+          "aws-eni": {
+            "tier": "zone1",
+            "x": 2,
+            "y": 4
+          },
+          "aws-msk": {
+            "tier": "zone1",
+            "x": 2,
+            "y": 7
+          },
+          "aws-plugin": {
+            "tier": "zone2",
+            "x": 2,
+            "y": 1
+          },
+          "aws-bucket": {
+            "tier": "zone2",
+            "x": 6,
+            "y": 1
+          },
+          "aws-monitor": {
+            "tier": "zone2",
+            "x": 2,
+            "y": 5
+          }
+        },
+        "groups": [
+          {
+            "kind": "vpc",
+            "provider": "aws",
+            "label": "Customer VPC",
+            "tier": [
+              "zone1"
+            ],
+            "nodes": [
+              "aws-rds",
+              "aws-eni",
+              "aws-msk"
+            ]
+          },
+          {
+            "kind": "cloud",
+            "provider": "aws",
+            "label": "Logical ownership in AWS",
+            "tier": [
+              "zone0",
+              "zone1",
+              "zone2"
+            ],
+            "nodes": [
+              "aws-task",
+              "aws-worker",
+              "aws-rds",
+              "aws-eni",
+              "aws-msk",
+              "aws-plugin",
+              "aws-bucket",
+              "aws-monitor"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

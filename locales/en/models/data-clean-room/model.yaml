@@ -1,0 +1,926 @@
+{
+  "name": "Data clean room architecture",
+  "description": "Match ad exposures and orders under agreed rules and return permitted aggregates.",
+  "reference": {
+    "objectives": [
+      "Distinguish source data, query permissions, and who can receive results.",
+      "Check where the minimum-count constraint applies."
+    ],
+    "sources": [
+      {
+        "title": "AWS · AWS Clean Rooms",
+        "url": "https://docs.aws.amazon.com/clean-rooms/latest/userguide/what-is.html"
+      },
+      {
+        "title": "AWS aggregation analysis rule",
+        "url": "https://docs.aws.amazon.com/clean-rooms/latest/userguide/analysis-rules-aggregation.html"
+      }
+    ]
+  },
+  "sources": [
+    "docs/reference-data-clean-room.md"
+  ],
+  "evidence": [
+    {
+      "type": "doc",
+      "ref": "docs/reference-data-clean-room.md#§1"
+    }
+  ],
+  "tiers": [
+    {
+      "id": "flow",
+      "label": "Data and processing",
+      "z": 0,
+      "size": [
+        16,
+        5
+      ]
+    }
+  ],
+  "nodes": {
+    "media": {
+      "label": "Publisher ad exposures",
+      "kind": "db",
+      "tier": "flow",
+      "x": 0,
+      "y": 1,
+      "description": "Store ad exposure rows.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-data-clean-room.md#§2"
+        }
+      ]
+    },
+    "sales": {
+      "label": "Retailer orders",
+      "kind": "db",
+      "tier": "flow",
+      "x": 0,
+      "y": 4,
+      "description": "Store order rows.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-data-clean-room.md#§2"
+        }
+      ]
+    },
+    "policy": {
+      "label": "Analysis rules",
+      "kind": "service",
+      "tier": "flow",
+      "x": 4,
+      "y": 0,
+      "description": "Define join columns, aggregates, and output conditions.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-data-clean-room.md#§3"
+        }
+      ]
+    },
+    "room": {
+      "label": "Joint analysis environment",
+      "kind": "worker",
+      "tier": "flow",
+      "x": 8,
+      "y": 2,
+      "description": "Run queries subject to the rules.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-data-clean-room.md#§1"
+        }
+      ]
+    },
+    "release": {
+      "label": "Result output constraints",
+      "kind": "service",
+      "tier": "flow",
+      "x": 12,
+      "y": 2,
+      "description": "Omit small groups.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-data-clean-room.md#§3"
+        }
+      ]
+    },
+    "recipient": {
+      "label": "Result recipient",
+      "kind": "client",
+      "tier": "flow",
+      "x": 16,
+      "y": 2,
+      "description": "Receive permitted aggregates.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-data-clean-room.md#§1"
+        }
+      ]
+    }
+  },
+  "links": [
+    {
+      "id": "media-input",
+      "from": "media",
+      "to": "room",
+      "label": "Use ad exposures for matching",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-data-clean-room.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "sales-input",
+      "from": "sales",
+      "to": "room",
+      "label": "Use orders for matching",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-data-clean-room.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "check-query",
+      "from": "policy",
+      "to": "room",
+      "label": "Allowed joins and aggregates",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-data-clean-room.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "check-result",
+      "from": "room",
+      "to": "release",
+      "label": "Check aggregates against constraints",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-data-clean-room.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "receive",
+      "from": "release",
+      "to": "recipient",
+      "label": "Return permitted aggregates",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-data-clean-room.md#§3"
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "measure",
+      "label": "Aggregate orders after ad exposure",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-data-clean-room.md#§1"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "check-query"
+          ],
+          "note": "Decide which data and analyses are allowed."
+        },
+        {
+          "links": [
+            "media-input",
+            "sales-input"
+          ],
+          "note": "Match on permitted columns and aggregate by campaign."
+        },
+        {
+          "links": [
+            "check-result"
+          ],
+          "note": "Exclude result rows with fewer than the required number of distinct values in the specified column."
+        },
+        {
+          "links": [
+            "receive"
+          ],
+          "note": "A participant authorized to receive results gets the aggregates."
+        }
+      ]
+    }
+  ],
+  "implementations": [
+    {
+      "id": "aws-cleanrooms",
+      "label": "AWS Clean Rooms / Glue / S3",
+      "description": "The publisher and retailer associate data in S3 from their own AWS accounts and aggregate ad effectiveness with Clean Rooms SQL. In this example, the retailer's member runs queries and receives results.",
+      "sources": [
+        {
+          "title": "AWS Clean Rooms overview",
+          "url": "https://docs.aws.amazon.com/clean-rooms/latest/userguide/what-is.html"
+        },
+        {
+          "title": "Aggregation analysis rule",
+          "url": "https://docs.aws.amazon.com/clean-rooms/latest/userguide/analysis-rules-aggregation.html"
+        },
+        {
+          "title": "Associations and input service roles",
+          "url": "https://docs.aws.amazon.com/clean-rooms/latest/userguide/associate-configured-table.html"
+        },
+        {
+          "title": "Result settings and running queries",
+          "url": "https://docs.aws.amazon.com/clean-rooms/latest/userguide/use-sql-editor.html"
+        },
+        {
+          "title": "Clean Rooms service role",
+          "url": "https://docs.aws.amazon.com/clean-rooms/latest/userguide/setting-up-roles.html"
+        },
+        {
+          "title": "AWS shared responsibility",
+          "url": "https://docs.aws.amazon.com/wellarchitected/latest/security-pillar/shared-responsibility.html"
+        }
+      ],
+      "tiers": [
+        {
+          "id": "entry",
+          "label": "Submitter",
+          "kind": "origin",
+          "z": 1,
+          "origin": [
+            -5,
+            0
+          ],
+          "size": [
+            3,
+            4
+          ]
+        },
+        {
+          "id": "flow",
+          "label": "Configure and run joint analysis",
+          "z": 1,
+          "size": [
+            17,
+            7
+          ]
+        },
+        {
+          "id": "data",
+          "label": "Data and recovery",
+          "z": 0,
+          "size": [
+            17,
+            5
+          ]
+        }
+      ],
+      "groups": [
+        {
+          "kind": "cloud",
+          "label": "AWS scope for joint analysis",
+          "provider": "aws",
+          "tier": [
+            "flow"
+          ],
+          "nodes": [
+            "aws-cleanrooms-controls",
+            "aws-cleanrooms-collab"
+          ]
+        },
+        {
+          "kind": "cloud",
+          "label": "Publisher's AWS account",
+          "provider": "aws",
+          "tier": [
+            "data"
+          ],
+          "nodes": [
+            "aws-cleanrooms-media",
+            "aws-cleanrooms-media-glue",
+            "aws-cleanrooms-iam"
+          ]
+        },
+        {
+          "kind": "cloud",
+          "label": "Retailer's AWS account",
+          "provider": "aws",
+          "tier": [
+            "data"
+          ],
+          "nodes": [
+            "aws-cleanrooms-retail",
+            "aws-cleanrooms-retail-glue",
+            "aws-cleanrooms-retail-role",
+            "aws-cleanrooms-output",
+            "aws-cleanrooms-result-role"
+          ]
+        }
+      ],
+      "nodes": {
+        "aws-cleanrooms-result-role": {
+          "label": "Retail result output IAM role",
+          "svc": "iam",
+          "kind": "policy",
+          "tier": "data",
+          "x": 15,
+          "y": 4,
+          "management": {
+            "type": "customer",
+            "scope": "Retailer manages result write permissions and trust."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-data-clean-room.md#§4"
+            }
+          ]
+        },
+        "aws-cleanrooms-member": {
+          "label": "Retailer analysis member",
+          "kind": "client",
+          "tier": "entry",
+          "x": 1,
+          "y": 2.3,
+          "realizes": [
+            "recipient"
+          ],
+          "description": "Run collaboration-approved queries and read aggregates from the retailer's S3 bucket.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-data-clean-room.md#§4"
+            }
+          ]
+        },
+        "aws-cleanrooms-media": {
+          "label": "Publisher S3: ad exposure logs",
+          "kind": "db",
+          "tier": "data",
+          "x": 2,
+          "y": 2.2,
+          "svc": "s3",
+          "realizes": [
+            "media"
+          ],
+          "description": "Store ad exposure records used in aggregation.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates S3; media company manages data and access."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-data-clean-room.md#§4"
+            }
+          ]
+        },
+        "aws-cleanrooms-media-glue": {
+          "label": "Publisher Glue table",
+          "kind": "catalog",
+          "tier": "data",
+          "x": 2,
+          "y": 0.4,
+          "svc": "glue",
+          "description": "Hold the ad exposure table definition and S3 location.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates Glue; media company manages table definitions and access."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-data-clean-room.md#§4"
+            }
+          ]
+        },
+        "aws-cleanrooms-retail": {
+          "label": "Retailer S3: order history",
+          "kind": "db",
+          "tier": "data",
+          "x": 8.8,
+          "y": 2.2,
+          "svc": "s3",
+          "realizes": [
+            "sales"
+          ],
+          "description": "Store orders with a shared identifier for which consent and use permission have been obtained.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates S3; retailer manages data and access."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-data-clean-room.md#§4"
+            }
+          ]
+        },
+        "aws-cleanrooms-retail-glue": {
+          "label": "Retailer Glue table",
+          "kind": "catalog",
+          "tier": "data",
+          "x": 8.8,
+          "y": 0.4,
+          "svc": "glue",
+          "description": "Hold the order table definition and S3 location.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates Glue; retailer manages table definitions and access."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-data-clean-room.md#§4"
+            }
+          ]
+        },
+        "aws-cleanrooms-controls": {
+          "label": "Clean Rooms aggregation analysis rule",
+          "kind": "policy",
+          "tier": "flow",
+          "x": 8.8,
+          "y": 0.6,
+          "realizes": [
+            "policy",
+            "release"
+          ],
+          "description": "Configure allowed join columns, aggregate functions, dimensions, and output thresholds.",
+          "management": {
+            "type": "customer",
+            "scope": "Members configure permitted analyses and output constraints."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-data-clean-room.md#§4"
+            }
+          ]
+        },
+        "aws-cleanrooms-collab": {
+          "label": "AWS Clean Rooms SQL execution",
+          "kind": "worker",
+          "tier": "flow",
+          "x": 8.8,
+          "y": 3.9,
+          "svc": "cleanrooms",
+          "realizes": [
+            "room"
+          ],
+          "description": "Run permitted queries over the configured tables.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates Clean Rooms; members configure collaboration, tables and access."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-data-clean-room.md#§4"
+            }
+          ]
+        },
+        "aws-cleanrooms-iam": {
+          "label": "Publisher input IAM role",
+          "kind": "policy",
+          "tier": "data",
+          "x": 5,
+          "y": 3.8,
+          "svc": "iam",
+          "description": "Grant Clean Rooms limited read access to the company's Glue and S3 resources.",
+          "management": {
+            "type": "customer",
+            "scope": "Media company manages role permissions and trust."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-data-clean-room.md#§4"
+            }
+          ]
+        },
+        "aws-cleanrooms-retail-role": {
+          "label": "Retailer input IAM role",
+          "kind": "policy",
+          "tier": "data",
+          "x": 12,
+          "y": 3.8,
+          "svc": "iam",
+          "description": "Grant Clean Rooms limited read access to the company's Glue and S3 resources.",
+          "management": {
+            "type": "customer",
+            "scope": "Retailer manages role permissions and trust."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-data-clean-room.md#§4"
+            }
+          ]
+        },
+        "aws-cleanrooms-output": {
+          "label": "Retailer S3: analysis results",
+          "kind": "db",
+          "tier": "data",
+          "x": 15,
+          "y": 2.2,
+          "svc": "s3",
+          "description": "Store aggregate results under the configured result prefix in an S3 bucket that is not a source bucket.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates S3; retailer manages results and access."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-data-clean-room.md#§4"
+            }
+          ]
+        }
+      },
+      "links": [
+        {
+          "id": "aws-cleanrooms-output-role",
+          "from": "aws-cleanrooms-collab",
+          "to": "aws-cleanrooms-result-role",
+          "label": "Use result output role",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-data-clean-room.md#§4"
+            }
+          ]
+        },
+        {
+          "id": "aws-cleanrooms-role-output",
+          "from": "aws-cleanrooms-result-role",
+          "to": "aws-cleanrooms-output",
+          "label": "Authorize result write",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-data-clean-room.md#§4"
+            }
+          ]
+        },
+        {
+          "id": "aws-cleanrooms-query",
+          "from": "aws-cleanrooms-member",
+          "to": "aws-cleanrooms-collab",
+          "label": "Run a permitted aggregate query",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-data-clean-room.md#§4"
+            }
+          ]
+        },
+        {
+          "id": "aws-cleanrooms-assume-role",
+          "from": "aws-cleanrooms-collab",
+          "to": "aws-cleanrooms-iam",
+          "label": "Use the publisher's data-read role",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-data-clean-room.md#§4"
+            }
+          ]
+        },
+        {
+          "id": "aws-cleanrooms-retail-access",
+          "from": "aws-cleanrooms-collab",
+          "to": "aws-cleanrooms-retail-role",
+          "label": "Use the retailer's data-read role",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-data-clean-room.md#§4"
+            }
+          ]
+        },
+        {
+          "id": "aws-cleanrooms-media-schema",
+          "from": "aws-cleanrooms-collab",
+          "to": "aws-cleanrooms-media-glue",
+          "label": "Get the ad exposure table definition",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-data-clean-room.md#§4"
+            }
+          ]
+        },
+        {
+          "id": "aws-cleanrooms-retail-schema",
+          "from": "aws-cleanrooms-collab",
+          "to": "aws-cleanrooms-retail-glue",
+          "label": "Get the order table definition",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-data-clean-room.md#§4"
+            }
+          ]
+        },
+        {
+          "id": "aws-cleanrooms-deliver",
+          "from": "aws-cleanrooms-collab",
+          "to": "aws-cleanrooms-output",
+          "label": "Write results that meet the threshold",
+          "realizes": [
+            "receive"
+          ],
+          "replace": true,
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-data-clean-room.md#§4"
+            }
+          ]
+        },
+        {
+          "id": "aws-cleanrooms-read-output",
+          "from": "aws-cleanrooms-output",
+          "to": "aws-cleanrooms-member",
+          "label": "Read aggregate results",
+          "realizes": [
+            "receive"
+          ],
+          "replace": true,
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-data-clean-room.md#§4"
+            }
+          ]
+        }
+      ],
+      "layout2d": {
+        "tiers": [
+          {
+            "id": "diagram",
+            "label": "Clean Rooms collaboration",
+            "z": 0,
+            "size": [
+              35,
+              12
+            ]
+          }
+        ],
+        "nodes": {
+          "aws-cleanrooms-media": {
+            "tier": "diagram",
+            "x": 3,
+            "y": 1
+          },
+          "aws-cleanrooms-media-glue": {
+            "tier": "diagram",
+            "x": 3,
+            "y": 5
+          },
+          "aws-cleanrooms-iam": {
+            "tier": "diagram",
+            "x": 3,
+            "y": 9
+          },
+          "aws-cleanrooms-retail": {
+            "tier": "diagram",
+            "x": 24,
+            "y": 1
+          },
+          "aws-cleanrooms-retail-glue": {
+            "tier": "diagram",
+            "x": 28,
+            "y": 1
+          },
+          "aws-cleanrooms-retail-role": {
+            "tier": "diagram",
+            "x": 24,
+            "y": 5
+          },
+          "aws-cleanrooms-output": {
+            "tier": "diagram",
+            "x": 28,
+            "y": 5
+          },
+          "aws-cleanrooms-result-role": {
+            "tier": "diagram",
+            "x": 24,
+            "y": 9
+          },
+          "aws-cleanrooms-controls": {
+            "tier": "diagram",
+            "x": 13,
+            "y": 2
+          },
+          "aws-cleanrooms-collab": {
+            "tier": "diagram",
+            "x": 13,
+            "y": 6
+          },
+          "aws-cleanrooms-member": {
+            "tier": "diagram",
+            "x": 33,
+            "y": 10
+          }
+        },
+        "groups": [
+          {
+            "kind": "cloud",
+            "provider": "aws",
+            "label": "Media AWS account",
+            "tier": "diagram",
+            "nodes": [
+              "aws-cleanrooms-media",
+              "aws-cleanrooms-media-glue",
+              "aws-cleanrooms-iam"
+            ]
+          },
+          {
+            "kind": "cloud",
+            "provider": "aws",
+            "label": "Retail AWS account",
+            "tier": "diagram",
+            "nodes": [
+              "aws-cleanrooms-retail",
+              "aws-cleanrooms-retail-glue",
+              "aws-cleanrooms-retail-role",
+              "aws-cleanrooms-output",
+              "aws-cleanrooms-result-role"
+            ]
+          },
+          {
+            "kind": "cloud",
+            "provider": "aws",
+            "label": "Clean Rooms collaboration",
+            "tier": "diagram",
+            "nodes": [
+              "aws-cleanrooms-controls",
+              "aws-cleanrooms-collab"
+            ]
+          }
+        ]
+      },
+      "layout3d": {
+        "tiers": [
+          {
+            "id": "media",
+            "label": "Media AWS account",
+            "z": 0,
+            "size": [
+              12,
+              3
+            ]
+          },
+          {
+            "id": "collaboration",
+            "label": "Clean Rooms service",
+            "z": 0,
+            "origin": [
+              15,
+              0
+            ],
+            "size": [
+              8,
+              3
+            ]
+          },
+          {
+            "id": "retail",
+            "label": "Retail AWS account",
+            "z": 0,
+            "origin": [
+              26,
+              0
+            ],
+            "size": [
+              20,
+              3
+            ]
+          },
+          {
+            "id": "user",
+            "label": "Retail analyst",
+            "kind": "origin",
+            "z": 0,
+            "origin": [
+              49,
+              0
+            ],
+            "size": [
+              2,
+              3
+            ]
+          }
+        ],
+        "nodes": {
+          "aws-cleanrooms-media": {
+            "tier": "media",
+            "x": 2,
+            "y": 1.5
+          },
+          "aws-cleanrooms-media-glue": {
+            "tier": "media",
+            "x": 6,
+            "y": 1.5
+          },
+          "aws-cleanrooms-iam": {
+            "tier": "media",
+            "x": 10,
+            "y": 1.5
+          },
+          "aws-cleanrooms-retail": {
+            "tier": "retail",
+            "x": 2,
+            "y": 1.5
+          },
+          "aws-cleanrooms-retail-glue": {
+            "tier": "retail",
+            "x": 6,
+            "y": 1.5
+          },
+          "aws-cleanrooms-retail-role": {
+            "tier": "retail",
+            "x": 10,
+            "y": 1.5
+          },
+          "aws-cleanrooms-output": {
+            "tier": "retail",
+            "x": 14,
+            "y": 1.5
+          },
+          "aws-cleanrooms-result-role": {
+            "tier": "retail",
+            "x": 18,
+            "y": 1.5
+          },
+          "aws-cleanrooms-controls": {
+            "tier": "collaboration",
+            "x": 2,
+            "y": 1.5
+          },
+          "aws-cleanrooms-collab": {
+            "tier": "collaboration",
+            "x": 6,
+            "y": 1.5
+          },
+          "aws-cleanrooms-member": {
+            "tier": "user",
+            "x": 0,
+            "y": 1.5
+          }
+        },
+        "groups": [
+          {
+            "kind": "cloud",
+            "provider": "aws",
+            "label": "Media AWS account",
+            "tier": "media",
+            "nodes": [
+              "aws-cleanrooms-media",
+              "aws-cleanrooms-media-glue",
+              "aws-cleanrooms-iam"
+            ]
+          },
+          {
+            "kind": "cloud",
+            "provider": "aws",
+            "label": "Retail AWS account",
+            "tier": "retail",
+            "nodes": [
+              "aws-cleanrooms-retail",
+              "aws-cleanrooms-retail-glue",
+              "aws-cleanrooms-retail-role",
+              "aws-cleanrooms-output",
+              "aws-cleanrooms-result-role"
+            ]
+          },
+          {
+            "kind": "cloud",
+            "provider": "aws",
+            "label": "Clean Rooms collaboration",
+            "tier": "collaboration",
+            "nodes": [
+              "aws-cleanrooms-controls",
+              "aws-cleanrooms-collab"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

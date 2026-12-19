@@ -1,4 +1,7 @@
+import { taxonomyLabel, taxonomyLabels } from './reference-taxonomy.js';
+import { fetchLocalized, reloadLocalizedContent } from './localized-assets.js';
 /* DeepDiverDown viewer：アプリの枠組み（ヘッダー・サイドバー・パネル）、3D 図、各モード、設定・検索・共有・書き出し */
+import { localizeStaticFragment, ui } from './ui-language.js';
 import { enhanceSelect } from './dropdown.js';
 import { Scene3D } from './scene3d.js?v=view22';
 import { traceEndpoints } from './trace-endpoints.js';
@@ -14,13 +17,15 @@ import { openDesign } from './design.js?v=import-preview3';
 import { FileMap } from './filemap.js?v=review1';
 import { initResize } from './resize.js?v=rz3';
 import { productOf, productName, isConcept, shortName, PRODUCT_ALSO } from './products.js?v=4';
-import { CATEGORY_INFO, CATEGORY_DOCS } from './categories.js?v=table2';
+import { categoryDescription, CATEGORY_DOCS } from './categories.js?v=table2';
 import { drawThumbnail } from './home-thumbnail.js';
 import { lab } from './lab.js';
 import { labLayout } from './lab-layout.js';
 import { TreeMap, DistMap, GridMap, TimelineMap, BlockMap } from './datavis.js?v=detail-hint1';
 
 const $ = id => document.getElementById(id);
+let prepareLanguageReload;
+reloadLocalizedContent(() => prepareLanguageReload?.());
 // 一覧のスクロールは内側の領域で行う。古いブラウザーでも外枠の横ずれを戻す。
 const sidebar = $('sidebar');
 sidebar.addEventListener('scroll', () => { if (sidebar.scrollLeft) sidebar.scrollLeft = 0; });
@@ -98,7 +103,7 @@ function updateDiagramScale() {
   const applicable = !PREVIEW && st.dimension === '2' && compareViewport.classList.contains('compare-viewport');
   button.hidden = !applicable;
   button.setAttribute('aria-pressed', String(applicable && readableDiagram));
-  button.textContent = readableDiagram ? '全体を表示' : '文字を拡大';
+  button.textContent = readableDiagram ? ui('全体を表示') : ui('文字を拡大');
   let scale = PREVIEW ? previewZoom : 1;
   if (applicable && !readableDiagram) {
     const vw = compareViewport.clientWidth, vh = compareViewport.clientHeight;
@@ -167,7 +172,7 @@ if (ENTRY.reference && !PREVIEW && peers.length) {
   list.append(makeList(ordered.slice(0, 4)));
   if (ordered.length > 4) {
     const more = document.createElement('details'), summary = document.createElement('summary');
-    summary.textContent = `ほか ${ordered.length - 4} 件を表示`;
+    summary.textContent = ui(`ほか ${ordered.length - 4} 件を表示`, `Show ${ordered.length - 4} more`);
     more.append(summary, makeList(ordered.slice(4))); list.append(more);
   }
   $('related-models-graph').href = 'knowledge-graph.html?model=' + encodeURIComponent(KEY);
@@ -175,21 +180,22 @@ if (ENTRY.reference && !PREVIEW && peers.length) {
 }
 if (peers.length && !PREVIEW) {
   $('compare-entry').hidden = false;
-  $('compare-entry').textContent = `比較対象（${peers.length}件）`;
+  $('compare-entry').textContent = ui(`比較対象（${peers.length}件）`, `Compare (${peers.length})`);
 }
 const { model: M, actual: A, docs: DOCS } = labLayout(await L.loadEntry(ENTRY));
 window.viewerLoading.drawing();
-const OPTS = { disabled: S.disabledRules, gates: S.gates };
+const OPTS = { disabled: S.disabledRules, gates: S.gates, text: ui };
 
 const PIPE = M.type === 'pipeline';
 const METRICS = M.metrics || [['p95', 'p95 レイテンシ', 'ms'], ['cost', '月額コスト', '$'], ['rps', 'RPS', 'rps']];
-const ISSUES = Analyze.lint(M, OPTS), DIFF = Analyze.diff(M, A);
-const GATES = Analyze.gates(M, A, DOCS, OPTS), CLS = GATES.cls, COV = GATES.cov, IDX = Analyze.index(M);
+let GATES = Analyze.gates(M, A, DOCS, OPTS), DIFF = Analyze.diff(M, A, ui);
+let { cls: CLS, cov: COV, issues: ISSUES } = GATES;
+const IDX = Analyze.index(M);
 let CMP = null, CMPR = null, comparisonLoad;
 function ensureComparison() {
   return comparisonLoad ||= L.loadCompare(KEY, ENTRY).then(candidate => {
     CMP = candidate;
-    CMPR = CMP ? Analyze.compareModels(CMP.model, M) : null;
+    CMPR = CMP ? Analyze.compareModels(CMP.model, M, ui) : null;
     PROJKEY = '';
   }).catch(() => {});
 }
@@ -437,18 +443,18 @@ scene.onFlatResize = () => {
 const onVisNode = { onNode: id => { if (M.nodes[id] && st.sel !== id) select(id); } };
 /* 1 つのモデルが複数の見取り図を持てる。タブで切り替え、シナリオの visual（見取り図の ID）で自動的に切り替える */
 const VIS_DEFS = [
-  M.fileLayout?.segments?.length && { id: 'file', title: 'ファイルの解剖図', make: el => new FileMap(el, M.fileLayout, onVisNode) },
-  M.treeLayout?.root && { id: 'tree', title: M.treeLayout.title || 'メタデータの木', make: el => new TreeMap(el, M.treeLayout, onVisNode) },
-  M.distribution?.bars?.length && { id: 'distribution', title: M.distribution.title || '分布', make: el => new DistMap(el, M.distribution, onVisNode) },
-  M.grid?.rows?.length && { id: 'grid', title: M.grid.title || '表', make: el => new GridMap(el, M.grid, onVisNode) },
-  M.timeline?.commits?.length && { id: 'timeline', title: M.timeline.title || 'タイムライン', make: el => new TimelineMap(el, M.timeline, onVisNode) },
-  ...[].concat(M.blocks || []).filter(b => b?.lanes?.length).map((b, i) => ({ id: b.id || 'blocks' + i, title: b.title || 'データの移動', make: el => new BlockMap(el, b, onVisNode) })),
+  M.fileLayout?.segments?.length && { id: 'file', title: () => ui('ファイルの解剖図', 'File anatomy'), make: el => new FileMap(el, M.fileLayout, onVisNode) },
+  M.treeLayout?.root && { id: 'tree', title: () => M.treeLayout.title || ui('メタデータの木', 'Metadata tree'), make: el => new TreeMap(el, M.treeLayout, onVisNode) },
+  M.distribution?.bars?.length && { id: 'distribution', title: () => M.distribution.title || ui('分布', 'Distribution'), make: el => new DistMap(el, M.distribution, onVisNode) },
+  M.grid?.rows?.length && { id: 'grid', title: () => M.grid.title || ui('表', 'Distribution grid'), make: el => new GridMap(el, M.grid, onVisNode) },
+  M.timeline?.commits?.length && { id: 'timeline', title: () => M.timeline.title || ui('タイムライン', 'Commit timeline'), make: el => new TimelineMap(el, M.timeline, onVisNode) },
+  ...[].concat(M.blocks || []).filter(b => b?.lanes?.length).map((b, i) => ({ id: b.id || 'blocks' + i, title: () => b.title || ui('データの移動', 'Data movement'), make: el => new BlockMap(el, b, onVisNode) })),
 ].filter(Boolean);
 const VIS = new Map();
 let visActive = VIS_DEFS[0]?.id;
 if (VIS_DEFS.length) {
   const dock = $('filemap');
-  dock.innerHTML = (VIS_DEFS.length > 1 ? `<div class="vis-tabs" role="tablist">${VIS_DEFS.map(d => `<button type="button" role="tab" data-vis="${esc(d.id)}">${esc(d.title)}</button>`).join('')}</div>` : '')
+  dock.innerHTML = (VIS_DEFS.length > 1 ? `<div class="vis-tabs" role="tablist">${VIS_DEFS.map(d => `<button type="button" role="tab" data-vis="${esc(d.id)}">${esc(d.title())}</button>`).join('')}</div>` : '')
     + VIS_DEFS.map(d => `<div class="vis-pane" data-pane="${esc(d.id)}"></div>`).join('');
   for (const d of VIS_DEFS) VIS.set(d.id, d.make(dock.querySelector(`[data-pane="${CSS.escape(d.id)}"]`)));
   dock.addEventListener('click', e => { const t = e.target.closest('[data-vis]'); if (t) { visActive = t.dataset.vis; syncFileMap(); } });
@@ -524,9 +530,9 @@ function nodeSpec(id, n, s) {
     label: n.label, selected: id === st.sel || VW().from[id].includes(st.sel), labelAccent: s.fill === 'down', abbr: svc && { text: svc.abbr, color: svc.color },
     // 並列表現：parallel（同じ実行単位が N 個）・slots（同時に走る Task 数）・partitions（データの分割数）
     parallel: n.parallel, slots: n.slots, partitions: n.partitions,
-    badge: s.badge || (n.parallel ? { text: `×${n.parallel} 並列`, tone: 'par' } : n.drill ? { text: '▼ 詳細図', tone: 'drill' } : null),
+    badge: s.badge || (n.parallel ? { text: ui(`×${n.parallel} 並列`, `×${n.parallel} parallel`), tone: 'par' } : n.drill ? { text: ui('▼ 詳細図', '▼ Details'), tone: 'drill' } : null),
     management: (!flat || VW().platform2D) && n.management?.type ? n.management : null,
-    sub: svc ? { text: serviceLabel(svc), color: svc.providerColor } : (n.slots || n.partitions) ? { text: [n.slots && `同時 ${n.slots} Task`, n.partitions && `${n.partitions} 分割`].filter(Boolean).join('・'), color: 'var(--par)' } : undefined,
+    sub: svc ? { text: serviceLabel(svc), color: svc.providerColor } : (n.slots || n.partitions) ? { text: [n.slots && ui(`同時 ${n.slots} Task`, `${n.slots} concurrent ${n.slots === 1 ? 'task' : 'tasks'}`), n.partitions && ui(`${n.partitions} 分割`, `${n.partitions} ${n.partitions === 1 ? 'partition' : 'partitions'}`)].filter(Boolean).join(ui('・', ' · ')), color: 'var(--par)' } : undefined,
   };
 }
 
@@ -582,7 +588,11 @@ function syncFileMap() {
   if (sc?.visual && VIS.has(sc.visual) && sc !== syncFileMap.lastSc) visActive = sc.visual;
   syncFileMap.lastSc = sc;
   const dock = $('filemap');
-  dock.querySelectorAll('[data-vis]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.vis === visActive)));
+  dock.querySelectorAll('[data-vis]').forEach(b => {
+    b.setAttribute('aria-selected', String(b.dataset.vis === visActive));
+    const title = VIS_DEFS.find(d => d.id === b.dataset.vis)?.title();
+    if (typeof title === 'string' && b.textContent !== title) b.textContent = title;
+  });
   dock.querySelectorAll('[data-pane]').forEach(p => { p.hidden = p.dataset.pane !== visActive; });
   FM.sync(ctx, st.sel);
 }
@@ -672,10 +682,19 @@ function drawScene() {
   renderSidebar(); renderStats(); renderPanel(); renderViewOverview(); renderFlowControls(); syncUrl();
 }
 
+function localizedViewInfo(view) {
+  const info = Views.info(M, view);
+  const impl = Views.implOf(M, view);
+  if (impl) {
+    const label = ui(info.label, `Implementation: ${impl.label}`);
+    return { label, short: label, sub: impl.description || ui(info.sub, 'Example service combination') };
+  }
+  return { label: ui(info.label), short: ui(info.short), sub: ui(info.sub) };
+}
 function renderViewOverview() {
-  const info = Views.info(M, st.view);
+  const info = localizedViewInfo(st.view);
   const description = st.view === 'cloud' && ENTRY.reference && M.description
-    ? `${info.sub}。${M.description}` : info.sub;
+    ? `${info.sub}${ui('。', '. ')}${M.description}` : info.sub;
   $('view-overview-title').textContent = info.label;
   $('view-overview-description').textContent = description;
 }
@@ -687,7 +706,7 @@ function renderFlowControls() {
   if (bar.hidden) return;
   const active = st.mode === 'scenario';
   const play = bar.querySelector('[data-act="flow-play"]');
-  play.textContent = active && st.play ? '❚❚ 処理の流れを停止' : '▶ 処理の流れを再生';
+  play.textContent = active && st.play ? ui('❚❚ 処理の流れを停止') : ui('▶ 処理の流れを再生');
   play.setAttribute('aria-pressed', String(active && !!st.play));
   $('flow-position').hidden = !active;
   $('flow-progress').textContent = active ? `${st.step + 1} / ${sc.steps.length}` : '';
@@ -702,13 +721,13 @@ function renderFlowControls() {
 /* ================= サイドバー ================= */
 function modelLink(entry, label) {
   const selected = entry.id === KEY;
-  const marker = entry.design ? '設計案' : entry.local ? 'ローカル' : '';
+  const marker = entry.design ? ui('設計案') : entry.local ? ui('ローカル') : '';
   const coverage = COV.total ? Math.round(COV.covered / COV.total * 100) : 100;
   const detail = selected && !entry.reference
-    ? `<span class="tag ${GATES.pass ? 'ok' : 'high'}">${GATES.pass ? '合格' : '不合格'}</span> 網羅 ${coverage}%` : '';
+    ? `<span class="tag ${GATES.pass ? 'ok' : 'high'}">${GATES.pass ? ui('合格', 'Pass') : ui('不合格', 'Fail')}</span> 網羅 ${coverage}%` : '';
   const tags = entry.tags || [], sub = entry.reference?.detailOf;
-  return `<a href="#/m/${encodeURIComponent(entry.id)}/struct" data-kind="${esc(entry.reference?.kind || '')}" class="mitem ${selected ? 'on' : ''} ${sub ? 'mdetail' : ''}" data-tags="${esc(tags.join('|'))}" title="${esc([entry.name, tags.join('・')].filter(Boolean).join('\n'))}" ${selected ? 'aria-current="page"' : ''}>
-    <span class="mname">${sub ? '<span class="mdet" aria-label="詳細図">▸</span>' : ''}${esc(typeof label === 'string' ? label : (selected && M.name) || entry.name || entry.id)}${marker ? ` <small class="loc">${marker}</small>` : ''}</span>
+  return `<a href="#/m/${encodeURIComponent(entry.id)}/struct" data-kind="${esc(entry.reference?.kind || '')}" class="mitem ${selected ? 'on' : ''} ${sub ? 'mdetail' : ''}" data-tags="${esc(tags.join('|'))}" title="${esc([entry.name, taxonomyLabels('tags', tags).join(ui('・', ', '))].filter(Boolean).join('\n'))}" ${selected ? 'aria-current="page"' : ''}>
+    <span class="mname">${sub ? `<span class="mdet" aria-label="${ui('詳細図', 'Detail diagram')}">▸</span>` : ''}${esc(typeof label === 'string' ? label : (selected && M.name) || entry.name || entry.id)}${marker ? ` <small class="loc">${marker}</small>` : ''}</span>
     ${detail ? `<span class="mmeta">${detail}</span>` : ''}</a>`;
 }
 
@@ -738,7 +757,7 @@ function saveLibSel() { try { sessionStorage.setItem('ddd.libSel', JSON.stringif
 function renderLibrary() {
   const panel = $('reference-list'), top = $('lib-scroll').scrollTop;
   const mine = REGISTRY.filter(entry => !entry.reference);
-  $('mlist').innerHTML = mine.map(modelLink).join('') + '<button class="b small" data-act="open">＋ YAML を開く</button>';
+  $('mlist').innerHTML = mine.map(modelLink).join('') + `<button class="b small" data-act="open">${ui("＋ YAML を開く", "+ Open YAML")}</button>`;
   $('my-count').textContent = mine.length;
 
   const refs = REGISTRY.filter(r => r.reference);
@@ -758,10 +777,10 @@ function renderLibrary() {
   saveLibSel();
 
   const count = d => [...d.values()].reduce((n, c) => n + [...c.values()].flat().length, 0);
-  const railBtn = (key, label, n) => `<button type="button" class="rail-item ${LIB_SEL.domain === key ? 'on' : ''}" data-lib-domain="${esc(key)}" aria-pressed="${LIB_SEL.domain === key}" title="${esc(key === MINE ? '自分の設計' : key)}（${n}）">${railIcon(key)}<span>${esc(label)}</span></button>`;
+  const railBtn = (key, label, n) => `<button type="button" class="rail-item ${LIB_SEL.domain === key ? 'on' : ''}" data-lib-domain="${esc(key)}" aria-pressed="${LIB_SEL.domain === key}" title="${esc(key === MINE ? ui('自分の設計') : taxonomyLabel('domain', key))}（${n}）">${railIcon(key)}<span>${esc(ui(label))}</span></button>`;
   $('lib-rail').innerHTML = domains.map(([d, kinds]) => railBtn(d, railLabel(d), count(kinds))).join('')
     + '<span class="rail-gap"></span>' + railBtn(MINE, '自分の設計', mine.length)
-    + '<button type="button" class="rail-item rail-settings" data-act="settings" title="設定" aria-label="設定"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg><span>設定</span></button>';
+    + '<button type="button" class="rail-item rail-settings" data-act="settings" title="'+ui('設定')+'" aria-label="'+ui('設定')+'"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg><span>'+ui('設定')+'</span></button>';
 
   const kindIdx = e => e.reference.role === 'overview' ? 0 : e.reference.step != null ? 5e5 + e.reference.step : (REF_KINDS.indexOf(e.reference.kind) + 1 || 9) * 1e6 + Math.min(ord(e), 999999);
   const leaves = list => {
@@ -769,7 +788,7 @@ function renderLibrary() {
     const top = sorted.filter(e => !e.reference.detailOf || !list.some(p => p.id === e.reference.detailOf));
     return top.flatMap(e => [e, ...sorted.filter(c => c.reference.detailOf === e.id)]);
   };
-  const catLink = (domain, cat, n, extra = '') => `<a class="lib-cat-h ${LIB_SEL.cat === domain + '/' + cat ? 'on' : ''}" href="#/c/${encodeURIComponent(domain)}/${encodeURIComponent(cat)}" title="${esc(cat)} の製品一覧を開く"><span>${esc(cat)}${extra}</span><small>${n}</small></a>`;
+  const catLink = (domain, cat, n, extra = '') => `<a class="lib-cat-h ${LIB_SEL.cat === domain + '/' + cat ? 'on' : ''}" href="#/c/${encodeURIComponent(domain)}/${encodeURIComponent(cat)}" title="${esc(ui(`${cat} の製品一覧を開く`, `Browse products in ${taxonomyLabel('category', cat, 'en')}`))}"><span>${esc(taxonomyLabel('category', cat))}${extra}</span><small>${n}</small></a>`;
   panel.innerHTML = domains.map(([domain, kinds]) => {
     const groups = libraryGroups([...kinds.values()].flatMap(c => [...c.values()].flat()));
     const section = (items, concept) => order(items, REF_CATS).map(([cat, list]) => {
@@ -777,20 +796,20 @@ function renderLibrary() {
       const rows = list.map(g => {
         if (concept) return leaves(g.list).map(e => modelLink(e)).join('');
         const ls = leaves(g.list);
-        if (g.all.length === 1) return modelLink(ls[0], g.name);
+        if (g.all.length === 1) return modelLink(ls[0], taxonomyLabel('product', g.name));
         const open = LIB_PROD_OPEN.has(g.name) || ls.some(e => e.id === KEY);
-        const items = ls.map((e, i) => modelLink(e, (i === 0 ? '概要　' : `${e.reference.step ?? i}. `) + shortName(e.name, g.name))).join('');
+        const items = ls.map((e, i) => modelLink(e, (i === 0 ? ui('概要　', 'Overview: ') : `${e.reference.step ?? i}. `) + shortName(e.name, taxonomyLabel('product', g.name)))).join('');
         const more = g.all.length - ls.length;
-        return `<details class="lib-prod" data-prod="${esc(g.name)}" data-total="${g.all.length}"${open ? ' open' : ''}><summary><span>${esc(g.name)}</span><small>${ls.length}${more ? ` / ${g.all.length}` : ''}</small></summary><div class="mlist">${items}${more ? `<a class="lib-more" href="#/m/${encodeURIComponent(g.overview.id)}/struct" data-prod-all="${esc(g.name)}">ほかの分類の図 ${more} 件</a>` : ''}</div></details>`;
+        return `<details class="lib-prod" data-prod="${esc(g.name)}" data-total="${g.all.length}"${open ? ' open' : ''}><summary><span>${esc(taxonomyLabel('product', g.name))}</span><small>${ls.length}${more ? ` / ${g.all.length}` : ''}</small></summary><div class="mlist">${items}${more ? `<a class="lib-more" href="#/m/${encodeURIComponent(g.overview.id)}/struct" data-prod-all="${esc(g.name)}">${ui(`ほかの分類の図 ${more} 件`, `${more} more in other categories`)}</a>` : ''}</div></details>`;
       }).join('');
       return `<div class="lib-cat">${catLink(domain, cat, n)}<div class="mlist">${rows}</div></div>`;
     }).join('');
-    return `<div class="lib-domain" data-domain="${esc(domain)}"><h5 class="lib-domain-h">${esc(domain)}</h5>${section(groups.products, false)}${groups.concepts.size ? `<h6 class="lib-section-h">仕組みとパターン</h6>${section(groups.concepts, true)}` : ''}</div>`;
+    return `<div class="lib-domain" data-domain="${esc(domain)}"><h5 class="lib-domain-h">${esc(taxonomyLabel('domain', domain))}</h5>${section(groups.products, false)}${groups.concepts.size ? `<h6 class="lib-section-h">${ui('仕組みとパターン', 'Mechanisms and patterns')}</h6>${section(groups.concepts, true)}` : ''}</div>`;
   }).join('');
 
   const kinds = REF_KINDS.filter(k => domains.some(([, ks]) => ks.has(k)));
   if (LIB_SEL.kind && !kinds.includes(LIB_SEL.kind)) LIB_SEL.kind = '';
-  $('lib-kinds').innerHTML = ['', ...kinds].map(k => `<button type="button" class="${(LIB_SEL.kind || '') === k ? 'on' : ''}" data-lib-kind="${esc(k)}" aria-pressed="${(LIB_SEL.kind || '') === k}">${esc(k ? KIND_SHORT[k] || k : 'すべて')}</button>`).join('');
+  $('lib-kinds').innerHTML = ['', ...kinds].map(k => `<button type="button" class="${(LIB_SEL.kind || '') === k ? 'on' : ''}" data-lib-kind="${esc(k)}" aria-pressed="${(LIB_SEL.kind || '') === k}">${esc(ui(k ? KIND_SHORT[k] || k : 'すべて'))}</button>`).join('');
   renderTagFilter();
   $('model-filter').value = LIB_FILTER.query || '';
   filterLibrary();
@@ -831,7 +850,7 @@ function libraryGroups(all) {
 }
 let CAT_INDEX = null;
 async function researchIndex() {
-  if (!CAT_INDEX) CAT_INDEX = fetch('models/research-index.json', { cache: 'no-cache' }).then(r => r.json()).then(d => new Map((d.entries || []).map(e => [e.id, e]))).catch(() => new Map());
+  if (!CAT_INDEX) CAT_INDEX = fetchLocalized('models/research-index.json', { cache: 'no-cache' }).then(r => r.json()).then(d => new Map((d.entries || []).map(e => [e.id, e]))).catch(() => new Map());
   return CAT_INDEX;
 }
 let OSS_STATS;
@@ -855,9 +874,9 @@ const thumbObserver = new IntersectionObserver(items => {
   for (const it of items) {
     if (!it.isIntersecting) continue;
     thumbObserver.unobserve(it.target);
-    fetch(`models/${encodeURIComponent(it.target.dataset.modelId)}/model.yaml`, { cache: 'no-cache' }).then(r => r.text())
+    fetchLocalized(`models/${encodeURIComponent(it.target.dataset.modelId)}/model.yaml`, { cache: 'no-cache' }).then(r => r.text())
       .then(raw => { it.target.textContent = ''; drawThumbnail(it.target, Layout.apply(jsyaml.load(raw))); })
-      .catch(() => { it.target.textContent = 'プレビューなし'; });
+      .catch(() => { it.target.textContent = ui('プレビューなし'); });
   }
 }, { rootMargin: '150px' });
 async function showCategoryPage({ domain, category }) {
@@ -871,18 +890,18 @@ async function showCategoryPage({ domain, category }) {
   const stats = await ossStats();
   const card = (e, title, n) => {
     const info = idx.get(e.id) || {}, st = stats?.products?.[title];
-    return `<a class="cat-card" href="#/m/${encodeURIComponent(e.id)}/struct"><div class="cat-card-title"><h3>${esc(title)}</h3><p>${esc(info.description || '')}</p></div><div class="cat-thumb" data-model-id="${esc(e.id)}" aria-hidden="true">構成図を読み込み中…</div><div class="cat-card-meta">${delivery(e) ? `<span class="mtag mini ${TAG_KIND(delivery(e))}">${esc(delivery(e))}</span>` : ''}<span>図 ${n}</span>${st ? `<span class="cat-star" title="GitHub スター数（${esc(stats.fetchedAt)} 時点）">★ ${compactCount(st.stars)}</span>` : ''}<span class="cat-open">開く →</span></div></a>`;
+    return `<a class="cat-card" href="#/m/${encodeURIComponent(e.id)}/struct"><div class="cat-card-title"><h3>${esc(taxonomyLabel('product', title))}</h3><p>${esc(info.description || '')}</p></div><div class="cat-thumb" data-model-id="${esc(e.id)}" aria-hidden="true">${ui('構成図を読み込み中…', 'Loading diagram…')}</div><div class="cat-card-meta">${delivery(e) ? `<span class="mtag mini ${TAG_KIND(delivery(e))}">${esc(taxonomyLabel('tags', delivery(e)))}</span>` : ''}<span>${ui(`図 ${n}`, `Diagrams: ${n}`)}</span>${st ? `<span class="cat-star" title="${esc(ui(`GitHub スター数（${stats.fetchedAt} 時点）`, `GitHub stars as of ${stats.fetchedAt}`))}">★ ${compactCount(st.stars)}</span>` : ''}<span class="cat-open">${ui('開く →', 'Open →')}</span></div></a>`;
   };
   let sortKey = 'stars'; try { sortKey = sessionStorage.getItem('ddd.catSort') || 'stars'; } catch {}
   const productCards = () => {
     const stars = g => stats?.products?.[g.name]?.stars ?? -1;
     const list = sortKey === 'stars' ? [...prods].sort((x, y) => stars(y) - stars(x)) : prods;
-    return list.map(g => card(g.overview, g.name, g.list.length === g.all.length ? g.all.length : `${g.list.length}（全 ${g.all.length}）`)).join('');
+    return list.map(g => card(g.overview, g.name, g.list.length === g.all.length ? g.all.length : ui(`${g.list.length}（全 ${g.all.length}）`, `${g.list.length} of ${g.all.length}`))).join('');
   };
   const first = g => [...g.list].sort((a, b) => (a.reference.detailOf ? 1 : 0) - (b.reference.detailOf ? 1 : 0) || (REF_KINDS.indexOf(a.reference.kind) - REF_KINDS.indexOf(b.reference.kind)) || ((a.reference.order ?? 1e9) - (b.reference.order ?? 1e9)))[0];
-  page.innerHTML = `<div class="cat-inner"><p class="cat-eyebrow">${esc(domain)}</p><h1>${esc(category)}</h1><p class="cat-lead">${esc(CATEGORY_INFO[category] || '')}</p>
-    ${prods.length ? `<div class="cat-sort-head"><h2>製品 <small>${prods.length}</small></h2>${prods.some(g => stats?.products?.[g.name]) ? `<label class="cat-sort">並び順<select id="cat-sort"><option value="stars">GitHub スター数の順</option><option value="default">既定順</option></select></label>` : ''}</div><div class="cat-grid" id="cat-products">${productCards()}</div>` : ''}
-    ${cons.length ? `<h2>仕組みとパターン <small>${cons.reduce((s, g) => s + g.list.length, 0)}</small></h2><div class="cat-grid">${cons.flatMap(g => g.list).map(e => card(e, e.name, 1)).join('')}</div>` : ''}
+  page.innerHTML = `<div class="cat-inner"><p class="cat-eyebrow">${esc(taxonomyLabel('domain', domain))}</p><h1>${esc(taxonomyLabel('category', category))}</h1><p class="cat-lead">${esc(categoryDescription(category))}</p>
+    ${prods.length ? `<div class="cat-sort-head"><h2>${ui('製品', 'Products')} <small>${prods.length}</small></h2>${prods.some(g => stats?.products?.[g.name]) ? `<label class="cat-sort">${ui('並び順', 'Sort by')}<select id="cat-sort"><option value="stars">${ui('GitHub スター数の順', 'GitHub stars')}</option><option value="default">${ui('既定順', 'Default order')}</option></select></label>` : ''}</div><div class="cat-grid" id="cat-products">${productCards()}</div>` : ''}
+    ${cons.length ? `<h2>${ui('仕組みとパターン', 'Mechanisms and patterns')} <small>${cons.reduce((s, g) => s + g.list.length, 0)}</small></h2><div class="cat-grid">${cons.flatMap(g => g.list).map(e => card(e, e.name, 1)).join('')}</div>` : ''}
     <section id="cat-compare" class="cat-compare" hidden></section>
     ${!prods.length && !cons.length ? '<p class="sub">この分類にはまだ図がありません。</p>' : ''}</div>`;
   const sortSel = $('cat-sort');
@@ -896,9 +915,9 @@ async function showCategoryPage({ domain, category }) {
   page.hidden = false; page.scrollTop = 0;
   page.querySelectorAll('.cat-thumb').forEach(t => thumbObserver.observe(t));
   loadCategoryCompare(category);
-  document.title = `${category} — DeepDiverDown`;
+  document.title = `${taxonomyLabel('category', category)} — DeepDiverDown`;
   // ヘッダーの題名も分類ページに合わせる（裏で読み込んだ図の名前を出さない）
-  $('mtitle').textContent = `${domain} › ${category}`; $('mparent').hidden = true;
+  $('mtitle').textContent = `${taxonomyLabel('domain', domain)} › ${taxonomyLabel('category', category)}`; $('mparent').hidden = true;
   if (matchMedia('(max-width:1279px)').matches) document.body.classList.remove('nav-open');
 }
 /* 製品の特徴ポップアップ：分類ページの製品カードと「違い」の表・選び方を、この製品の分だけ取り出して見せる */
@@ -922,7 +941,7 @@ function productFromCompare(md, name) {
   if (!rows) return { features: [], choose: '' };
   const head = rows[0], col = match(head);
   const features = rows.slice(1).map(r => [r[0], r[col] || '']).filter(([, v]) => v);
-  const at = lines.findIndex(l => /^##\s*選び方/.test(l));
+  const at = lines.findIndex(l => /^##\s*(?:選び方|How to choose|Choosing)/i.test(l));
   const choose = at < 0 ? '' : lines.slice(at + 1).find(l => /^- /.test(l) && l.includes(`**${head[col]}**`) && l.includes('→'))?.slice(2).split('→')[0].trim() || '';
   return { features, choose };
 }
@@ -933,17 +952,17 @@ async function openProductSummary() {
   const description = idx.get(group.overview.id)?.description || '', oss = ossFacts(await ossStats(), group.name);
   let features = [], choose = '';
   const slug = CATEGORY_DOCS[category];
-  if (slug) { try { const r = await fetch(`docs/category-${slug}.md`, { cache: 'no-cache' }); if (r.ok) ({ features, choose } = productFromCompare(await r.text(), group.name)); } catch { /* 比較表がなくても概要は出す */ } }
+  if (slug) { try { const r = await fetchLocalized(`docs/category-${slug}.md`, { cache: 'no-cache' }); if (r.ok) ({ features, choose } = productFromCompare(await r.text(), group.name)); } catch { /* 比較表がなくても概要は出す */ } }
   const figures = [...group.all].sort((a, b) => (a.reference.role === 'overview' ? -1 : 0) - (b.reference.role === 'overview' ? -1 : 0) || (a.reference.step ?? 99) - (b.reference.step ?? 99));
   const catHref = '#/c/' + encodeURIComponent(group.overview.reference.domain || 'その他') + '/' + encodeURIComponent(category);
-  modal(group.name, `<div class="product-summary">
+  modal(taxonomyLabel('product', group.name), `<div class="product-summary">
     ${description ? `<p class="ps-lead">${esc(description)}</p>` : ''}
     ${oss}
     ${features.length ? `<h4>観点別の特徴</h4><dl class="ps-features">${features.map(([k, v]) => `<dt>${inline(k)}</dt><dd>${inline(v)}</dd>`).join('')}</dl>` : ''}
     ${choose ? `<h4>こんなときに選ぶ</h4><p>${inline(choose)}</p>` : ''}
     <h4>この製品の図 <small>${figures.length}</small></h4>
-    <ul class="ps-figures">${figures.map(e => `<li${e.id === KEY ? ' class="on"' : ''}><a href="#/m/${encodeURIComponent(e.id)}/struct">${e.reference.role === 'overview' ? '概要　' : e.reference.step ? e.reference.step + '. ' : ''}${esc(e.name)}</a></li>`).join('')}</ul>
-    <p class="ps-more"><a href="${catHref}">「${esc(category)}」で、ほかの製品と比べる →</a></p>
+    <ul class="ps-figures">${figures.map(e => `<li${e.id === KEY ? ' class="on"' : ''}><a href="#/m/${encodeURIComponent(e.id)}/struct">${e.reference.role === 'overview' ? ui('概要　', 'Overview: ') : e.reference.step ? e.reference.step + '. ' : ''}${esc(e.name)}</a></li>`).join('')}</ul>
+    <p class="ps-more"><a href="${catHref}">${esc(ui(`「${category}」で、ほかの製品と比べる →`, `Compare with other products in ${taxonomyLabel('category', category, 'en')} →`))}</a></p>
   </div>`);
 }
 function miniMarkdown(md) {
@@ -954,7 +973,7 @@ function miniMarkdown(md) {
   for (let i = 0; i < lines.length; i++) {
     const l = lines[i];
     if (/^#\s/.test(l)) continue; // 先頭の題名は分類ページの見出しと重なる
-    if (/^#{2,3}\s/.test(l)) { out.push(`<h3>${inline(l.replace(/^#+\s*/, ''))}</h3>`); continue; }
+    if (/^#{2,3}\s/.test(l)) { out.push(`<h3>${inline(l.replace(/^#+\s*/, '').replace(/\s+<!-- ddd-anchor:[^\s<>]+ -->$/, ''))}</h3>`); continue; }
     if (/^\|/.test(l)) {
       const rows = []; while (i < lines.length && /^\|/.test(lines[i])) rows.push(lines[i++]); i--;
       const cells = r => r.replace(/^\||\|$/g, '').split('|').map(c => c.trim());
@@ -971,16 +990,16 @@ async function loadCategoryCompare(category) {
   const slug = CATEGORY_DOCS[category], box = $('cat-compare');
   if (!slug || !box) return;
   try {
-    const r = await fetch(`docs/category-${slug}.md`, { cache: 'no-cache' });
+    const r = await fetchLocalized(`docs/category-${slug}.md`, { cache: 'no-cache' });
     if (!r.ok) return;
-    box.innerHTML = `<h2>違い</h2>${miniMarkdown(await r.text())}`;
+    box.innerHTML = `<h2>${ui('違い')}</h2>${miniMarkdown(await r.text())}`;
     box.hidden = false;
   } catch {}
 }
 /* ヘッダーには図の名前ではなく、分類の階層を出す（名前は詳細パネルとタブに出ている） */
 function modelCrumb() {
   const ref = REGISTRY.find(r => r.id === KEY)?.reference;
-  return ref?.domain ? [ref.domain, ref.category].filter(Boolean).join(' › ') : '';
+  return ref?.domain ? [taxonomyLabel('domain', ref.domain), taxonomyLabel('category', ref.category)].filter(Boolean).join(' › ') : '';
 }
 function hideCategoryPage() {
   if (!document.body.classList.contains('cat-mode')) return;
@@ -1018,19 +1037,19 @@ function filterLibrary() {
     d.classList.toggle('show-h', active);
   });
   $('my-models').hidden = !(mineSel || (active && $('mlist').querySelector('.mitem:not([hidden])')));
-  $('lib-domain-name').textContent = mineSel ? '自分の設計' : active ? '検索結果' : (LIB_SEL.domain || 'モデル一覧');
+  $('lib-domain-name').textContent = mineSel ? ui('自分の設計') : active ? ui('検索結果') : (LIB_SEL.domain ? taxonomyLabel('domain', LIB_SEL.domain) : ui('モデル一覧'));
   const n = new Set([...document.querySelectorAll('#library .lib-domain:not([hidden]) .mitem:not([hidden]), #my-models:not([hidden]) .mitem:not([hidden])')].map(a => a.getAttribute('href'))).size;
   $('lib-domain-count').textContent = n;
   const empty = !n;
   let note = $('reference-list').querySelector('.lib-empty');
-  if (empty && !note) $('reference-list').insertAdjacentHTML('beforeend', '<p class="lib-empty sub">該当するモデルはありません</p>');
+  if (empty && !note) $('reference-list').insertAdjacentHTML('beforeend', `<p class="lib-empty sub">${ui('該当するモデルはありません', 'No matching models')}</p>`);
   else if (!empty && note) note.remove();
   if ($('tag-count')) $('tag-count').textContent = '';
   // 使っている絞り込み条件だけを検索欄の下に小さく出す
-  const conds = [...(LIB_SEL.kind ? [[KIND_SHORT[LIB_SEL.kind] || LIB_SEL.kind, 'data-lib-kind=""']] : []), ...tags.map(t => [t, `data-tag="${esc(t)}"`])];
+  const conds = [...(LIB_SEL.kind ? [[ui(KIND_SHORT[LIB_SEL.kind]) || taxonomyLabel('kind', LIB_SEL.kind), 'data-lib-kind=""']] : []), ...tags.map(t => [taxonomyLabel('tags', t), `data-tag="${esc(t)}"`])];
   $('lib-filter-n').hidden = !conds.length; $('lib-filter-n').textContent = conds.length;
   $('lib-active').hidden = !conds.length;
-  $('lib-active').innerHTML = conds.map(([label, attr]) => `<button type="button" class="lib-cond" ${attr} aria-label="${esc(label)} の条件を外す">${esc(label)} <span aria-hidden="true">×</span></button>`).join('');
+  $('lib-active').innerHTML = conds.map(([label, attr]) => `<button type="button" class="lib-cond" ${attr} aria-label="${esc(ui(label + " の条件を外す", "Remove filter: " + label))}">${esc(label)} <span aria-hidden="true">×</span></button>`).join('');
 }
 /* ラベル（提供形態・提供元）で絞り込む。複数選ぶとすべてを持つものだけ */
 const REF_DOMAINS = ['データ処理', 'データ保存', '分析基盤・DWH', 'メタデータ・ガバナンス', 'AI・新技術', 'コンテナ基盤', '運用基盤', 'アプリケーション基盤', '車載・エッジ'];
@@ -1048,7 +1067,7 @@ const TAG_KIND = t => DELIVERY.includes(t) ? 'tk-' + ({ OSS: 'oss', 商用サー
 function renderTagFilter() {
   const count = new Map();
   for (const e of REGISTRY) for (const t of e.tags || []) count.set(t, (count.get(t) || 0) + 1);
-  const chip = t => `<button type="button" class="mtag ${TAG_KIND(t)} ${LIB_TAGS.has(t) ? 'on' : ''}" data-tag="${esc(t)}" aria-pressed="${LIB_TAGS.has(t)}">${esc(t)} <small>${count.get(t)}</small></button>`;
+  const chip = t => `<button type="button" class="mtag ${TAG_KIND(t)} ${LIB_TAGS.has(t) ? 'on' : ''}" data-tag="${esc(t)}" aria-pressed="${LIB_TAGS.has(t)}">${esc(taxonomyLabel('tags', t))} <small>${count.get(t)}</small></button>`;
   const delivery = DELIVERY.filter(t => count.has(t)), orgs = [...count.keys()].filter(t => !DELIVERY.includes(t)).sort((a, b) => count.get(b) - count.get(a) || a.localeCompare(b));
   const main = ['OSS', '商用サービス', 'クラウドマネージド', '概念', 'パターン'].filter(t => count.has(t));
   const more = [...delivery.filter(t => !main.includes(t)), ...orgs];
@@ -1071,20 +1090,21 @@ function pickModel() {
 
 function renderSidebar() {
   /* 図の表示（構成図のツールバーのプルダウン）：ビュー・モード・フロアなど */
-  $('modes').innerHTML = MODES.map(([k, n, count], i) => {
+  $('modes').innerHTML = MODES.map(([k, key, count], i) => {
+    const n = ui(key);
     const c = k === 'compare' ? CMPR?.changes.length : count;
     return `<button role="menuitemradio" aria-checked="${st.mode === k}" data-mode="${k}" class="${st.mode === k ? 'on' : ''}" title="${n}（${i + 1}）"><span>${n}<kbd>${i + 1}</kbd></span>${c ? `<small>${c}</small>` : ''}</button>`;
   }).join('');
-  $('mode-cur').textContent = MODES.find(([k]) => k === st.mode)?.[1] || '';
-  $('views').innerHTML = VIEWS.map(v => { const vi = Views.info(M, v); return `<button role="menuitemradio" aria-checked="${st.view === v}" data-viewmode="${esc(v)}" class="${st.view === v ? 'on' : ''}" title="${esc(vi.label)}（${esc(vi.sub)}）・V キーで切替"><b>${esc(vi.label)}</b><small>${esc(vi.sub)}</small></button>`; }).join('');
-  $('view-cur').textContent = Views.info(M, st.view).short;
+  $('mode-cur').textContent = ui(MODES.find(([k]) => k === st.mode)?.[1] || '');
+  $('views').innerHTML = VIEWS.map(v => { const vi = localizedViewInfo(v); return `<button role="menuitemradio" aria-checked="${st.view === v}" data-viewmode="${esc(v)}" class="${st.view === v ? 'on' : ''}" title="${esc(ui(vi.label))}（${esc(ui(vi.sub))}）・V キーで切替"><b>${esc(ui(vi.label))}</b><small>${esc(ui(vi.sub))}</small></button>`; }).join('');
+  $('view-cur').textContent = localizedViewInfo(st.view).short;
   $('views').closest('.tb-menu').hidden = VIEWS.length < 2; // 切り替える先がなければ出さない
   const tiers = VW().tiers;
   const levels = new Set([...diagramLayout().floors.values()].map(f => f.level));
   $('spread-floors').closest('label').hidden = st.dimension === '2' || levels.size < 2;
   $('floors').innerHTML = tiers.map(t => `<label><input type="checkbox" data-tier="${esc(t.id)}" ${st.hidden.has(t.id) ? '' : 'checked'}> ${esc(t.label)}</label>`).join('');
   const hiddenN = tiers.filter(t => st.hidden.has(t.id)).length;
-  $('opts-cur').textContent = [hiddenN ? `${hiddenN} フロア非表示` : '', st.nbr && st.sel ? '周辺のみ' : ''].filter(Boolean).join('・');
+  $('opts-cur').textContent = [hiddenN ? ui(`${hiddenN} フロア非表示`, `${hiddenN} hidden`) : '', st.nbr && st.sel ? ui('周辺のみ') : ''].filter(Boolean).join('・');
   $('nbr').checked = st.nbr;
   $('nbr').disabled = !st.sel;
   $('minimap').checked = st.minimap;
@@ -1098,29 +1118,29 @@ function contextLegend() {
   const kinds = [...new Set(groups.map(g => g.kind))];
   const KIND = { cloud: 'クラウド', region: 'リージョン', vpc: 'VPC', vnet: 'VNet', vcn: 'VCN', az: 'AZ', subnet: 'サブネット', cluster: 'クラスタ', namespace: 'Namespace', nodegroup: '実行ノード', datacenter: 'データセンター', parallel: '並列に実行' };
   const providerButtons = provs.map(p => {
-    const label = esc(Catalog.PROVIDERS[p].label), marker = `<b class="sw" style="background:${Catalog.PROVIDERS[p].color}"></b>`;
+    const label = esc(ui(Catalog.PROVIDERS[p].label, p === 'oss' ? 'Open source' : undefined)), marker = `<b class="sw" style="background:${Catalog.PROVIDERS[p].color}"></b>`;
     if (!groups.some(g => ['cloud', 'datacenter'].includes(g.kind) && g.provider === p)) return `<span>${marker}${label}</span>`;
-    return `<button type="button" class="legend-toggle" data-legend-provider="${esc(p)}" aria-pressed="${state.clouds && !state.hiddenProviders.includes(p)}" aria-label="${label} の領域" title="${label} の領域を表示・非表示"${state.clouds ? '' : ' disabled'}>${marker}${label}</button>`;
+    return `<button type="button" class="legend-toggle" data-legend-provider="${esc(p)}" aria-pressed="${state.clouds && !state.hiddenProviders.includes(p)}" aria-label="${ui(`${label} の領域`, `${label} area`)}" title="${ui(`${label} の領域を表示・非表示`, `Show or hide the ${label} area`)}"${state.clouds ? '' : ' disabled'}>${marker}${label}</button>`;
   }).join('');
   return (provs.length ? '<span class="lg-sep" aria-hidden="true"></span>' + providerButtons : '') +
     (kinds.length ? '<span class="lg-sep" aria-hidden="true"></span>' + kinds.map(k => {
-      const label = esc(KIND[k] || k), marker = `<b class="fr fr-${esc(k)}"></b>`;
+      const label = esc(ui(KIND[k] || k)), marker = `<b class="fr fr-${esc(k)}"></b>`;
       if (k === 'cloud' || k === 'datacenter') return `<span>${marker}${label}</span>`;
-      return `<button type="button" class="legend-toggle" data-legend-kind="${esc(k)}" aria-pressed="${!state.hiddenKinds.includes(k)}" aria-label="${label} の境界" title="${label} の境界を表示・非表示">${marker}${label}</button>`;
+      return `<button type="button" class="legend-toggle" data-legend-kind="${esc(k)}" aria-pressed="${!state.hiddenKinds.includes(k)}" aria-label="${ui(`${label} の境界`, `${label} boundary`)}" title="${ui(`${label} の境界を表示・非表示`, `Show or hide the ${label} boundary`)}">${marker}${label}</button>`;
     }).join('') : '');
 }
 
 function visibilityLegend() {
   const s = legendCurrent(), groups = VW().groups || [], timings = new Set(VW().links.map(linkTiming));
-  const button = (key, label, title) => `<button type="button" class="legend-toggle" data-legend-toggle="${key}" aria-pressed="${s[key]}" title="${title}">${label}</button>`;
-  return '<span class="lg-sep" aria-hidden="true"></span><span>表示：</span>' +
-    button('labels', '部品名', '部品名を表示・非表示。選択中やホバー中は表示します') +
-    ((st.dimension !== '2' || VW().platform2D) && Object.values(VW().nodes).some(n => n.management?.type) ? button('management', '管理区分', '管理区分バッジを表示・非表示') : '') +
-    (groups.some(g => ['cloud', 'datacenter'].includes(g.kind)) ? button('clouds', 'クラウド領域', 'クラウドとデータセンターの領域を表示・非表示') : '') +
-    (timings.has(true) ? button('sync', '<i></i>同期', '同期の接続を表示・非表示。種別未指定の接続は常に表示') : '') +
-    (timings.has(false) ? button('async', '<i class="dash"></i>非同期', '非同期の接続を表示・非表示。種別未指定の接続は常に表示') : '') +
-    `<button type="button" class="legend-toggle" data-legend-toggle="minimap" aria-pressed="${st.minimap}" title="ミニマップを表示・非表示">ミニマップ</button>` +
-    '<button type="button" class="legend-toggle" data-legend-toggle="reset" title="表示設定を初期状態に戻す">すべて表示</button>';
+  const button = (key, label, title) => `<button type="button" class="legend-toggle" data-legend-toggle="${key}" aria-pressed="${s[key]}" title="${ui(title)}">${label}</button>`;
+  return `<span class="lg-sep" aria-hidden="true"></span><span>${ui('表示：', 'Show:')}</span>` +
+    button('labels', ui('部品名'), '部品名を表示・非表示。選択中やホバー中は表示します') +
+    ((st.dimension !== '2' || VW().platform2D) && Object.values(VW().nodes).some(n => n.management?.type) ? button('management', ui('管理区分'), '管理区分バッジを表示・非表示') : '') +
+    (groups.some(g => ['cloud', 'datacenter'].includes(g.kind)) ? button('clouds', ui('クラウド領域'), 'クラウドとデータセンターの領域を表示・非表示') : '') +
+    (timings.has(true) ? button('sync', `<i></i>${ui('同期')}`, '同期の接続を表示・非表示。種別未指定の接続は常に表示') : '') +
+    (timings.has(false) ? button('async', `<i class="dash"></i>${ui('非同期')}`, '非同期の接続を表示・非表示。種別未指定の接続は常に表示') : '') +
+    `<button type="button" class="legend-toggle" data-legend-toggle="minimap" aria-pressed="${st.minimap}" title="${ui('ミニマップを表示・非表示', 'Show or hide the minimap')}">${ui('ミニマップ', 'Minimap')}</button>` +
+    `<button type="button" class="legend-toggle" data-legend-toggle="reset" title="${ui('表示設定を初期状態に戻す', 'Reset diagram visibility')}">${ui('すべて表示', 'Show all')}</button>`;
 }
 
 /* ================= 統計・凡例 ================= */
@@ -1133,14 +1153,14 @@ const count = (o, s) => Object.values(o).filter(r => r.status === s).length;
 function renderStats() {
   document.querySelector('.stage').classList.toggle('scenario-active', st.mode === 'scenario');
   let h = '';
-  if (st.mode === 'struct') h = stat('ノード', Object.keys(M.nodes).length) + stat('同期 / 非同期', `${M.links.filter(l => l.sync).length} / ${M.links.filter(l => !l.sync).length}`) + stat('指摘', ISSUES.length, ISSUES.length, 'review-issues') + stat('点検', GATES.pass ? '合格' : '不合格', !GATES.pass, 'review-gates');
+  if (st.mode === 'struct') h = stat(ui('ノード'), Object.keys(M.nodes).length) + stat(ui('同期 / 非同期'), `${M.links.filter(l => l.sync).length} / ${M.links.filter(l => !l.sync).length}`) + stat(ui('指摘'), ISSUES.length, ISSUES.length, 'review-issues') + stat(ui('点検'), GATES.pass ? ui('合格', 'Pass') : ui('不合格', 'Fail'), !GATES.pass, 'review-gates');
   if (st.mode === 'struct' && ENTRY.reference) {
     const { nodes, links } = VW();
-    h = stat('構成部品', Object.keys(nodes).length) + stat('接続', links.length);
+    h = stat(ui('構成部品'), Object.keys(nodes).length) + stat(ui('接続'), links.length);
   }
-  if (st.mode === 'scenario' && M.scenarios?.length) { const sc = M.scenarios[st.scen], p = syncP95(sc); h = stat('シナリオ', sc.label) + stat('ステップ', `${st.step + 1} / ${sc.steps.length}`) + (PIPE || ENTRY.reference ? '' : stat('同期経路 p95 合計', `${p} ms`, p > 1000)); }
+  if (st.mode === 'scenario' && M.scenarios?.length) { const sc = M.scenarios[st.scen], p = syncP95(sc); h = stat(ui('シナリオ'), sc.label) + stat(ui('ステップ'), `${st.step + 1} / ${sc.steps.length}`) + (PIPE || ENTRY.reference ? '' : stat('同期経路 p95 合計', `${p} ms`, p > 1000)); }
   if (st.mode === 'fail') { const r = Analyze.impact(M, st.down); h = stat('停止', st.down.length, st.down.length) + stat('影響', r.impacted.length, r.impacted.length) + stat('滞留', r.delayed.length) + stat('止まるシナリオ', `${r.brokenScenarios.length} / ${M.scenarios?.length || 0}`, r.brokenScenarios.length); }
-  if (st.mode === 'lint') h = stat('重大', ISSUES.filter(i => i.sev === 'high').length, 1) + stat('注意', ISSUES.filter(i => i.sev === 'mid').length) + stat('無効にしたルール', S.disabledRules.length);
+  if (st.mode === 'lint') h = stat(ui('重大', 'High'), ISSUES.filter(i => i.sev === 'high').length, 1) + stat(ui('注意', 'Warning'), ISSUES.filter(i => i.sev === 'mid').length) + stat(ui('無効にしたルール', 'Disabled rules'), S.disabledRules.length);
   if (st.mode === 'metric') { const vs = Object.values(M.nodes).map(n => n.metrics?.[st.metric]).filter(v => v != null), sum = ['cost', 'duration'].includes(st.metric); h = stat('指標', METRICS.find(x => x[0] === st.metric)[1]) + (vs.length ? stat(sum ? '合計' : '最大', fmt(st.metric, sum ? vs.reduce((a, b) => a + b, 0) : Math.max(...vs))) : ''); }
   if (st.mode === 'evidence') { const all = { ...CLS.nodes, ...CLS.links }; h = stat('事実', count(all, 'fact')) + stat('主張', count(all, 'claim')) + stat('不明', count(all, 'unknown'), count(all, 'unknown')) + stat('ずれ', CLS.drifts.length, CLS.drifts.length) + stat('網羅率', `${COV.total ? Math.round(COV.covered / COV.total * 100) : 100}%`, COV.covered < COV.total); }
   if (st.mode === 'req') h = Object.entries(REQ_KIND).map(([k, n]) => stat(n, M.requirements.filter(q => q.kind === k).length)).join('');
@@ -1159,7 +1179,7 @@ function renderStats() {
   const first = active.find(l => l.id === st.edge) || active[0];
   const caption = first ? `<span class="route-caption"><strong>${esc(edgeAction(first))}</strong> · ${esc(projection.nodes[first.from].label)} → ${esc(projection.nodes[first.to].label)}${timingLabel(first) ? ' · ' + timingLabel(first) : ''}${active.length > 1 ? `（ほか${active.length - 1}接続）` : ''}</span>` : '';
   $('legend').classList.toggle('edge-selected', !!(st.edge && caption));
-  $('legend').innerHTML = caption + (ENTRY.reference ? (caption ? '' : '<span>矢印を選ぶと処理内容を表示します</span>') : leg[st.mode] || '') + contextLegend() + visibilityLegend();
+  $('legend').innerHTML = caption + (ENTRY.reference ? (caption ? '' : `<span>${ui('矢印を選ぶと処理内容を表示します')}</span>`) : leg[st.mode] || '') + contextLegend() + visibilityLegend();
 }
 $('legend').addEventListener('click', event => {
   const button = event.target.closest('[data-legend-toggle], [data-legend-provider], [data-legend-kind]');
@@ -1190,17 +1210,17 @@ function syncP95(sc) {
 }
 
 /* ================= パネル ================= */
-const tag = s => `<span class="tag st-${esc(s)}">${esc(Analyze.STATUS[s])}</span>`;
+const tag = s => `<span class="tag st-${esc(s)}">${esc(Analyze.statusLabel(s, ui))}</span>`;
 function evidenceRef(ref, label = ref) {
   return ref ? `<button type="button" class="review-link" data-ref="${esc(ref)}">${esc(label)}</button>` : esc(label || '');
 }
-const evList = ev => (ev || []).map(e => `<div class="ev"><span class="mono">${esc(e.type)}</span> ${evidenceRef(e.ref, e.at || e.ref)}${e.quote ? `<blockquote>${esc(e.quote)}</blockquote>` : ''}${e.says ? ` <span class="mono acc-t">says ${esc(JSON.stringify(e.says))}</span>` : ''}</div>`).join('') || '<div class="sub">根拠なし</div>';
-const none = '<div class="sub">なし</div>';
+const evList = ev => (ev || []).map(e => `<div class="ev"><span class="mono">${esc(e.type)}</span> ${evidenceRef(e.ref, e.at || e.ref)}${e.quote ? `<blockquote>${esc(e.quote)}</blockquote>` : ''}${e.says ? ` <span class="mono acc-t">says ${esc(JSON.stringify(e.says))}</span>` : ''}</div>`).join('') || `<div class="sub">${ui('根拠なし', 'No evidence')}</div>`;
+const none = `<div class="sub">${ui('なし', 'None')}</div>`;
 const itemButton = (attr, value, html, active = false) => `<button type="button" class="item review-item${active ? ' on' : ''}" data-${attr}="${esc(value)}"${active ? ' aria-current="true"' : ''}>${html}</button>`;
 const relatedIssues = (nodes, links) => ISSUES.map((i, k) => ({ i, k })).filter(({ i }) =>
   i.nodes?.some(n => nodes.includes(n)) || i.links?.some(l => links.includes(l)));
 const issueContent = i => `<span class="tag ${esc(i.sev)}">${esc(i.title)}</span><span class="review-message">${esc(i.msg)}</span>`;
-const issueDetails = issues => issues.length ? '<h4>関連する指摘</h4>' + issues.map(({ i, k }) => itemButton('issue', k, issueContent(i))).join('') : '';
+const issueDetails = issues => issues.length ? `<h4>${ui('関連する指摘', 'Related findings')}</h4>` + issues.map(({ i, k }) => itemButton('issue', k, issueContent(i))).join('') : '';
 
 function findingContext(issue) {
   const nodes = (issue.nodes || []).filter(id => M.nodes[id]);
@@ -1210,8 +1230,8 @@ function findingContext(issue) {
   return `<div class="finding-context"><div class="row">
     ${nodes.map(id => `<button class="b small" data-sel="${esc(id)}">${esc(M.nodes[id].label)}</button>`).join('')}
     ${links.map(l => `<button class="b small" data-edge="${esc(l.id)}">${esc(linkLabel(l))}</button>`).join('')}</div>
-    ${sources.size ? '<h4>関連する根拠</h4>' + [...sources].map(ref => `<div>${evidenceRef(ref)}</div>`).join('') : ''}
-    <button class="b small" data-act="assist-finding">AI に対応を相談</button></div>`;
+    ${sources.size ? `<h4>${ui('関連する根拠', 'Related evidence')}</h4>` + [...sources].map(ref => `<div>${evidenceRef(ref)}</div>`).join('') : ''}
+    <button class="b small" data-act="assist-finding">${ui('AI に対応を相談', 'Ask AI about this finding')}</button></div>`;
 }
 
 function mentionsName(text, name) {
@@ -1287,7 +1307,7 @@ function nodeDetail(id) {
     <div class="row"><button class="b small" data-focus="${esc(id)}">この部品に寄る（F）</button><button class="b small ${st.nbr ? 'on' : ''}" data-nbr>周辺だけ表示（N）</button><button class="b small" data-sel="">選択を解除</button></div>
     ${issueDetails(iss)}
     ${c ? `<div class="row">${tag(c.status)}<span class="sub m0">${esc(c.why)}</span></div>` : ''}
-    <table class="kv"><tr><td>台数</td><td>${esc(n.replicas ?? '—')}</td></tr>${n.parallel ? `<tr><td>並列数</td><td>${esc(n.parallel)}（同じ実行単位が並列に動く）</td></tr>` : ''}${n.slots ? `<tr><td>同時 Task</td><td>${esc(n.slots)}（例）</td></tr>` : ''}${n.partitions ? `<tr><td>分割数</td><td>${esc(n.partitions)}（例）</td></tr>` : ''}${Object.entries(n.metrics || {}).map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(fmt(k, v))}</td></tr>`).join('')}</table>
+    <table class="kv"><tr><td>${ui('台数', 'Replicas')}</td><td>${esc(n.replicas ?? '—')}</td></tr>${n.parallel ? `<tr><td>${ui('並列数', 'Parallel instances')}</td><td>${esc(n.parallel)}${ui('（同じ実行単位が並列に動く）', ' (identical execution units running in parallel)')}</td></tr>` : ''}${n.slots ? `<tr><td>${ui('同時 Task', 'Concurrent tasks')}</td><td>${esc(n.slots)}${ui('（例）', ' (example)')}</td></tr>` : ''}${n.partitions ? `<tr><td>${ui('分割数', 'Partitions')}</td><td>${esc(n.partitions)}${ui('（例）', ' (example)')}</td></tr>` : ''}${Object.entries(n.metrics || {}).map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(fmt(k, v))}</td></tr>`).join('')}</table>
     <h4>根拠</h4>${evList(n.evidence)}
     <h4>呼び出し元</h4>${ins.map(l => itemButton('edge', l.id, ln(l), st.edge === l.id)).join('') || none}
     <h4>呼び出し先</h4>${outs.map(l => itemButton('edge', l.id, ln(l), st.edge === l.id)).join('') || none}
@@ -1306,21 +1326,21 @@ function evidencePanel() {
     ...Object.entries(CLS.reqs).map(([id, r]) => ['req', id, id, r]),
   ].filter(([, id, , r]) => r.status === 'unknown' && !acknowledged.has(id));
   const gateLinks = {
-    COVERAGE: COV.missing.map(x => evidenceRef(x.ref, `${x.label}（${x.kind}）`)),
+    COVERAGE: COV.missing.map(x => evidenceRef(x.ref, ui(`${x.label}（${x.kind}）`, `${x.label} (${x.kind})`))),
     BROKEN_REF: COV.broken.map(x => evidenceRef(x.ref, `${x.label} → ${x.ref}`)),
     HIGH_ISSUES: high.map(({ i, k }) => itemButton('issue', k, issueContent(i))),
-    UNKNOWN_ACK: unknownItems.map(([attr, id, label]) => itemButton(attr, id, esc(`${label}（${id}）`))),
+    UNKNOWN_ACK: unknownItems.map(([attr, id, label]) => itemButton(attr, id, esc(ui(`${label}（${id}）`, `${label} (${id})`)))),
     REQ_TRACE: (M.requirements || []).filter(q => !(q.nodes?.length || q.links?.length || q.scenario)).map(q => itemButton('req', q.id, esc(`${q.id} ${q.title}`))),
   };
-  return `<h3>根拠と確度</h3><div class="sub">すべての要素に根拠を付け、実装（IaC・コード・実環境）で裏が取れたものだけを「事実」とする。合否は点検（gates）で判定。</div>
-    <h4 id="review-gates" tabindex="-1">点検 ${GATES.pass ? '<span class="tag ok">合格</span>' : '<span class="tag high">不合格</span>'}</h4>
-    ${GATES.results.map(r => `<details class="gate" data-gate="${esc(r.id)}"${openGates.has(r.id) ? ' open' : ''}><summary><span class="tag ${r.pass ? 'ok' : 'high'}">${r.pass ? 'OK' : 'NG'}</span>${esc(r.label)} <span class="sub">${esc(r.detail)}</span></summary>${r.items.map((x, i) => `<div class="gate-result">${gateLinks[r.id]?.[i] || esc(x)}</div>`).join('') || '<p class="sub">該当なし</p>'}</details>`).join('')}
-    <h4>網羅率 ${COV.covered} / ${COV.total}</h4><div class="bar" style="width:${COV.total ? COV.covered / COV.total * 100 : 100}%"></div>
-    ${COV.missing.map(x => `<div class="item"><span class="tag mid">未対応</span>${esc(x.label)} <span class="sub">${esc(x.kind)}</span></div>`).join('')}
-    <h4>ずれ</h4>${CLS.drifts.map(d => `<div class="item">${tag('drift')}<p>${esc(d.msg)}</p></div>`).join('') || none}
-    <h4>不明（登録済み）</h4>${(M.unknowns || []).map(u => `<div class="item"><b class="mono">${esc(u.id)}</b> ${esc(u.text)} <span class="sub">${esc((u.refs || []).join(', '))}</span>${u.evidence?.length ? evList(u.evidence) : ''}</div>`).join('') || none}
-    <h4>主張（設計書の記述のみ）</h4>${list('claim')}
-    <details class="gate"><summary>逆引き索引（参照先 → 要素）</summary>${Object.entries(IDX.byRef).map(([k, ids]) => `<p>${evidenceRef(k)}<br>→ ${esc(ids.join(', '))}</p>`).join('')}</details>`;
+  return `<h3>${ui('根拠と確度', 'Evidence and confidence')}</h3><div class="sub">${ui('すべての要素に根拠を付け、実装（IaC・コード・実環境）で裏が取れたものだけを「事実」とする。合否は点検（gates）で判定。', 'Attach evidence to each element. Only items verified against IaC, code, or the actual environment count as facts. Checks determine whether the model passes.')}</div>
+    <h4 id="review-gates" tabindex="-1">${ui('点検', 'Checks')} <span class="tag ${GATES.pass ? 'ok' : 'high'}">${GATES.pass ? ui('合格', 'Pass') : ui('不合格', 'Fail')}</span></h4>
+    ${GATES.results.map(r => `<details class="gate" data-gate="${esc(r.id)}"${openGates.has(r.id) ? ' open' : ''}><summary><span class="tag ${r.pass ? 'ok' : 'high'}">${r.pass ? ui('OK', 'Pass') : ui('NG', 'Fail')}</span>${esc(r.label)} <span class="sub">${esc(r.detail)}</span></summary>${r.items.map((x, i) => `<div class="gate-result">${gateLinks[r.id]?.[i] || esc(x)}</div>`).join('') || `<p class="sub">${ui('該当なし', 'None')}</p>`}</details>`).join('')}
+    <h4>${ui('網羅率', 'Coverage')} ${COV.covered} / ${COV.total}</h4><div class="bar" style="width:${COV.total ? COV.covered / COV.total * 100 : 100}%"></div>
+    ${COV.missing.map(x => `<div class="item"><span class="tag mid">${ui('未対応', 'Not covered')}</span>${esc(x.label)} <span class="sub">${esc(x.kind)}</span></div>`).join('')}
+    <h4>${ui('ずれ', 'Discrepancies')}</h4>${CLS.drifts.map(d => `<div class="item">${tag('drift')}<p>${esc(d.msg)}</p></div>`).join('') || none}
+    <h4>${ui('不明（登録済み）', 'Recorded unknowns')}</h4>${(M.unknowns || []).map(u => `<div class="item"><b class="mono">${esc(u.id)}</b> ${esc(u.text)} <span class="sub">${esc((u.refs || []).join(', '))}</span>${u.evidence?.length ? evList(u.evidence) : ''}</div>`).join('') || none}
+    <h4>${ui('主張（設計書の記述のみ）', 'Claims (design documents only)')}</h4>${list('claim')}
+    <details class="gate"><summary>${ui('逆引き索引（参照先 → 要素）', 'Reverse index (reference → element)')}</summary>${Object.entries(IDX.byRef).map(([k, ids]) => `<p>${evidenceRef(k)}<br>→ ${esc(ids.join(', '))}</p>`).join('')}</details>`;
 }
 
 function reqPanel() {
@@ -1410,7 +1430,7 @@ function edgeDetail(l) {
 function renderPanel() {
   let h = '';
   if (st.mode === 'struct') h = st.sel ? nodeDetail(st.sel) : `<h3>${esc(M.name)}</h3><div class="sub">${(M.sources || []).map(sourceLink).join(' ') || (ENTRY.local ? 'ブラウザに読み込んだモデル' : '')}</div>
-      ${M.description ? `<p>${esc(M.description)}</p>` : ''}${ENTRY.reference && M.scenarios?.length ? '<button type="button" class="b on" data-mode="scenario">処理の流れを見る</button>' : ''}${referenceDetails()}<p>構成図の左上の「モード」「表示」で表示モードやフロアを切り替え、部品をクリックすると詳細を表示します。上の検索（<kbd>/</kbd>）で部品・ID・根拠の参照先を探せます。</p>
+      ${M.description ? `<p>${esc(M.description)}</p>` : ''}${ENTRY.reference && M.scenarios?.length ? `<button type="button" class="b on" data-mode="scenario">${ui('処理の流れを見る', 'View the scenario')}</button>` : ''}${referenceDetails()}<p>${ui('構成図の左上の「モード」「表示」で表示モードやフロアを切り替え、部品をクリックすると詳細を表示します。上の検索（', 'Use Mode and Display above the diagram to change modes or floors. Select a component to see its details. Use search (')}<kbd>/</kbd>${ui('）で部品・ID・根拠の参照先を探せます。', ') to find components, IDs, and evidence references.')}</p>
       ${reviewMemos()}`;
   if (st.mode === 'scenario') {
     if (!M.scenarios?.length) h = '<h3>シナリオ</h3><div class="sub">このモデルにはシナリオがありません。</div>';
@@ -1430,7 +1450,7 @@ function renderPanel() {
       <h4>処理が滞留する（非同期）</h4>${r.delayed.map(id => `<div class="item" data-sel="${esc(id)}">${esc(M.nodes[id].label)}</div>`).join('') || none}
       <h4>止まるユースケース</h4>${r.brokenScenarios.map(s => `<div class="item"><span class="tag high">停止</span>${esc(s.label)}</div>`).join('') || none}`;
   }
-  if (st.mode === 'lint') h = `<h3 id="review-issues" tabindex="-1">指摘 ${ISSUES.length} 件</h3><div class="sub">モデルにルールを当てた結果。クリックで該当箇所を強調。ルールは設定で個別に無効化できます。</div><div data-review-list>` +
+  if (st.mode === 'lint') h = `<h3 id="review-issues" tabindex="-1">${ui(`指摘 ${ISSUES.length} 件`, `Findings (${ISSUES.length})`)}</h3><div class="sub">${ui('モデルにルールを当てた結果。クリックで該当箇所を強調。ルールは設定で個別に無効化できます。', 'Select a finding to highlight the affected elements. You can disable individual rules in Settings.')}</div><div data-review-list>` +
     ISSUES.map((i, k) => itemButton('issue', k, issueContent(i), st.issue === k) +
       (st.issue === k ? findingContext(i) : '')).join('') + '</div>';
   if (st.mode === 'metric') {
@@ -1525,7 +1545,7 @@ function setDimension(dimension, redraw = true) {
   for (const button of document.querySelectorAll('[data-dimension]'))
     button.setAttribute('aria-pressed', String(button.dataset.dimension === dimension));
   $('spread-floors').checked = st.expanded;
-  document.querySelector('.tb-group[aria-label="ドラッグの操作"]').hidden = flat;
+  document.querySelector('[data-toolbar-drag]').hidden = flat;
   document.querySelectorAll('[data-view]:not([data-view="reset"])').forEach(b => { b.hidden = flat; });
   if (redraw) draw();
 }
@@ -1534,12 +1554,12 @@ function setDrag(mode) {
   else drag3D = mode;
   scene.setDragMode(mode);
   document.querySelectorAll('button[data-drag]').forEach(b => { b.classList.toggle('on', b.dataset.drag === mode); b.setAttribute('aria-pressed', b.dataset.drag === mode); });
-  $('hint').textContent = st.dimension === '2' ? 'ドラッグ：移動 ／ ホイール：拡大縮小' : mode === 'rotate' ? 'ドラッグ：回転 ／ 右ドラッグ：移動 ／ ホイール：拡大縮小' : 'ドラッグ：移動 ／ 右ドラッグ：回転 ／ ホイール：拡大縮小';
+  $('hint').textContent = st.dimension === '2' ? ui('ドラッグ：移動 ／ ホイール：拡大縮小', 'Drag to pan · Scroll to zoom') : mode === 'rotate' ? ui('ドラッグ：回転 ／ 右ドラッグ：移動 ／ ホイール：拡大縮小', 'Drag to rotate · Right-drag to pan · Scroll to zoom') : ui('ドラッグ：移動 ／ 右ドラッグ：回転 ／ ホイール：拡大縮小', 'Drag to pan · Right-drag to rotate · Scroll to zoom');
 }
 
 /* トースト通知 */
 let toastT;
-function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 2600); }
+function toast(msg) { const t = $('toast'); t.textContent = ui(msg); t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 2600); }
 
 /* ================= 検索 ================= */
 const SEARCH = [
@@ -1549,7 +1569,7 @@ const SEARCH = [
   ...(M.scenarios || []).map((s, i) => ({ t: 'scenario', id: i, label: s.label, sub: 'シナリオ', key: s.label })),
   ...Object.entries(IDX.byRef).map(([ref, ids]) => ({ t: 'ref', id: ref, label: ref, sub: `→ ${ids.slice(0, 4).join(', ')}${ids.length > 4 ? '…' : ''}`, key: ref, sel: ids.find(x => M.nodes[x]) || ids.map(x => M.links.find(l => l.id === x)?.from).find(Boolean) })),
   // 他のモデルへも検索から移動できる（一覧をたどらずに済む）
-  ...REGISTRY.filter(r => r.id !== KEY).map(r => ({ t: 'model', id: r.id, label: r.name || r.id, sub: [r.reference?.category, ...(r.tags || [])].filter(Boolean).join('・') || (r.local ? 'ローカル' : '設計モデル'), key: `${r.name || ''} ${r.id} ${r.reference?.domain || ''} ${r.reference?.kind || ''} ${r.reference?.category || ''} ${(r.tags || []).join(' ')}` })),
+  ...REGISTRY.filter(r => r.id !== KEY).map(r => ({ t: 'model', id: r.id, label: r.name || r.id, sub: [taxonomyLabel('category', r.reference?.category), ...taxonomyLabels('tags', r.tags || [])].filter(Boolean).join(ui('・', ', ')) || (r.local ? ui('ローカル', 'Local') : ui('設計モデル', 'Design model')), key: `${r.name || ''} ${r.id} ${r.reference?.domain || ''} ${r.reference?.kind || ''} ${r.reference?.category || ''} ${(r.tags || []).join(' ')} ${taxonomyLabel('domain', r.reference?.domain) ?? ''} ${taxonomyLabel('kind', r.reference?.kind) ?? ''} ${taxonomyLabel('category', r.reference?.category) ?? ''} ${taxonomyLabels('tags', r.tags || []).join(' ')}` })),
 ];
 const T_LABEL = { node: '部品', link: '接続', req: '要件', scenario: 'シナリオ', ref: '根拠', model: 'モデル' };
 let qHits = [], qIdx = 0;
@@ -1561,7 +1581,7 @@ function search(q) {
 function renderHits() {
   const box = $('qres');
   box.hidden = !qHits.length && !$('q').value.trim();
-  box.innerHTML = qHits.length ? qHits.map((x, i) => `<div class="hit ${i === qIdx ? 'on' : ''}" role="option" aria-selected="${i === qIdx}" data-hit="${i}"><span class="tag">${T_LABEL[x.t]}</span><b>${esc(x.label)}</b><small>${esc(x.sub)}</small></div>`).join('') : '<div class="sub pad">見つかりません</div>';
+  box.innerHTML = qHits.length ? qHits.map((x, i) => `<div class="hit ${i === qIdx ? 'on' : ''}" role="option" aria-selected="${i === qIdx}" data-hit="${i}"><span class="tag">${ui(T_LABEL[x.t])}</span><b>${esc(x.label)}</b><small>${esc(x.sub)}</small></div>`).join('') : `<div class="sub pad">${ui("見つかりません", "No results")}</div>`;
 }
 function openHit(x) {
   $('q').value = ''; qHits = []; renderHits(); $('qres').hidden = true; $('q').blur();
@@ -1593,25 +1613,25 @@ function exportPng() {
 }
 async function exportReport() {
   if (!ENTRY.reference) await ensureComparison();
-  const ok = b => b ? '合格' : '不合格', line = s => String(s).replace(/\|/g, '\\|');
+  const ok = b => b ? ui('合格', 'Pass') : ui('不合格', 'Fail'), line = s => String(s).replace(/\|/g, '\\|');
   const md = [
-    `# ${M.name} レビューレポート`, '', `- モデル：\`${KEY}\`${M.sources?.length ? `（${M.sources.join(', ')}）` : ''}`, `- 生成：${new Date().toLocaleString('ja-JP')}`,
-    `- 点検：**${ok(GATES.pass)}** ／ 網羅率 ${COV.covered} / ${COV.total} ／ 指摘 ${ISSUES.length} 件 ／ ずれ ${CLS.drifts.length} 件`, '',
-    '## 点検', '', '| 結果 | 項目 | 詳細 |', '|---|---|---|', ...GATES.results.map(r => `| ${r.pass ? 'OK' : 'NG'} | ${line(r.label)} | ${line(r.detail)} |`), '',
+    ui(`# ${M.name} レビューレポート`, `# ${M.name} Review Report`), '', `${ui("- モデル：", "- Model: ")}\`${KEY}\`${M.sources?.length ? ui(`（${M.sources.join(', ')}）`, ` (${M.sources.join(', ')})`) : ''}`, `${ui("- 生成：", "- Generated: ")}${new Date().toLocaleString(ui('ja-JP', 'en-US'))}`,
+    `${ui("- 点検：", "- Checks: ")}**${ok(GATES.pass)}**${ui(" ／ 網羅率 ", " · Coverage ")}${COV.covered} / ${COV.total}${ui(" ／ 指摘 ", " · Findings ")}${ISSUES.length}${ui(" 件 ／ ずれ ", " · Discrepancies ")}${CLS.drifts.length}${ui(" 件", "")}`, '',
+    ui('## 点検', '## Checks'), '', ui('| 結果 | 項目 | 詳細 |', '| Result | Check | Details |'), '|---|---|---|', ...GATES.results.map(r => `| ${r.pass ? ui('OK', 'Pass') : ui('NG', 'Fail')} | ${line(r.label)} | ${line(r.detail)} |`), '',
     ...GATES.results.filter(r => !r.pass && r.items.length).flatMap(r => [`### ${r.label}`, ...r.items.map(x => `- ${x}`), '']),
-    '## 指摘', '', ...(ISSUES.length ? ISSUES.map(i => `- **${i.sev === 'high' ? '重大' : '注意'}｜${i.title}**：${i.msg}`) : ['なし']), '',
-    '## 不明（登録済み）', '', ...((M.unknowns || []).length ? M.unknowns.map(u => `- \`${u.id}\` ${u.text}（${(u.refs || []).join(', ')}）`) : ['なし']), '',
-    ...(M.requirements?.length ? ['## 要件', '', '| ID | 種類 | 内容 | 確度 |', '|---|---|---|---|', ...M.requirements.map(q => `| ${q.id} | ${REQ_KIND[q.kind] || q.kind} | ${line(q.title)} | ${Analyze.STATUS[CLS.reqs[q.id].status]} |`), ''] : []),
-    ...(CMPR ? [`## 比較（${CMP.label} → 現在）`, '', ...CMPR.changes.map(c => `- ${{ added: '＋', removed: '－', changed: '～' }[c.kind]} ${c.msg}`), ''] : []),
-    '---', `共有リンク：${location.origin}${location.pathname}${routeHash(true)}`, '',
+    ui('## 指摘', '## Findings'), '', ...(ISSUES.length ? ISSUES.map(i => `- **${i.sev === 'high' ? ui('重大', 'High') : ui('注意', 'Warning')}${ui('｜', ' | ')}${i.title}**${ui('：', ': ')}${i.msg}`) : [ui('なし', 'None')]), '',
+    ui('## 不明（登録済み）', '## Recorded unknowns'), '', ...((M.unknowns || []).length ? M.unknowns.map(u => `- \`${u.id}\` ${u.text}${ui(`（${(u.refs || []).join(', ')}）`, ` (${(u.refs || []).join(', ')})`)}`) : [ui('なし', 'None')]), '',
+    ...(M.requirements?.length ? [ui('## 要件', '## Requirements'), '', ui('| ID | 種類 | 内容 | 確度 |', '| ID | Type | Requirement | Confidence |'), '|---|---|---|---|', ...M.requirements.map(q => `| ${q.id} | ${REQ_KIND[q.kind] ? ui(REQ_KIND[q.kind]) : q.kind} | ${line(q.title)} | ${Analyze.statusLabel(CLS.reqs[q.id].status, ui)} |`), ''] : []),
+    ...(CMPR ? [ui(`## 比較（${CMP.label} → 現在）`, `## Comparison (${CMP.label} → current)`), '', ...CMPR.changes.map(c => `- ${{ added: '＋', removed: '－', changed: '～' }[c.kind]} ${c.msg}`), ''] : []),
+    '---', `${ui("共有リンク：", "Share link: ")}${location.origin}${location.pathname}${routeHash(true)}`, '',
   ].join('\n');
   download(`${KEY}-report.md`, new Blob([md], { type: 'text/markdown' }));
-  toast('レポートを書き出しました');
+  toast(ui('レポートを書き出しました', 'Report exported'));
 }
 async function share() {
   const url = `${location.origin}${location.pathname}${routeHash(true)}`;
   try { await navigator.clipboard.writeText(url); toast('今の画面（視点を含む）のリンクをコピーしました'); }
-  catch { prompt('このリンクをコピーしてください', url); }
+  catch { prompt(ui('このリンクをコピーしてください'), url); }
 }
 
 /* ================= ファイル読み込み（モデル / 比較対象） ================= */
@@ -1622,8 +1642,8 @@ async function readFile(file, target = fileTarget) {
   const text = await file.text();
   let r;
   try { r = target === 'compare' ? L.saveCompare(KEY, text, file.name) : L.saveLocal(text, file.name); }
-  catch (e) { return modal('読み込めませんでした', `<p>YAML として解釈できませんでした。</p><pre class="code">${esc(e.message)}</pre>`); }
-  if (r.errors) return modal('読み込めませんでした', `<p>モデルの形式に問題があります。</p><ul>${r.errors.map(x => `<li>${esc(x)}</li>`).join('')}</ul><p class="sub">形式は docs/model-schema.md を参照してください。</p>`);
+  catch (e) { return modal(ui('読み込めませんでした'), `<p>${ui('YAML として解釈できませんでした。')}</p><pre class="code">${esc(e.message)}</pre>`); }
+  if (r.errors) return modal(ui('読み込めませんでした'), `<p>${ui('モデルの形式に問題があります。')}</p><ul>${r.errors.map(x => `<li>${esc(x)}</li>`).join('')}</ul><p class="sub">${ui('形式は docs/model-schema.md を参照してください。')}</p>`);
   if (target === 'compare') { location.hash = `#/m/${KEY}/compare`; location.reload(); }
   else location.hash = `#/m/${r.id}/evidence`;
 }
@@ -1642,7 +1662,7 @@ let lastFocus;
 function setComparisonFull(on) {
   $('modal').classList.toggle('compare-full', on);
   $('compare-fullscreen').setAttribute('aria-pressed', String(on));
-  $('compare-fullscreen').textContent = on ? '全画面を終了' : '全画面で比較';
+  $('compare-fullscreen').textContent = on ? ui("全画面を終了", "Exit fullscreen") : ui('全画面で比較');
 }
 function exitComparisonFull() {
   setComparisonFull(false);
@@ -1670,7 +1690,7 @@ function closeModal() {
 
 function openReferenceComparison() {
   if (!peers.length || PREVIEW) return;
-  modal('アーキテクチャ比較', '');
+  modal(ui(ui('アーキテクチャ比較')), '');
   $('modal').classList.add('reference-comparison');
   const models = new Map([[KEY, M]]);
   renderReferenceComparison($('modal-body'), ENTRY, peers, async entry => {
@@ -1685,22 +1705,22 @@ function openReferenceComparison() {
 const SHORTCUTS = [['/', '検索'], ['D', '3D / 2D を切り替え'], ['R / M', 'ドラッグを回転 / 移動に切り替え'], ['F', '選択中の部品に寄る'], ['N', '選択中の部品の周辺だけ表示'], ['Esc', '選択解除・閉じる'],
   ['1〜' + MODES.length, '表示モードの切り替え'], ['← / →', 'シナリオのステップ'], ['↑ / ↓', 'ステップ・指摘一覧で項目間を移動'], ['V', 'ビュー（論理 / 物理サービス / 物理ネットワーク）の切り替え'], ['[', 'サイドバーの開閉'], ['?', 'このヘルプ']];
 function openHelp(welcome) {
-  if (welcome) return modal('DeepDiverDown へようこそ', `
-    <p>構成図で部品と接続をたどり、モデルの根拠や点検結果を確認できます。</p>
+  if (welcome) return modal(ui('DeepDiverDown へようこそ', 'Welcome to DeepDiverDown'), `
+    <p>${ui('構成図で部品と接続をたどり、モデルの根拠や点検結果を確認できます。', 'Explore the components, connections, sources, and checks for a model.')}</p>
     <div class="welcome-actions">
-      <button class="b on" data-act="review-start">構成図を見る</button>
+      <button class="b on" data-act="review-start">${ui('構成図を見る', 'Open diagram')}</button>
       ${M.scenarios?.length ? '<button class="b" data-act="review-scenario">処理の流れを見る</button>' : ''}
-      ${ENTRY.reference ? '' : '<button class="b" data-act="review-issues">指摘を見る</button><button class="b" data-act="review-gates">点検結果を見る</button>'}
+      ${ENTRY.reference ? '' : `<button class="b" data-act="review-issues">${ui('指摘を見る', 'View findings')}</button><button class="b" data-act="review-gates">${ui('点検結果を見る', 'View checks')}</button>`}
     </div>
-    <p class="sub">モデルはサイドバーから選べます。操作方法は「ヘルプ」で確認できます。</p>`);
-  modal('ヘルプ', `
-    <h4>基本の使い方</h4><ol class="steps-list">
-      <li>左のサイドバーでモデルを選び、構成図の左上の「ビュー」「モード」「表示」で見え方を切り替える</li><li>3D 図をドラッグで回転・移動、ホイールで拡大縮小（上のツールバーで回転／移動を切替）</li>
-      <li>部品をクリックすると右のパネルに詳細・根拠・関連する指摘が出る</li><li>「根拠と確度」で点検の合否と未確認の箇所を確認する</li></ol>
-    <h4>確度の見方</h4><div class="row wrap">${['fact', 'claim', 'unknown', 'drift'].map(s => tag(s)).join('')}</div>
-    <p class="sub">事実＝実装で確認／主張＝設計書の記述のみ／不明＝根拠なし／ずれ＝資料どうしが食い違う</p>
-    <h4>ショートカット</h4><table class="kv">${SHORTCUTS.map(([k, v]) => `<tr><td><kbd>${k}</kbd></td><td>${v}</td></tr>`).join('')}</table>
-    <h4>モデルを試す</h4><p>YAML ファイルを画面にドラッグ＆ドロップするか「開く」から読み込むと、その場で表示・点検します（ブラウザ内に保存。外部には送信しません）。</p>`);
+    <p class="sub">${ui('モデルはサイドバーから選べます。操作方法は「ヘルプ」で確認できます。', 'Choose a model from the sidebar. See Help for controls and shortcuts.')}</p>`);
+  modal(ui('ヘルプ'), `
+    <h4>${ui('基本の使い方', 'Getting started')}</h4><ol class="steps-list">
+      <li>${ui('左のサイドバーでモデルを選び、構成図の左上の「ビュー」「モード」「表示」で見え方を切り替える', 'Pick a model in the sidebar. Use View, Mode, and Display above the diagram to change what you see.')}</li><li>${ui('3D 図をドラッグで回転・移動、ホイールで拡大縮小（上のツールバーで回転／移動を切替）', 'Drag to rotate or pan a 3D diagram. Scroll to zoom. Use the toolbar to change drag modes.')}</li>
+      <li>${ui('部品をクリックすると右のパネルに詳細・根拠・関連する指摘が出る', 'Select a component to see its details, sources, and findings in the right panel.')}</li><li>${ui('「根拠と確度」で点検の合否と未確認の箇所を確認する', 'Open Evidence and confidence to see check results and unverified details.')}</li></ol>
+    <h4>${ui('確度の見方', 'How to read confidence labels')}</h4><div class="row wrap">${['fact', 'claim', 'unknown', 'drift'].map(s => tag(s)).join('')}</div>
+    <p class="sub">${ui('事実＝実装で確認／主張＝設計書の記述のみ／不明＝根拠なし／ずれ＝資料どうしが食い違う', 'Fact: verified in implementation. Claim: only documented. Unknown: no evidence. Drift: conflicting sources.')}</p>
+    <h4>${ui('ショートカット', 'Keyboard shortcuts')}</h4><table class="kv">${SHORTCUTS.map(([k, v]) => `<tr><td><kbd>${k}</kbd></td><td>${ui(v)}</td></tr>`).join('')}</table>
+    <h4>${ui('モデルを試す', 'Open your own model')}</h4><p>${ui('YAML ファイルを画面にドラッグ＆ドロップするか「開く」から読み込むと、その場で表示・点検します（ブラウザ内に保存。外部には送信しません）。', 'Drop a YAML file or use Open YAML to inspect a model. It stays in your browser and is not uploaded.')}</p>`);
 }
 
 function focusPanel(target) {
@@ -1754,9 +1774,9 @@ function openEvidenceRef(ref) {
     const value = attr === 'scen' ? M.scenarios?.findIndex(s => s.id === id) : id;
     return attr && value !== -1 ? itemButton(attr, value, esc(entry.label || id)) : `<p>${esc(entry?.label || id)}</p>`;
   });
-  modal('根拠の参照先', `<p class="mono evidence-address">${esc(ref)}</p>
+  modal(ui('根拠の参照先'), `<p class="mono evidence-address">${esc(ref)}</p>
     ${sectionInfo ? `<p>${esc(sectionInfo.id)} ${esc(sectionInfo.title)}</p>` : ''}
-    ${source ? `<a href="${esc(docReaderHref(source) || source)}" target="_blank" rel="noopener">参照資料を開く</a>` : ''}
+    ${source ? `<a href="${esc(docReaderHref(source) || source)}" target="_blank" rel="noopener">${ui('参照資料を開く')}</a>` : ''}
     ${owners.length ? '<h4>この参照先に紐付く要素</h4>' + owners.join('') : ''}`);
 }
 
@@ -1777,58 +1797,59 @@ async function loadAboutInto(box) {
     const res = await fetch('about.html', { cache: 'no-cache' });
     if (!res.ok) throw new Error(String(res.status));
     const doc = new DOMParser().parseFromString(await res.text(), 'text/html');
+    localizeStaticFragment(doc.documentElement);
     const parts = ABOUT_SECTIONS.map(([id, title]) => {
       const section = doc.getElementById(id);
       if (!section) return '';
       const body = section.cloneNode(true);
       body.querySelector('h2')?.remove();
       body.querySelectorAll('a[target="_blank"]').forEach(a => a.setAttribute('rel', 'noopener noreferrer'));
-      return `<details class="set-acc"><summary>${esc(title)}</summary><div class="set-acc-body">${body.innerHTML}</div></details>`;
+      return `<details class="set-acc"><summary>${esc(ui(title, { author: 'Author and links' }[id] || section.querySelector('h2')?.textContent))}</summary><div class="set-acc-body">${body.innerHTML}</div></details>`;
     }).join('');
     const latest = doc.querySelector('#history time')?.getAttribute('datetime');
     const date = latest ? latest.replace(/^(\d+)-0?(\d+)-0?(\d+)$/, '$1年$2月$3日') : '';
-    box.innerHTML = parts + `<p class="set-ver">${date ? `最終更新 ${esc(date)}　` : ''}<a href="about.html" target="_blank" rel="noopener noreferrer">サイト情報のページを開く</a></p>`;
+    box.innerHTML = parts + `<p class="set-ver">${date ? ui(`最終更新 ${esc(date)}　`, `Last updated ${esc(latest)} · `) : ''}<a href="about.html" target="_blank" rel="noopener noreferrer">${ui('サイト情報のページを開く', 'Open the About page')}</a></p>`;
   } catch {
-    box.innerHTML = '<p class="set-ver">規約などを読み込めませんでした。<a href="about.html" target="_blank" rel="noopener noreferrer">サイト情報のページを開く</a></p>';
+    box.innerHTML = `<p class="set-ver">${ui('規約などを読み込めませんでした。', 'Could not load site information. ')}<a href="about.html" target="_blank" rel="noopener noreferrer">${ui('サイト情報のページを開く', 'Open the About page')}</a></p>`;
   }
 }
 
 function openSettings() {
   const rules = Analyze.RULES;
-  const row = (title, help, control) => `<div class="set-row"><div class="set-text"><div class="set-t">${title}</div>${help ? `<div class="set-h">${help}</div>` : ''}</div><div class="set-ctl">${control}</div></div>`;
-  const select = (name, label, options, cur) => `<select name="${name}" aria-label="${label}">${options.map(([v, n]) => `<option value="${v}" ${cur === v ? 'selected' : ''}>${n}</option>`).join('')}</select>`;
-  const group = t => `<h4 class="set-group">${t}</h4>`;
+  const row = (title, help, control) => `<div class="set-row"><div class="set-text"><div class="set-t">${ui(title)}</div>${help ? `<div class="set-h">${ui(help)}</div>` : ''}</div><div class="set-ctl">${control}</div></div>`;
+  const select = (name, label, options, cur) => `<select name="${name}" aria-label="${ui(label)}">${options.map(([v, n]) => `<option value="${v}" ${cur === v ? 'selected' : ''}>${ui(n)}</option>`).join('')}</select>`;
+  const group = t => `<h4 class="set-group">${ui(t)}</h4>`;
   const panes = {
     display: group('外観')
       + row('テーマ', '', select('theme', 'テーマ', [['auto', 'OS に合わせる'], ['light', 'ライト'], ['dark', 'ダーク']], S.theme))
       + row('図のアクセントカラー', '処理の流れや選択中の部品・接続に使います。', select('viewAccent', '図のアクセントカラー', [['orange', 'オレンジ'], ['blue', 'ブルー']], S.viewAccent === 'orange' ? 'orange' : 'blue'))
-      + row('公式アイコンを使う', hasIcons ? '' : 'アイコンが同梱されていないため使えません。', `<label class="switch"><input type="checkbox" name="officialIcons" aria-label="公式アイコンを使う" ${S.officialIcons ? 'checked' : ''} ${hasIcons ? '' : 'disabled'}><span></span></label>`)
+      + row('公式アイコンを使う', hasIcons ? '' : 'アイコンが同梱されていないため使えません。', `<label class="switch"><input type="checkbox" name="officialIcons" aria-label="${ui('公式アイコンを使う')}" ${S.officialIcons ? 'checked' : ''} ${hasIcons ? '' : 'disabled'}><span></span></label>`)
       + group('図')
       + row('描画モード', '軽量・最軽量では、操作中のラベル配置とパケットの更新を間引きます。', select('renderMode', '描画モード', [['standard', '標準'], ['light', '軽量'], ['minimal', '最軽量']], S.renderMode))
-      + row('ラベルの大きさ', '', `<input type="range" name="labelScale" aria-label="ラベルの大きさ" min="0.8" max="1.5" step="0.05" value="${S.labelScale}"><output>${Math.round(S.labelScale * 100)}%</output>`)
-      + row('パケットの速さ', '', `<input type="range" name="packetSpeed" aria-label="パケットの速さ" min="0" max="3" step="0.25" value="${S.packetSpeed}"><output>${S.packetSpeed}×</output>`)
+      + row('ラベルの大きさ', '', `<input type="range" name="labelScale" aria-label="${ui('ラベルの大きさ')}" min="0.8" max="1.5" step="0.05" value="${S.labelScale}"><output>${Math.round(S.labelScale * 100)}%</output>`)
+      + row('パケットの速さ', '', `<input type="range" name="packetSpeed" aria-label="${ui('パケットの速さ')}" min="0" max="3" step="0.25" value="${S.packetSpeed}"><output>${S.packetSpeed}×</output>`)
       + row('2D の部品デザイン', '', select('nodeStyle2D', '2D の部品デザイン', [['card', 'ラベル一体型カード'], ['silhouette', '種類別のシルエット']], S.nodeStyle2D === 'silhouette' ? 'silhouette' : 'card'))
       + row('3D の部品デザイン', '', select('nodeStyle3D', '3D の部品デザイン', [['components', '形と色で部品を区別'], ['flow', 'フロアと接続を強調']], S.nodeStyle3D === 'flow' ? 'flow' : 'components')),
     controls: row('初期の表示', '', select('dimension', '初期の表示', [['3', '3D'], ['2', '2D']], S.dimension))
       + row('初期の視点', '', select('defaultView', '初期の視点', [['iso', '斜め'], ['top', '真上'], ['side', '横'], ['back', '裏側']], S.defaultView))
       + row('左ドラッグの既定', '', select('dragMode', '左ドラッグの既定', [['rotate', '回転'], ['pan', '移動']], S.dragMode))
-      + row('製品の特徴を自動で表示', '製品の概要図を開いたとき、その製品の特徴を表示します。同じ製品は、このタブで一度だけです。', `<label class="switch"><input type="checkbox" name="productIntro" aria-label="製品の特徴を自動で表示" ${S.productIntro !== false ? 'checked' : ''}><span></span></label>`),
+      + row('製品の特徴を自動で表示', '製品の概要図を開いたとき、その製品の特徴を表示します。同じ製品は、このタブで一度だけです。', `<label class="switch"><input type="checkbox" name="productIntro" aria-label="${ui('製品の特徴を自動で表示')}" ${S.productIntro !== false ? 'checked' : ''}><span></span></label>`),
     ai: row('実行先', 'AI 用ビューアでの対話・取り込み・指摘対応に使います。', select('aiProvider', '実行先', Object.entries(AI_PROVIDERS), S.aiProvider === 'codex' ? 'codex' : 'claude')),
     review: group('点検のしきい値')
-      + `<p class="set-h set-note">空欄の場合はモデルの設定を使います。</p>`
-      + row('許容する「ずれ」の件数', '', `<input type="number" name="maxDrift" aria-label="許容するずれの件数" min="0" value="${S.gates.maxDrift ?? ''}" placeholder="${M.gates?.maxDrift ?? 0}">`)
-      + row('許容する重大な指摘の件数', '', `<input type="number" name="maxHigh" aria-label="許容する重大な指摘の件数" min="0" value="${S.gates.maxHigh ?? ''}" placeholder="${M.gates?.maxHigh ?? 0}">`)
-      + `<details class="set-acc"><summary>指摘ルール <small>${rules.length} 件</small></summary><div class="set-acc-body rules">${rules.map(r => `<label class="chk"><input type="checkbox" name="rule" value="${r.id}" ${S.disabledRules.includes(r.id) ? '' : 'checked'}> <span class="tag ${r.sev}">${r.sev === 'high' ? '重大' : '注意'}</span>${esc(r.title)} <small class="mono mute">${r.id}${r.for ? ' / ' + r.for : ''}</small></label>`).join('')}</div></details>`
-      + `<div class="set-action"><button type="button" class="b on" data-act="reload">再読み込みして点検に反映</button></div>`,
+      + `<p class="set-h set-note">${ui('空欄の場合はモデルの設定を使います。')}</p>`
+      + row('許容する「ずれ」の件数', '', `<input type="number" name="maxDrift" aria-label="${ui('許容するずれの件数')}" min="0" value="${S.gates.maxDrift ?? ''}" placeholder="${M.gates?.maxDrift ?? 0}">`)
+      + row('許容する重大な指摘の件数', '', `<input type="number" name="maxHigh" aria-label="${ui('許容する重大な指摘の件数')}" min="0" value="${S.gates.maxHigh ?? ''}" placeholder="${M.gates?.maxHigh ?? 0}">`)
+      + `<details class="set-acc"><summary>${ui('指摘ルール')} <small>${ui(`${rules.length} 件`, String(rules.length))}</small></summary><div class="set-acc-body rules">${rules.map(r => `<label class="chk"><input type="checkbox" name="rule" value="${r.id}" ${S.disabledRules.includes(r.id) ? '' : 'checked'}> <span class="tag ${r.sev}">${r.sev === 'high' ? ui('重大', 'High') : ui('注意', 'Warning')}</span>${esc(ui(r.title, r.titleEn))} <small class="mono mute">${r.id}${r.for ? ' / ' + r.for : ''}</small></label>`).join('')}</div></details>`
+      + `<div class="set-action"><button type="button" class="b on" data-act="reload">${ui('再読み込みして点検に反映')}</button></div>`,
     data: group('読み込んだモデル')
-      + `<div class="locals">${REGISTRY.filter(r => r.local).map(r => `<div class="item">${esc(r.name || r.id)} <button type="button" class="b small" data-rmlocal="${r.id}">削除</button></div>`).join('') || '<div class="set-h">ブラウザに読み込んだモデルはありません。</div>'}</div>`
+      + `<div class="locals">${REGISTRY.filter(r => r.local).map(r => `<div class="item">${esc(r.name || r.id)} <button type="button" class="b small" data-rmlocal="${r.id}">${ui('削除')}</button></div>`).join('') || `<div class="set-h">${ui('ブラウザに読み込んだモデルはありません。')}</div>`}</div>`
       + group('初期化')
-      + row('設定を初期値に戻す', '表示や点検の設定が対象です。モデルは消えません。', '<button type="button" class="b" data-act="reset-settings">初期化</button>'),
+      + row('設定を初期値に戻す', '表示や点検の設定が対象です。モデルは消えません。', `<button type="button" class="b" data-act="reset-settings">${ui('初期化')}</button>`),
     about: '<div id="about-body" class="set-about"><p class="set-ver">読み込み中…</p></div>',
   };
-  const nav = SETTINGS_PANES.map(([id, name, icon], i) => `${id === 'about' ? '<hr>' : ''}<button type="button" class="${i === 0 ? 'on' : ''}" data-pane="${id}"><svg viewBox="0 0 24 24" aria-hidden="true">${icon}</svg><span>${name}</span><i aria-hidden="true">›</i></button>`).join('');
-  const main = SETTINGS_PANES.map(([id, name, , lead], i) => `<section class="settings-pane" id="settings-${id}" data-pane-id="${id}" ${i === 0 ? '' : 'hidden'}><header><button type="button" class="settings-back" aria-label="設定の分類に戻る">‹ 設定</button><h3>${name}</h3><p>${lead}</p></header>${panes[id]}</section>`).join('');
-  modal('設定', `<form id="settings" class="settings" data-stage="list"><nav class="settings-nav" aria-label="設定の分類">${nav}</nav><div class="settings-main">${main}</div></form>`);
+  const nav = SETTINGS_PANES.map(([id, name, icon], i) => `${id === 'about' ? '<hr>' : ''}<button type="button" class="${i === 0 ? 'on' : ''}" data-pane="${id}"><svg viewBox="0 0 24 24" aria-hidden="true">${icon}</svg><span>${ui(name)}</span><i aria-hidden="true">›</i></button>`).join('');
+  const main = SETTINGS_PANES.map(([id, name, , lead], i) => `<section class="settings-pane" id="settings-${id}" data-pane-id="${id}" ${i === 0 ? '' : 'hidden'}><header><button type="button" class="settings-back" aria-label="${ui('設定の分類に戻る')}">‹ ${ui('設定')}</button><h3>${ui(name)}</h3><p>${ui(lead)}</p></header>${panes[id]}</section>`).join('');
+  modal(ui('設定'), `<form id="settings" class="settings" data-stage="list"><nav class="settings-nav" aria-label="${ui('設定の分類')}">${nav}</nav><div class="settings-main">${main}</div></form>`);
   $('modal').classList.add('settings-dialog');
   const f = $('settings');
   const showPane = id => {
@@ -1901,7 +1922,7 @@ document.addEventListener('click', e => {
     if (a === 'report') return exportReport();
     if (a === 'open') return pickFile('model');
     if (a === 'design' || a === 'assist-finding') {
-      modal('要件定義・設計', '<div id="design-editor"></div>');
+      modal(ui('要件定義・設計'), '<div id="design-editor"></div>');
       return openDesign($('design-editor'), { key: KEY, download, aiProvider: S.aiProvider,
         finding: a === 'assist-finding' ? ISSUES[st.issue] : undefined, base: M });
     }
@@ -2050,7 +2071,7 @@ $('viewer-title').textContent = M.name;
   let back = M.parent; try { back = JSON.parse(sessionStorage.getItem('ddd.back.' + KEY) || 'null') || back; } catch {}
   const up = $('mparent'), p = back?.model && REGISTRY.find(r => r.id === back.model);
   up.hidden = !p;
-  if (p) { up.href = `#/m/${encodeURIComponent(p.id)}/struct${back.node ? '?s=' + encodeURIComponent(back.node) : ''}`; up.textContent = `↑ ${p.name}`; up.title = '上位の図に戻る'; up.onclick = e => { e.preventDefault(); transitionTo(up.getAttribute('href'), 'out'); }; }
+  if (p) { up.href = `#/m/${encodeURIComponent(p.id)}/struct${back.node ? '?s=' + encodeURIComponent(back.node) : ''}`; up.textContent = `↑ ${p.name}`; up.title = ui('上位の図に戻る'); up.onclick = e => { e.preventDefault(); transitionTo(up.getAttribute('href'), 'out'); }; }
 }
 setDimension(st.dimension, false);
 // 製品の開閉は、人が見出しを押したときだけ覚える（検索で自動に開いたものは覚えない）
@@ -2191,6 +2212,23 @@ if (lab('perf-log')) {
   P.perfWrap(Object.getPrototypeOf(scene), ['begin', 'floor', 'group', 'platformEnvelope', 'link', 'node', 'mergeStatic', 'end', 'layoutLabels', 'placeLabels', 'labelHideSet', 'updateMinimapCamera', 'fastPatch'], 'scene.');
   const api = P.installReport({ select: (id, o) => select(id, o), draw: () => draw(), st, scene, nodeIds: () => Object.keys(VW().nodes), linkIds: () => VW().links.map(l => l.id) }); api.run = (n, pick) => P.perfSelectRun(api, n, pick);
 }
+document.addEventListener('ddd-languagechange', () => {
+  const cat = parseRoute().cat;
+  if (cat) void showCategoryPage(cat);
+  const about = $('about-body');
+  if (about?.closest('#settings[data-about-loaded]')) void loadAboutInto(about);
+  // Refresh diagnostics even when no authored locale bundle requires a page reload.
+  GATES = Analyze.gates(M, A, DOCS, OPTS);
+  ({ cls: CLS, cov: COV, issues: ISSUES } = GATES);
+  DIFF = Analyze.diff(M, A, ui);
+  if (CMP) CMPR = Analyze.compareModels(CMP.model, M, ui);
+  renderLibrary();
+  setDrag(drag3D);
+  draw();
+});
+prepareLanguageReload = () => {
+  if (!parseRoute().cat && !PREVIEW && ENTRY.reference) history.replaceState(history.state, '', routeHash(true));
+};
 draw();
 if (ROUTE.q.v) { const v = ROUTE.q.v.split('_').map(Number); if (v.length === 7 && v.every(Number.isFinite)) scene.setView({ p: v.slice(0, 3), t: v.slice(3, 6), z: v[6] }); }
 window.viewerLoading.ready();

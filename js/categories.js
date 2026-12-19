@@ -1,3 +1,5 @@
+import { ui } from './ui-language.js';
+
 // 分類ページの冒頭に出す説明。キーは分類名（分野をまたいで同じ名前は使っていない）。
 export const CATEGORY_INFO = {
   '取り込み': 'データベースや SaaS からデータを集め、分析基盤へ継続的に取り込む仕組みです。CDC（変更データの捕捉）とコネクター型の違いが見どころです。',
@@ -46,6 +48,58 @@ export const CATEGORY_INFO = {
   '自動運転・車載ソフトウェア': '車両の中で動くソフトウェアの層と、自動運転の処理です。',
   'エッジコンピューティング': '現場の機器の近くで処理し、クラウドと連携する仕組みです。',
 };
+
+const CATEGORY_INFO_EN = {
+  "取り込み": "These tools collect data from databases and SaaS applications and continuously load it into analytics systems. Compare change data capture (CDC) with connector-based approaches.",
+  "ストリーム処理": "Stream processing systems continuously aggregate and transform incoming events. Compare how they manage state, interpret time, and recover after failures.",
+  "バッチ・SQL エンジン": "These engines process large volumes of data in parallel through SQL or APIs. Some distribute work across machines; others optimize reads on one machine.",
+  "テーブル形式とカタログ": "Table formats and catalogs let engines work with files in object storage as tables, including updates and reads as of a particular point in time.",
+  "データカタログ": "Data catalogs describe what data exists, where it lives, and who can use it. Compare metadata collection, permissions, and lineage.",
+  "変換とオーケストレーション": "These systems transform ingested data and manage execution order and reruns.",
+  "クラウド分析基盤": "Compare cloud data warehouses and lakehouses that separate storage and compute, focusing on performance, sharing, and governance.",
+  "運用とガバナンス": "These mechanisms record how data flows so you can trace the impact of a change.",
+  "データ配置と読み取り": "Partitioning, sorting, and statistics can improve performance by reducing how much data a query reads.",
+  "ファイル形式": "Explore the physical file formats used for analytics data and how their contents are organized.",
+  "ファイル形式と圧縮": "See how compression choices affect read and write performance and storage requirements.",
+  "分散実行と保守": "Explore practical mechanisms such as distributed shuffles, data skew handling, and small-file maintenance.",
+  "テーブルフォーマットの詳細": "Explore newer table-format specifications and the structure of table metadata.",
+  "DWH 設計パターン": "Compare data warehouse table designs, from star schemas to Data Vault, and when to use them.",
+  "構成パターン": "Explore patterns for assembling an end-to-end data platform.",
+  "ユースケース": "See examples of architectures applied to specific business tasks.",
+  "AI エージェントと分析": "Explore how AI agents use data and documents for analysis.",
+  "AI・機械学習基盤": "These platforms manage machine learning features and models and make them available for inference.",
+  "データ保護とプライバシー": "Explore techniques for using data while reducing the risk of identifying individuals.",
+  "セマンティックとオントロジー": "Explore how these technologies define data meaning and represent it as a knowledge graph.",
+  "データ・分析のトレンド": "Explore emerging ideas in data and analytics.",
+  "OSS の新しいデータ・AI 技術": "Explore emerging open-source projects currently under investigation.",
+  "地理空間データ": "These systems store locations and shapes and support spatial search.",
+  "時系列データ": "These systems store large volumes of timestamped data and let you aggregate by time range.",
+  "オブジェクトストレージ": "These systems use S3-compatible APIs to store large volumes of data as objects.",
+  "ベクトルデータベース": "These databases represent text and images as numeric vectors and retrieve items with similar meaning.",
+  "分散データベース": "These databases distribute data across nodes and coordinate reads and writes to maintain consistency.",
+  "インメモリデータベース": "Explore databases designed for fast in-memory reads and writes, and how they persist data.",
+  "グラフデータベース": "These databases store and query relationships by following connections between nodes.",
+  "Kubernetes 系": "Explore Kubernetes and its distributions.",
+  "マネージド Kubernetes": "Cloud providers operate the Kubernetes control plane in these offerings.",
+  "その他のオーケストレーター": "Explore systems that schedule and manage containers without Kubernetes.",
+  "コンテナの自動スケーリング": "These systems scale container counts in response to load or events.",
+  "分散合意": "These mechanisms let multiple nodes agree on a shared state.",
+  "GitOps と継続的デリバリー": "These tools deploy by continually reconciling Kubernetes cluster state with Git.",
+  "GitOps・継続的デリバリー": "These tools deploy by continually reconciling the target environment with Git.",
+  "ネットワークとポリシー": "These systems control and observe traffic between containers.",
+  "オブザーバビリティ": "These systems collect metrics, logs, and traces to help you understand system behavior.",
+  "ポリシーとガバナンス": "These tools automatically check whether configurations and changes comply with policy.",
+  "ワークフロー実行": "These systems help long-running workflows make progress and recover after failures.",
+  "クラウドの容量とコスト": "Explore ways to reduce cloud costs, such as spot capacity.",
+  "IaC・構成管理": "These tools express infrastructure as code, then plan and apply changes.",
+  "リアルタイム通信と分散配信": "These systems deliver messages promptly to large numbers of connections.",
+  "自動運転・車載ソフトウェア": "Explore in-vehicle software layers and the processing used for autonomous driving.",
+  "エッジコンピューティング": "These systems process data near field devices and coordinate with the cloud."
+};
+
+export function categoryDescription(category, locale) {
+  return Object.hasOwn(CATEGORY_INFO, category) ? ui(CATEGORY_INFO[category], CATEGORY_INFO_EN[category], locale) : '';
+}
 
 // 「違い」の比較表を置いた分類（docs/category-<slug>.md）
 export const CATEGORY_DOCS = {

@@ -1,0 +1,1205 @@
+{
+  "name": "RisingWave: Hummock storage and compaction",
+  "description": "Trace writes from the shared buffer to SSTs, how Compactor organizes LSM levels, and how reads go through the cache to object storage.",
+  "reference": {
+    "objectives": [
+      "Explain how Hummock uses a row-oriented LSM tree and keeps a durable copy in object storage.",
+      "Trace writes (shared buffer → L0), compaction (L0 → L1 and higher levels), and reads (cache → object storage).",
+      "Recognize signs of compaction lag: write stalls from L0 sublevel buildup and accumulating tombstones."
+    ],
+    "sources": [
+      {
+        "title": "RisingWave · Storage overview",
+        "url": "https://docs.risingwave.com/store/overview"
+      },
+      {
+        "title": "RisingWave · Architecture",
+        "url": "https://docs.risingwave.com/get-started/architecture"
+      },
+      {
+        "title": "RisingWave · Data persistence",
+        "url": "https://docs.risingwave.com/reference/data-persistence"
+      },
+      {
+        "title": "RisingWave · Specific bottlenecks (compaction)",
+        "url": "https://docs.risingwave.com/performance/specific-bottlenecks"
+      },
+      {
+        "title": "RisingWave · Elastic disk cache",
+        "url": "https://docs.risingwave.com/get-started/disk-cache"
+      },
+      {
+        "title": "RisingWave · Hardware requirements",
+        "url": "https://docs.risingwave.com/deploy/hardware-requirements"
+      }
+    ]
+  },
+  "sources": [
+    "docs/reference-risingwave-hummock-compaction.md"
+  ],
+  "evidence": [
+    {
+      "type": "doc",
+      "ref": "docs/reference-risingwave-hummock-compaction.md#§1"
+    }
+  ],
+  "tiers": [
+    {
+      "id": "flow",
+      "label": "Hummock writes, compaction, and reads",
+      "z": 0,
+      "size": [
+        26,
+        10
+      ]
+    }
+  ],
+  "nodes": {
+    "writer": {
+      "label": "Compute (state writes)",
+      "kind": "worker",
+      "tier": "flow",
+      "x": 0,
+      "y": 1.5,
+      "parallel": "N",
+      "description": "Accumulates changes to operator state in an in-memory buffer and flushes them at checkpoints or other flush points.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-risingwave-hummock-compaction.md#§3"
+        }
+      ]
+    },
+    "buffer": {
+      "label": "Shared buffer (memory)",
+      "kind": "cache",
+      "tier": "flow",
+      "x": 6,
+      "y": 1.5,
+      "description": "Holds unpersisted changes. State updates stall when it reaches its limit. The default Uploader memory limit is 4 GB.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-risingwave-hummock-compaction.md#§3"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-risingwave-hummock-compaction.md#§6"
+        }
+      ]
+    },
+    "l0": {
+      "label": "L0 (SST key ranges can overlap)",
+      "kind": "file",
+      "tier": "flow",
+      "x": 12,
+      "y": 1.5,
+      "description": "All writes append data, and deletes are written as tombstones. New data enters L0.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-risingwave-hummock-compaction.md#§2"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-risingwave-hummock-compaction.md#§3"
+        }
+      ]
+    },
+    "levels": {
+      "label": "L1 and higher levels (sorted SSTs)",
+      "kind": "file",
+      "tier": "flow",
+      "x": 18,
+      "y": 1.5,
+      "description": "Compaction reorganizes key ranges and moves data into higher levels.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-risingwave-hummock-compaction.md#§2"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-risingwave-hummock-compaction.md#§4"
+        }
+      ]
+    },
+    "objstore": {
+      "label": "Object storage",
+      "kind": "db",
+      "tier": "flow",
+      "x": 18,
+      "y": 5,
+      "description": "Durable SST copies. OpenDAL provides access to S3, GCS, Azure Blob Storage, MinIO, and other stores.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-risingwave-hummock-compaction.md#§2"
+        }
+      ]
+    },
+    "meta": {
+      "label": "Meta (compaction task creation)",
+      "kind": "scheduler",
+      "tier": "flow",
+      "x": 12,
+      "y": 8.5,
+      "replicas": 2,
+      "description": "Creates compaction tasks, assigns them to Compactor, and updates metadata on completion.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-risingwave-hummock-compaction.md#§4"
+        }
+      ]
+    },
+    "compactor": {
+      "label": "Compactor",
+      "kind": "worker",
+      "tier": "flow",
+      "x": 18,
+      "y": 8.5,
+      "parallel": "N",
+      "description": "Merges SSTs and rewrites them to higher levels. It mainly uses CPU. A 2:1 ratio of Compute to Compactor cores is a guideline.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-risingwave-hummock-compaction.md#§4"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-risingwave-hummock-compaction.md#§6"
+        }
+      ]
+    },
+    "stall": {
+      "label": "Write-stall threshold",
+      "kind": "policy",
+      "tier": "flow",
+      "x": 6,
+      "y": 8.5,
+      "description": "Writes stall when the number of L0 sublevels exceeds the configured limit (for example, 301 sublevels against a limit of 300).",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-risingwave-hummock-compaction.md#§6"
+        }
+      ]
+    },
+    "reader": {
+      "label": "Reads (Get and Iter)",
+      "kind": "worker",
+      "tier": "flow",
+      "x": 0,
+      "y": 5,
+      "parallel": "N",
+      "description": "Get performs point lookups, for example for hash aggregation. Iter performs range scans, for example for hash joins. Tombstones and old versions affect Iter.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-risingwave-hummock-compaction.md#§5"
+        }
+      ]
+    },
+    "cache": {
+      "label": "Block and metadata caches",
+      "kind": "cache",
+      "tier": "flow",
+      "x": 8,
+      "y": 5,
+      "description": "In-memory block and metadata caches. An optional Elastic disk cache can sit between memory and object storage.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-risingwave-hummock-compaction.md#§5"
+        }
+      ]
+    }
+  },
+  "links": [
+    {
+      "id": "flush",
+      "from": "writer",
+      "to": "buffer",
+      "label": "Buffer the changes",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-risingwave-hummock-compaction.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "upload",
+      "from": "buffer",
+      "to": "l0",
+      "label": "Write SSTs at the checkpoint",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-risingwave-hummock-compaction.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "compact-in",
+      "from": "l0",
+      "to": "compactor",
+      "label": "Read L0",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-risingwave-hummock-compaction.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "compact-out",
+      "from": "compactor",
+      "to": "levels",
+      "label": "Merge and rewrite",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-risingwave-hummock-compaction.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "task",
+      "from": "meta",
+      "to": "compactor",
+      "label": "Assign tasks",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-risingwave-hummock-compaction.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "save-l0",
+      "from": "l0",
+      "to": "objstore",
+      "label": "Store SSTs",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-risingwave-hummock-compaction.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "save-lv",
+      "from": "levels",
+      "to": "objstore",
+      "label": "Store SSTs",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-risingwave-hummock-compaction.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "watch",
+      "from": "meta",
+      "to": "stall",
+      "label": "Monitor the L0 sublevel count",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-risingwave-hummock-compaction.md#§6"
+        }
+      ]
+    },
+    {
+      "id": "stop",
+      "from": "stall",
+      "to": "writer",
+      "label": "Stall writes when the limit is exceeded",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-risingwave-hummock-compaction.md#§6"
+        }
+      ]
+    },
+    {
+      "id": "lookup",
+      "from": "reader",
+      "to": "cache",
+      "label": "Look up the block",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-risingwave-hummock-compaction.md#§5"
+        }
+      ]
+    },
+    {
+      "id": "miss",
+      "from": "cache",
+      "to": "objstore",
+      "label": "Fetch on a cache miss",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-risingwave-hummock-compaction.md#§5"
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "lsm",
+      "label": "Write, compaction, and read paths",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-risingwave-hummock-compaction.md#§3"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-risingwave-hummock-compaction.md#§4"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-risingwave-hummock-compaction.md#§5"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "flush",
+            "upload"
+          ],
+          "note": "Changes accumulate in the buffer and are written as SSTs to L0 at a checkpoint."
+        },
+        {
+          "links": [
+            "save-l0"
+          ],
+          "note": "Durable copies of SSTs stay in object storage."
+        },
+        {
+          "links": [
+            "task",
+            "compact-in",
+            "compact-out",
+            "save-lv"
+          ],
+          "note": "Compactor uses the task from Meta to merge L0 and rewrite data to higher levels."
+        },
+        {
+          "links": [
+            "lookup",
+            "miss"
+          ],
+          "note": "Reads check the cache first and fetch from object storage on a miss."
+        },
+        {
+          "links": [
+            "watch",
+            "stop"
+          ],
+          "note": "When compaction falls behind and L0 sublevels build up, writes stall."
+        }
+      ]
+    }
+  ],
+  "unknowns": [
+    {
+      "id": "UNK-01",
+      "text": "The reviewed sources do not detail SST file formats, level size ratios, or compaction selection algorithms.",
+      "refs": [
+        "levels",
+        "compactor"
+      ]
+    },
+    {
+      "id": "UNK-02",
+      "text": "Elastic disk cache is a premium feature introduced in v2.3.0. Entitlement for self-managed and managed deployments has not been verified for this example.",
+      "refs": [
+        "cache"
+      ]
+    },
+    {
+      "id": "UNK-03",
+      "text": "The documentation does not fully specify how the shared buffer and checkpoints interact, including the exact point at which SSTs are finalized. The diagram is schematic.",
+      "refs": [
+        "buffer"
+      ]
+    },
+    {
+      "id": "UNK-04",
+      "text": "The documentation does not specify node counts, node sizes, or version compatibility for this example.",
+      "refs": [
+        "writer"
+      ]
+    }
+  ],
+  "gates": {
+    "maxDrift": 0,
+    "maxHigh": 6
+  },
+  "implementations": [
+    {
+      "id": "aws-eks",
+      "label": "RisingWave on EKS with S3 and RDS for PostgreSQL",
+      "description": "An example that deploys RisingWave Frontend, Meta, Compute, and Compactor pods to EKS EC2 nodes, with S3 as the state store and RDS for PostgreSQL as the metadata store.",
+      "sources": [
+        {
+          "title": "RisingWave · Storage overview",
+          "url": "https://docs.risingwave.com/store/overview"
+        },
+        {
+          "title": "RisingWave · Specific bottlenecks (compaction)",
+          "url": "https://docs.risingwave.com/performance/specific-bottlenecks"
+        },
+        {
+          "title": "RisingWave · Elastic disk cache",
+          "url": "https://docs.risingwave.com/get-started/disk-cache"
+        },
+        {
+          "title": "RisingWave · Deploy on Kubernetes",
+          "url": "https://docs.risingwave.com/deploy/risingwave-kubernetes"
+        },
+        {
+          "title": "RisingWave · Hardware requirements",
+          "url": "https://docs.risingwave.com/deploy/hardware-requirements"
+        },
+        {
+          "title": "Amazon EKS managed node groups",
+          "url": "https://docs.aws.amazon.com/eks/latest/userguide/managed-node-groups.html"
+        },
+        {
+          "title": "IAM roles for service accounts",
+          "url": "https://docs.aws.amazon.com/eks/latest/userguide/iam-roles-for-service-accounts.html"
+        },
+        {
+          "title": "Amazon RDS for PostgreSQL",
+          "url": "https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/CHAP_PostgreSQL.html"
+        }
+      ],
+      "tiers": [
+        {
+          "id": "entry",
+          "label": "Users and external systems",
+          "kind": "origin",
+          "z": 2,
+          "size": [
+            18,
+            3
+          ]
+        },
+        {
+          "id": "control-plane",
+          "label": "AWS management and authentication",
+          "z": 1,
+          "size": [
+            18,
+            3
+          ]
+        },
+        {
+          "id": "processing",
+          "label": "RisingWave on EKS",
+          "z": 0,
+          "size": [
+            18,
+            3
+          ]
+        },
+        {
+          "id": "storage",
+          "label": "State and metadata storage",
+          "z": -1,
+          "size": [
+            18,
+            3
+          ]
+        }
+      ],
+      "nodes": {
+        "rw-aws-client": {
+          "label": "SQL client such as psql",
+          "kind": "client",
+          "tier": "entry",
+          "x": 1,
+          "y": 1.5,
+          "description": "Connects to Frontend using the PostgreSQL protocol.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-risingwave-hummock-compaction.md#§7"
+            }
+          ]
+        },
+        "rw-aws-eks": {
+          "label": "Amazon EKS / Kubernetes API",
+          "svc": "eks",
+          "kind": "service",
+          "tier": "control-plane",
+          "x": 3,
+          "y": 1.5,
+          "description": "Kubernetes control plane. Manages RisingWave Operator custom resources and pod placement.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the control plane; the customer uses the Kubernetes API and manages the Operator and cluster configuration."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-risingwave-hummock-compaction.md#§7"
+            }
+          ]
+        },
+        "rw-aws-iam": {
+          "label": "IAM role for the service account",
+          "svc": "iam",
+          "kind": "policy",
+          "tier": "control-plane",
+          "x": 9,
+          "y": 1.5,
+          "description": "Permissions for accessing S3 using the state store’s useServiceAccount option. The required permission list was not verified in the documentation.",
+          "management": {
+            "type": "customer",
+            "scope": "The customer configures service accounts and IAM roles and policies."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-risingwave-hummock-compaction.md#§7"
+            }
+          ]
+        },
+        "rw-aws-ec2": {
+          "label": "EC2 / EKS node group",
+          "svc": "ec2",
+          "kind": "host",
+          "tier": "processing",
+          "x": 15,
+          "y": 1.5,
+          "description": "EC2 instances in a managed node group run the RisingWave pods.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the EC2 infrastructure; the customer manages the node group, node count, and updates."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-risingwave-hummock-compaction.md#§7"
+            }
+          ]
+        },
+        "rw-aws-frontend": {
+          "label": "Frontend Pod",
+          "kind": "service",
+          "tier": "processing",
+          "x": 1,
+          "y": 1.5,
+          "parallel": "N",
+          "description": "Accepts and plans SQL and runs batch queries.",
+          "management": {
+            "type": "customer",
+            "scope": "The customer manages RisingWave placement, configuration, capacity, and updates."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-risingwave-hummock-compaction.md#§7"
+            }
+          ]
+        },
+        "rw-aws-meta": {
+          "label": "Meta Pod",
+          "kind": "service",
+          "tier": "processing",
+          "x": 5,
+          "y": 1.5,
+          "realizes": [
+            "meta"
+          ],
+          "description": "Creates and assigns compaction tasks.",
+          "management": {
+            "type": "customer",
+            "scope": "The customer manages RisingWave placement, configuration, capacity, and updates."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-risingwave-hummock-compaction.md#§7"
+            }
+          ]
+        },
+        "rw-aws-compute": {
+          "label": "Compute Pod",
+          "kind": "worker",
+          "tier": "processing",
+          "x": 9,
+          "y": 1.5,
+          "parallel": "N",
+          "realizes": [
+            "writer",
+            "buffer",
+            "reader",
+            "cache",
+            "stall"
+          ],
+          "description": "Holds the shared buffer and block cache and reads and writes state.",
+          "management": {
+            "type": "customer",
+            "scope": "The customer manages RisingWave placement, configuration, capacity, and updates."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-risingwave-hummock-compaction.md#§7"
+            }
+          ]
+        },
+        "rw-aws-compactor": {
+          "label": "Compactor Pod",
+          "kind": "worker",
+          "tier": "processing",
+          "x": 13,
+          "y": 1.5,
+          "parallel": "N",
+          "realizes": [
+            "compactor"
+          ],
+          "description": "Reads SSTs from S3, merges them, and writes them back.",
+          "management": {
+            "type": "customer",
+            "scope": "The customer manages RisingWave placement, configuration, capacity, and updates."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-risingwave-hummock-compaction.md#§7"
+            }
+          ]
+        },
+        "rw-aws-s3": {
+          "label": "Amazon S3 (Hummock state store)",
+          "svc": "s3",
+          "kind": "db",
+          "tier": "storage",
+          "x": 9,
+          "y": 1.5,
+          "realizes": [
+            "l0",
+            "levels",
+            "objstore"
+          ],
+          "description": "Stores SSTs for L0, L1, and higher levels.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the S3 infrastructure; the customer manages the bucket, permissions, and data."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-risingwave-hummock-compaction.md#§7"
+            }
+          ]
+        },
+        "rw-aws-rds": {
+          "label": "RDS for PostgreSQL（meta store）",
+          "svc": "rds",
+          "kind": "db",
+          "tier": "storage",
+          "x": 3,
+          "y": 1.5,
+          "description": "Stores metadata, not SSTs.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the database infrastructure; the customer manages schemas, connections, and backup settings."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-risingwave-hummock-compaction.md#§7"
+            }
+          ]
+        }
+      },
+      "links": [
+        {
+          "id": "rw-aws-eks-ec2",
+          "from": "rw-aws-eks",
+          "to": "rw-aws-ec2",
+          "label": "Place pods on the node group",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-risingwave-hummock-compaction.md#§7"
+            }
+          ]
+        },
+        {
+          "id": "rw-aws-ec2-fe",
+          "from": "rw-aws-ec2",
+          "to": "rw-aws-frontend",
+          "label": "Run Pod",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-risingwave-hummock-compaction.md#§7"
+            }
+          ]
+        },
+        {
+          "id": "rw-aws-ec2-meta",
+          "from": "rw-aws-ec2",
+          "to": "rw-aws-meta",
+          "label": "Run Pod",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-risingwave-hummock-compaction.md#§7"
+            }
+          ]
+        },
+        {
+          "id": "rw-aws-ec2-cn",
+          "from": "rw-aws-ec2",
+          "to": "rw-aws-compute",
+          "label": "Run Pod",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-risingwave-hummock-compaction.md#§7"
+            }
+          ]
+        },
+        {
+          "id": "rw-aws-ec2-cp",
+          "from": "rw-aws-ec2",
+          "to": "rw-aws-compactor",
+          "label": "Run Pod",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-risingwave-hummock-compaction.md#§7"
+            }
+          ]
+        },
+        {
+          "id": "rw-aws-iam-cn",
+          "from": "rw-aws-iam",
+          "to": "rw-aws-compute",
+          "label": "Grant S3 access",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-risingwave-hummock-compaction.md#§7"
+            }
+          ]
+        },
+        {
+          "id": "rw-aws-iam-cp",
+          "from": "rw-aws-iam",
+          "to": "rw-aws-compactor",
+          "label": "Grant S3 access",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-risingwave-hummock-compaction.md#§7"
+            }
+          ]
+        },
+        {
+          "id": "rw-aws-client-fe",
+          "from": "rw-aws-client",
+          "to": "rw-aws-frontend",
+          "label": "Submit SQL",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-risingwave-hummock-compaction.md#§7"
+            }
+          ]
+        },
+        {
+          "id": "rw-aws-fe-cn",
+          "from": "rw-aws-frontend",
+          "to": "rw-aws-compute",
+          "label": "Run the batch query",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-risingwave-hummock-compaction.md#§7"
+            }
+          ]
+        },
+        {
+          "id": "rw-aws-meta-rds",
+          "from": "rw-aws-meta",
+          "to": "rw-aws-rds",
+          "label": "Store metadata",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-risingwave-hummock-compaction.md#§7"
+            }
+          ]
+        }
+      ],
+      "groups": [
+        {
+          "kind": "cloud",
+          "label": "AWS account",
+          "provider": "aws",
+          "tier": [
+            "control-plane",
+            "processing",
+            "storage"
+          ],
+          "nodes": [
+            "rw-aws-eks",
+            "rw-aws-iam",
+            "rw-aws-ec2",
+            "rw-aws-frontend",
+            "rw-aws-meta",
+            "rw-aws-compute",
+            "rw-aws-compactor",
+            "rw-aws-s3",
+            "rw-aws-rds"
+          ]
+        },
+        {
+          "kind": "cluster",
+          "label": "EKS cluster / RisingWave",
+          "tier": [
+            "processing"
+          ],
+          "nodes": [
+            "rw-aws-frontend",
+            "rw-aws-meta",
+            "rw-aws-compute",
+            "rw-aws-compactor",
+            "rw-aws-ec2"
+          ]
+        }
+      ],
+      "layout2d": {
+        "tiers": [
+          {
+            "id": "diagram",
+            "label": "RisingWave on AWS",
+            "z": 0,
+            "size": [
+              26,
+              13.5
+            ]
+          }
+        ],
+        "nodes": {
+          "rw-aws-client": {
+            "tier": "diagram",
+            "x": 1,
+            "y": 2
+          },
+          "rw-aws-eks": {
+            "tier": "diagram",
+            "x": 4.5,
+            "y": 2
+          },
+          "rw-aws-iam": {
+            "tier": "diagram",
+            "x": 4.5,
+            "y": 6.5
+          },
+          "rw-aws-ec2": {
+            "tier": "diagram",
+            "x": 13,
+            "y": 2
+          },
+          "rw-aws-frontend": {
+            "tier": "diagram",
+            "x": 8,
+            "y": 6.5
+          },
+          "rw-aws-meta": {
+            "tier": "diagram",
+            "x": 11,
+            "y": 6.5
+          },
+          "rw-aws-compute": {
+            "tier": "diagram",
+            "x": 14,
+            "y": 6.5
+          },
+          "rw-aws-compactor": {
+            "tier": "diagram",
+            "x": 17.5,
+            "y": 6.5
+          },
+          "rw-aws-s3": {
+            "tier": "diagram",
+            "x": 15,
+            "y": 11
+          },
+          "rw-aws-rds": {
+            "tier": "diagram",
+            "x": 9,
+            "y": 11
+          }
+        },
+        "groups": [
+          {
+            "kind": "cloud",
+            "label": "AWS account",
+            "provider": "aws",
+            "tier": [
+              "diagram"
+            ],
+            "x0": 2.8,
+            "y0": -0.3,
+            "x1": 22.3,
+            "y1": 12.8,
+            "nodes": [
+              "rw-aws-eks",
+              "rw-aws-iam",
+              "rw-aws-ec2",
+              "rw-aws-frontend",
+              "rw-aws-meta",
+              "rw-aws-compute",
+              "rw-aws-compactor",
+              "rw-aws-s3",
+              "rw-aws-rds"
+            ]
+          },
+          {
+            "kind": "vpc",
+            "label": "Customer VPC for EKS workers",
+            "provider": "aws",
+            "tier": [
+              "diagram"
+            ],
+            "x0": 6.8,
+            "y0": 0.7,
+            "x1": 20.5,
+            "y1": 8.8,
+            "nodes": [
+              "rw-aws-frontend",
+              "rw-aws-meta",
+              "rw-aws-compute",
+              "rw-aws-compactor",
+              "rw-aws-ec2"
+            ]
+          },
+          {
+            "kind": "cluster",
+            "label": "EKS cluster (worker side)",
+            "provider": "k8s",
+            "tier": [
+              "diagram"
+            ],
+            "x0": 6.8,
+            "y0": 0.7,
+            "x1": 20.5,
+            "y1": 8.8,
+            "nodes": [
+              "rw-aws-frontend",
+              "rw-aws-meta",
+              "rw-aws-compute",
+              "rw-aws-compactor",
+              "rw-aws-ec2"
+            ]
+          },
+          {
+            "kind": "namespace",
+            "label": "RisingWave namespace",
+            "provider": "k8s",
+            "tier": [
+              "diagram"
+            ],
+            "x0": 6.8,
+            "y0": 4.7,
+            "x1": 20.5,
+            "y1": 8.8,
+            "nodes": [
+              "rw-aws-frontend",
+              "rw-aws-meta",
+              "rw-aws-compute",
+              "rw-aws-compactor"
+            ]
+          }
+        ]
+      },
+      "layout3d": {
+        "tiers": [
+          {
+            "id": "ingress",
+            "label": "Users",
+            "kind": "origin",
+            "z": 0,
+            "origin": [
+              -6,
+              0
+            ],
+            "size": [
+              4,
+              7
+            ]
+          },
+          {
+            "id": "workers",
+            "label": "EKS compute nodes",
+            "z": 0,
+            "size": [
+              16,
+              7
+            ]
+          },
+          {
+            "id": "pods",
+            "label": "RisingWave pods",
+            "z": 1,
+            "size": [
+              16,
+              7
+            ]
+          },
+          {
+            "id": "services",
+            "label": "AWS managed services",
+            "z": 0,
+            "origin": [
+              19,
+              0
+            ],
+            "size": [
+              13,
+              7
+            ]
+          }
+        ],
+        "nodes": {
+          "rw-aws-client": {
+            "tier": "ingress",
+            "x": 1.5,
+            "y": 1.5
+          },
+          "rw-aws-eks": {
+            "tier": "services",
+            "x": 3,
+            "y": 1.5
+          },
+          "rw-aws-iam": {
+            "tier": "services",
+            "x": 9.5,
+            "y": 1.5
+          },
+          "rw-aws-ec2": {
+            "tier": "workers",
+            "x": 8,
+            "y": 3.5
+          },
+          "rw-aws-frontend": {
+            "tier": "pods",
+            "x": 2,
+            "y": 2
+          },
+          "rw-aws-meta": {
+            "tier": "pods",
+            "x": 6,
+            "y": 2
+          },
+          "rw-aws-compute": {
+            "tier": "pods",
+            "x": 10,
+            "y": 5
+          },
+          "rw-aws-compactor": {
+            "tier": "pods",
+            "x": 14,
+            "y": 2
+          },
+          "rw-aws-s3": {
+            "tier": "services",
+            "x": 9.5,
+            "y": 5.5
+          },
+          "rw-aws-rds": {
+            "tier": "services",
+            "x": 3,
+            "y": 5.5
+          }
+        },
+        "groups": [
+          {
+            "kind": "cloud",
+            "label": "AWS account",
+            "provider": "aws",
+            "tier": [
+              "workers",
+              "pods",
+              "services"
+            ],
+            "nodes": [
+              "rw-aws-eks",
+              "rw-aws-iam",
+              "rw-aws-ec2",
+              "rw-aws-frontend",
+              "rw-aws-meta",
+              "rw-aws-compute",
+              "rw-aws-compactor",
+              "rw-aws-s3",
+              "rw-aws-rds"
+            ]
+          },
+          {
+            "kind": "vpc",
+            "label": "Customer VPC for EKS workers",
+            "provider": "aws",
+            "tier": [
+              "workers",
+              "pods"
+            ],
+            "nodes": [
+              "rw-aws-ec2",
+              "rw-aws-frontend",
+              "rw-aws-meta",
+              "rw-aws-compute",
+              "rw-aws-compactor"
+            ]
+          },
+          {
+            "kind": "cluster",
+            "label": "EKS cluster (worker side)",
+            "provider": "k8s",
+            "tier": [
+              "workers",
+              "pods"
+            ],
+            "nodes": [
+              "rw-aws-ec2",
+              "rw-aws-frontend",
+              "rw-aws-meta",
+              "rw-aws-compute",
+              "rw-aws-compactor"
+            ]
+          },
+          {
+            "kind": "namespace",
+            "label": "RisingWave namespace",
+            "provider": "k8s",
+            "tier": [
+              "pods"
+            ],
+            "nodes": [
+              "rw-aws-frontend",
+              "rw-aws-meta",
+              "rw-aws-compute",
+              "rw-aws-compactor"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

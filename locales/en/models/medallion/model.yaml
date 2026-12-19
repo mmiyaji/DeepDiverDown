@@ -1,0 +1,1717 @@
+{
+  "name": "Medallion architecture",
+  "description": "Keep order events in Bronze, refine them in Silver, and read Gold daily aggregates in BI.",
+  "reference": {
+    "objectives": [
+      "Distinguish each layer by data quality and audience.",
+      "Identify where reprocessing starts."
+    ],
+    "sources": [
+      {
+        "title": "Databricks · Medallion lakehouse architecture",
+        "url": "https://docs.databricks.com/aws/en/lakehouse/medallion"
+      }
+    ]
+  },
+  "sources": [
+    "docs/reference-medallion.md"
+  ],
+  "evidence": [
+    {
+      "type": "doc",
+      "ref": "docs/reference-medallion.md#§1"
+    }
+  ],
+  "tiers": [
+    {
+      "id": "flow",
+      "label": "Data and processing",
+      "z": 0,
+      "size": [
+        16,
+        5
+      ]
+    }
+  ],
+  "nodes": {
+    "events": {
+      "label": "Order CDC",
+      "kind": "queue",
+      "tier": "flow",
+      "x": 0,
+      "y": 2,
+      "description": "Deliver order changes.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-medallion.md#§1"
+        }
+      ]
+    },
+    "bronze": {
+      "label": "Bronze: raw data",
+      "kind": "db",
+      "tier": "flow",
+      "x": 4,
+      "y": 2,
+      "description": "Keep events.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-medallion.md#§2"
+        }
+      ]
+    },
+    "prepare": {
+      "label": "Validation and normalization",
+      "kind": "worker",
+      "tier": "flow",
+      "x": 8,
+      "y": 2,
+      "description": "Check order-line keys, types, and change ordering within each key.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-medallion.md#§3"
+        }
+      ]
+    },
+    "quarantine": {
+      "label": "Quarantine table",
+      "kind": "db",
+      "tier": "flow",
+      "x": 8,
+      "y": 0,
+      "description": "Keep unprocessable rows.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-medallion.md#§3"
+        }
+      ]
+    },
+    "silver": {
+      "label": "Silver: order lines",
+      "kind": "db",
+      "tier": "flow",
+      "x": 12,
+      "y": 2,
+      "description": "Store validated order lines.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-medallion.md#§3"
+        }
+      ]
+    },
+    "gold": {
+      "label": "Gold: daily sales",
+      "kind": "db",
+      "tier": "flow",
+      "x": 16,
+      "y": 2,
+      "description": "Aggregate by date and currency.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-medallion.md#§4"
+        }
+      ]
+    },
+    "bi": {
+      "label": "BI",
+      "kind": "client",
+      "tier": "flow",
+      "x": 16,
+      "y": 5,
+      "description": "Show daily aggregates.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-medallion.md#§4"
+        }
+      ]
+    }
+  },
+  "links": [
+    {
+      "id": "land",
+      "from": "events",
+      "to": "bronze",
+      "label": "Append original records",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-medallion.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "normalize",
+      "from": "bronze",
+      "to": "prepare",
+      "label": "Read events",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-medallion.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "reject",
+      "from": "prepare",
+      "to": "quarantine",
+      "label": "Quarantine invalid rows",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-medallion.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "curate",
+      "from": "prepare",
+      "to": "silver",
+      "label": "Update order lines",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-medallion.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "aggregate",
+      "from": "silver",
+      "to": "gold",
+      "label": "Update daily aggregates",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-medallion.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "serve",
+      "from": "gold",
+      "to": "bi",
+      "label": "Show sales",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-medallion.md#§4"
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "daily-sales",
+      "visual": "layers",
+      "label": "From order events to daily sales",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-medallion.md#§1"
+        }
+      ],
+      "steps": [
+        {
+          "blocks": {
+            "bronze": [
+              {
+                "id": "e1",
+                "label": "event 1",
+                "k": 0,
+                "note": "Order-change events"
+              },
+              {
+                "id": "e2",
+                "label": "event 2",
+                "k": 0,
+                "note": "Order-change events"
+              },
+              {
+                "id": "e3",
+                "label": "event 3",
+                "k": 0,
+                "note": "Order-change events"
+              },
+              {
+                "id": "e4",
+                "label": "event 4",
+                "k": 4,
+                "note": "Change events with invalid types"
+              },
+              {
+                "id": "e5",
+                "label": "event 5",
+                "k": 0,
+                "note": "Order-change events"
+              },
+              {
+                "id": "e6",
+                "label": "event 6",
+                "k": 0,
+                "note": "Order-change events"
+              },
+              {
+                "id": "e7",
+                "label": "event 7",
+                "k": 4,
+                "note": "Change events with invalid types"
+              },
+              {
+                "id": "e8",
+                "label": "event 8",
+                "k": 0,
+                "note": "Order-change events"
+              }
+            ],
+            "quar": [],
+            "silver": [],
+            "gold": []
+          },
+          "links": [
+            "land"
+          ],
+          "note": "Retain change events as original records."
+        },
+        {
+          "blocks": {
+            "bronze": [
+              {
+                "id": "e1",
+                "label": "event 1",
+                "k": 0,
+                "note": "Order-change events"
+              },
+              {
+                "id": "e2",
+                "label": "event 2",
+                "k": 0,
+                "note": "Order-change events"
+              },
+              {
+                "id": "e3",
+                "label": "event 3",
+                "k": 0,
+                "note": "Order-change events"
+              },
+              {
+                "id": "e4",
+                "label": "event 4",
+                "k": 4,
+                "note": "Change events with invalid types"
+              },
+              {
+                "id": "e5",
+                "label": "event 5",
+                "k": 0,
+                "note": "Order-change events"
+              },
+              {
+                "id": "e6",
+                "label": "event 6",
+                "k": 0,
+                "note": "Order-change events"
+              },
+              {
+                "id": "e7",
+                "label": "event 7",
+                "k": 4,
+                "note": "Change events with invalid types"
+              },
+              {
+                "id": "e8",
+                "label": "event 8",
+                "k": 0,
+                "note": "Order-change events"
+              }
+            ],
+            "quar": [
+              {
+                "id": "q4",
+                "label": "event 4",
+                "k": 4,
+                "from": [
+                  "e4"
+                ]
+              },
+              {
+                "id": "q7",
+                "label": "event 7",
+                "k": 4,
+                "from": [
+                  "e7"
+                ]
+              }
+            ],
+            "silver": [
+              {
+                "id": "s1",
+                "label": "Line 1",
+                "k": 2,
+                "from": [
+                  "e1"
+                ],
+                "note": "Validated, normalized order lines"
+              },
+              {
+                "id": "s2",
+                "label": "Line 2",
+                "k": 2,
+                "from": [
+                  "e2"
+                ],
+                "note": "Validated, normalized order lines"
+              },
+              {
+                "id": "s3",
+                "label": "Line 3",
+                "k": 2,
+                "from": [
+                  "e3"
+                ],
+                "note": "Validated, normalized order lines"
+              },
+              {
+                "id": "s5",
+                "label": "Line 5",
+                "k": 2,
+                "from": [
+                  "e5"
+                ],
+                "note": "Validated, normalized order lines"
+              },
+              {
+                "id": "s6",
+                "label": "Line 6",
+                "k": 2,
+                "from": [
+                  "e6"
+                ],
+                "note": "Validated, normalized order lines"
+              },
+              {
+                "id": "s8",
+                "label": "Line 8",
+                "k": 2,
+                "from": [
+                  "e8"
+                ],
+                "note": "Validated, normalized order lines"
+              }
+            ],
+            "gold": []
+          },
+          "links": [
+            "normalize",
+            "curate"
+          ],
+          "note": "Validate sequencing and types before finalizing order lines."
+        },
+        {
+          "blocks": {
+            "bronze": [
+              {
+                "id": "e1",
+                "label": "event 1",
+                "k": 0,
+                "note": "Order-change events"
+              },
+              {
+                "id": "e2",
+                "label": "event 2",
+                "k": 0,
+                "note": "Order-change events"
+              },
+              {
+                "id": "e3",
+                "label": "event 3",
+                "k": 0,
+                "note": "Order-change events"
+              },
+              {
+                "id": "e4",
+                "label": "event 4",
+                "k": 4,
+                "note": "Change events with invalid types"
+              },
+              {
+                "id": "e5",
+                "label": "event 5",
+                "k": 0,
+                "note": "Order-change events"
+              },
+              {
+                "id": "e6",
+                "label": "event 6",
+                "k": 0,
+                "note": "Order-change events"
+              },
+              {
+                "id": "e7",
+                "label": "event 7",
+                "k": 4,
+                "note": "Change events with invalid types"
+              },
+              {
+                "id": "e8",
+                "label": "event 8",
+                "k": 0,
+                "note": "Order-change events"
+              }
+            ],
+            "quar": [
+              {
+                "id": "q4",
+                "label": "event 4",
+                "k": 4,
+                "from": [
+                  "e4"
+                ]
+              },
+              {
+                "id": "q7",
+                "label": "event 7",
+                "k": 4,
+                "from": [
+                  "e7"
+                ]
+              }
+            ],
+            "silver": [],
+            "gold": [
+              {
+                "id": "g1",
+                "label": "Sales on November 1",
+                "k": 5,
+                "from": [
+                  "s1",
+                  "s2",
+                  "s3"
+                ],
+                "note": "Daily sales by currency"
+              },
+              {
+                "id": "g2",
+                "label": "Sales on November 2",
+                "k": 5,
+                "from": [
+                  "s5",
+                  "s6",
+                  "s8"
+                ]
+              }
+            ]
+          },
+          "links": [
+            "aggregate"
+          ],
+          "note": "Aggregate sales by date and currency."
+        },
+        {
+          "blocks": {
+            "bronze": [
+              {
+                "id": "e1",
+                "label": "event 1",
+                "k": 0,
+                "note": "Order-change events"
+              },
+              {
+                "id": "e2",
+                "label": "event 2",
+                "k": 0,
+                "note": "Order-change events"
+              },
+              {
+                "id": "e3",
+                "label": "event 3",
+                "k": 0,
+                "note": "Order-change events"
+              },
+              {
+                "id": "e4",
+                "label": "event 4",
+                "k": 4,
+                "note": "Change events with invalid types"
+              },
+              {
+                "id": "e5",
+                "label": "event 5",
+                "k": 0,
+                "note": "Order-change events"
+              },
+              {
+                "id": "e6",
+                "label": "event 6",
+                "k": 0,
+                "note": "Order-change events"
+              },
+              {
+                "id": "e7",
+                "label": "event 7",
+                "k": 4,
+                "note": "Change events with invalid types"
+              },
+              {
+                "id": "e8",
+                "label": "event 8",
+                "k": 0,
+                "note": "Order-change events"
+              }
+            ],
+            "quar": [
+              {
+                "id": "q4",
+                "label": "event 4",
+                "k": 4,
+                "from": [
+                  "e4"
+                ]
+              },
+              {
+                "id": "q7",
+                "label": "event 7",
+                "k": 4,
+                "from": [
+                  "e7"
+                ]
+              }
+            ],
+            "silver": [],
+            "gold": [
+              {
+                "id": "g1",
+                "label": "Sales on November 1",
+                "k": 5,
+                "from": [
+                  "s1",
+                  "s2",
+                  "s3"
+                ],
+                "note": "Daily sales by currency"
+              },
+              {
+                "id": "g2",
+                "label": "Sales on November 2",
+                "k": 5,
+                "from": [
+                  "s5",
+                  "s6",
+                  "s8"
+                ]
+              }
+            ]
+          },
+          "highlight": [
+            "g1",
+            "g2"
+          ],
+          "links": [
+            "serve"
+          ],
+          "note": "BI reads Gold."
+        }
+      ]
+    },
+    {
+      "id": "replay",
+      "visual": "layers",
+      "label": "Fix validation rules and reprocess",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-medallion.md#§1"
+        }
+      ],
+      "steps": [
+        {
+          "blocks": {
+            "bronze": [
+              {
+                "id": "e1",
+                "label": "event 1",
+                "k": 0,
+                "note": "Order-change events"
+              },
+              {
+                "id": "e2",
+                "label": "event 2",
+                "k": 0,
+                "note": "Order-change events"
+              },
+              {
+                "id": "e3",
+                "label": "event 3",
+                "k": 0,
+                "note": "Order-change events"
+              },
+              {
+                "id": "e4",
+                "label": "event 4",
+                "k": 4,
+                "note": "Change events with invalid types"
+              },
+              {
+                "id": "e5",
+                "label": "event 5",
+                "k": 0,
+                "note": "Order-change events"
+              },
+              {
+                "id": "e6",
+                "label": "event 6",
+                "k": 0,
+                "note": "Order-change events"
+              },
+              {
+                "id": "e7",
+                "label": "event 7",
+                "k": 4,
+                "note": "Change events with invalid types"
+              },
+              {
+                "id": "e8",
+                "label": "event 8",
+                "k": 0,
+                "note": "Order-change events"
+              }
+            ],
+            "quar": [
+              {
+                "id": "q4",
+                "label": "event 4",
+                "k": 4,
+                "from": [
+                  "e4"
+                ]
+              },
+              {
+                "id": "q7",
+                "label": "event 7",
+                "k": 4,
+                "from": [
+                  "e7"
+                ]
+              }
+            ],
+            "silver": [],
+            "gold": [
+              {
+                "id": "g1",
+                "label": "Sales on November 1",
+                "k": 5,
+                "from": [
+                  "s1",
+                  "s2",
+                  "s3"
+                ],
+                "note": "Daily sales by currency"
+              },
+              {
+                "id": "g2",
+                "label": "Sales on November 2",
+                "k": 5,
+                "from": [
+                  "s5",
+                  "s6",
+                  "s8"
+                ]
+              }
+            ]
+          },
+          "links": [
+            "normalize",
+            "reject"
+          ],
+          "note": "Quarantine rows the old rule could not process."
+        },
+        {
+          "blocks": {
+            "bronze": [
+              {
+                "id": "e1",
+                "label": "event 1",
+                "k": 0,
+                "note": "Order-change events"
+              },
+              {
+                "id": "e2",
+                "label": "event 2",
+                "k": 0,
+                "note": "Order-change events"
+              },
+              {
+                "id": "e3",
+                "label": "event 3",
+                "k": 0,
+                "note": "Order-change events"
+              },
+              {
+                "id": "e4",
+                "label": "event 4",
+                "k": 4,
+                "note": "Change events with invalid types"
+              },
+              {
+                "id": "e5",
+                "label": "event 5",
+                "k": 0,
+                "note": "Order-change events"
+              },
+              {
+                "id": "e6",
+                "label": "event 6",
+                "k": 0,
+                "note": "Order-change events"
+              },
+              {
+                "id": "e7",
+                "label": "event 7",
+                "k": 4,
+                "note": "Change events with invalid types"
+              },
+              {
+                "id": "e8",
+                "label": "event 8",
+                "k": 0,
+                "note": "Order-change events"
+              }
+            ],
+            "quar": [],
+            "silver": [
+              {
+                "id": "s4",
+                "label": "Line 4",
+                "k": 2,
+                "from": [
+                  "q4"
+                ]
+              },
+              {
+                "id": "s7",
+                "label": "Line 7",
+                "k": 2,
+                "from": [
+                  "q7"
+                ]
+              }
+            ],
+            "gold": [
+              {
+                "id": "g1",
+                "label": "Sales on November 1",
+                "k": 5,
+                "from": [
+                  "s1",
+                  "s2",
+                  "s3"
+                ],
+                "note": "Daily sales by currency"
+              },
+              {
+                "id": "g2",
+                "label": "Sales on November 2",
+                "k": 5,
+                "from": [
+                  "s5",
+                  "s6",
+                  "s8"
+                ]
+              }
+            ]
+          },
+          "links": [
+            "normalize",
+            "curate"
+          ],
+          "note": "After fixing the rule, reprocess Bronze data and apply it to the order lines."
+        },
+        {
+          "blocks": {
+            "bronze": [
+              {
+                "id": "e1",
+                "label": "event 1",
+                "k": 0,
+                "note": "Order-change events"
+              },
+              {
+                "id": "e2",
+                "label": "event 2",
+                "k": 0,
+                "note": "Order-change events"
+              },
+              {
+                "id": "e3",
+                "label": "event 3",
+                "k": 0,
+                "note": "Order-change events"
+              },
+              {
+                "id": "e4",
+                "label": "event 4",
+                "k": 4,
+                "note": "Change events with invalid types"
+              },
+              {
+                "id": "e5",
+                "label": "event 5",
+                "k": 0,
+                "note": "Order-change events"
+              },
+              {
+                "id": "e6",
+                "label": "event 6",
+                "k": 0,
+                "note": "Order-change events"
+              },
+              {
+                "id": "e7",
+                "label": "event 7",
+                "k": 4,
+                "note": "Change events with invalid types"
+              },
+              {
+                "id": "e8",
+                "label": "event 8",
+                "k": 0,
+                "note": "Order-change events"
+              }
+            ],
+            "quar": [],
+            "silver": [],
+            "gold": [
+              {
+                "id": "g1b",
+                "label": "Sales on November 1",
+                "k": 5,
+                "from": [
+                  "g1",
+                  "s4"
+                ]
+              },
+              {
+                "id": "g2b",
+                "label": "Sales on November 2",
+                "k": 5,
+                "from": [
+                  "g2",
+                  "s7"
+                ]
+              }
+            ]
+          },
+          "highlight": [
+            "g1b",
+            "g2b"
+          ],
+          "links": [
+            "aggregate",
+            "serve"
+          ],
+          "note": "Update aggregates for the affected dates and currencies. The actual refresh strategy depends on configuration and the execution plan."
+        }
+      ]
+    }
+  ],
+  "blocks": [
+    {
+      "id": "layers",
+      "title": "Data shape by layer",
+      "legend": {
+        "0": "Bronze raw data",
+        "2": "Silver detail records",
+        "4": "Failed validation",
+        "5": "Gold aggregates"
+      },
+      "note": "Numbers are illustrative. Original Bronze data is retained.",
+      "lanes": [
+        {
+          "id": "bronze",
+          "label": "Bronze",
+          "sub": "Original records",
+          "node": "bronze"
+        },
+        {
+          "id": "quar",
+          "label": "Quarantine",
+          "node": "quarantine"
+        },
+        {
+          "id": "silver",
+          "label": "Silver",
+          "sub": "Order line",
+          "node": "silver"
+        },
+        {
+          "id": "gold",
+          "label": "Gold",
+          "sub": "Aggregation",
+          "node": "gold"
+        }
+      ],
+      "items": {
+        "bronze": [],
+        "quar": [],
+        "silver": [],
+        "gold": []
+      }
+    }
+  ],
+  "implementations": [
+    {
+      "id": "databricks-ldp",
+      "label": "Lakeflow / Delta Lake / Databricks SQL",
+      "description": "Ingest order-change files from S3 with Auto Loader, transform them using a serverless Lakeflow pipeline in Databricks, and serve them through a SQL warehouse.",
+      "sources": [
+        {
+          "title": "Databricks · Medallion lakehouse architecture",
+          "url": "https://docs.databricks.com/aws/en/lakehouse/medallion"
+        },
+        {
+          "title": "How to use Spark Declarative Pipelines on Lakeflow",
+          "url": "https://docs.databricks.com/aws/en/ldp/concepts/how-to-use-pipelines"
+        },
+        {
+          "title": "Lakeflow best practices: Quarantine",
+          "url": "https://docs.databricks.com/aws/en/ldp/best-practices"
+        },
+        {
+          "title": "Expectations and event log",
+          "url": "https://docs.databricks.com/aws/en/ldp/expectations"
+        },
+        {
+          "title": "Ingest incrementally from Amazon S3 with Auto Loader",
+          "url": "https://docs.databricks.com/aws/en/ingestion/cloud-object-storage/onboard-data"
+        },
+        {
+          "title": "Unity Catalog managed storage",
+          "url": "https://docs.databricks.com/aws/en/connect/unity-catalog/cloud-storage/managed-storage"
+        },
+        {
+          "title": "Apply changes with AUTO CDC",
+          "url": "https://docs.databricks.com/aws/en/ldp/cdc"
+        },
+        {
+          "title": "Databricks deployment architecture",
+          "url": "https://docs.databricks.com/aws/en/security/network/deployment-architecture/"
+        },
+        {
+          "title": "AWS shared responsibility",
+          "url": "https://docs.aws.amazon.com/wellarchitected/latest/security-pillar/shared-responsibility.html"
+        }
+      ],
+      "tiers": [
+        {
+          "id": "flow",
+          "label": "Databricks ingestion, transformation, and serving",
+          "z": 1,
+          "size": [
+            18,
+            7
+          ]
+        },
+        {
+          "id": "storage",
+          "label": "AWS inputs and storage",
+          "z": 0,
+          "size": [
+            18,
+            4
+          ]
+        }
+      ],
+      "nodes": {
+        "databricks-ldp-serverless": {
+          "label": "Databricks serverless compute plane",
+          "kind": "host",
+          "tier": "flow",
+          "x": 8,
+          "y": 6,
+          "description": "Databricks-managed execution environment for the pipeline and serverless SQL warehouse.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-medallion.md#§5"
+            }
+          ]
+        },
+        "databricks-ldp-role": {
+          "label": "AWS IAM storage role",
+          "svc": "iam",
+          "kind": "policy",
+          "tier": "storage",
+          "x": 16,
+          "y": 2,
+          "management": {
+            "type": "customer",
+            "scope": "Customer manages trust policy and S3 permissions."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-medallion.md#§5"
+            }
+          ]
+        },
+        "databricks-ldp-events": {
+          "label": "Order CDC files in S3",
+          "kind": "db",
+          "svc": "s3",
+          "tier": "storage",
+          "x": 4,
+          "y": 2,
+          "description": "Holds JSON files exported by the operational system with primary keys, change types, and change sequences.",
+          "realizes": [
+            "events"
+          ],
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates S3; customer manages data and access."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-medallion.md#§5"
+            }
+          ]
+        },
+        "databricks-ldp-bronze": {
+          "label": "Bronze Delta streaming table",
+          "kind": "table",
+          "tier": "flow",
+          "x": 4,
+          "y": 2,
+          "description": "Append original order events.",
+          "realizes": [
+            "bronze"
+          ],
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-medallion.md#§5"
+            }
+          ],
+          "svc": "databricks:delta"
+        },
+        "databricks-ldp-pipeline": {
+          "label": "Lakeflow Spark Declarative Pipelines",
+          "kind": "worker",
+          "tier": "flow",
+          "x": 8,
+          "y": 2,
+          "description": "Use validation rules to route valid and quarantined rows and apply changes as needed.",
+          "realizes": [
+            "prepare"
+          ],
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-medallion.md#§5"
+            }
+          ],
+          "svc": "databricks:lakeflow"
+        },
+        "databricks-ldp-quarantine": {
+          "label": "Streaming table for invalid rows",
+          "kind": "table",
+          "tier": "flow",
+          "x": 8,
+          "y": 0,
+          "description": "Keep rows for investigation and reprocessing.",
+          "realizes": [
+            "quarantine"
+          ],
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-medallion.md#§5"
+            }
+          ],
+          "svc": "databricks:delta"
+        },
+        "databricks-ldp-silver": {
+          "label": "Cleaned Silver Delta table",
+          "kind": "table",
+          "tier": "flow",
+          "x": 12,
+          "y": 2,
+          "description": "Store validated, normalized order-line state.",
+          "realizes": [
+            "silver"
+          ],
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-medallion.md#§5"
+            }
+          ],
+          "svc": "databricks:delta"
+        },
+        "databricks-ldp-gold": {
+          "label": "Gold daily sales materialized view",
+          "kind": "table",
+          "tier": "flow",
+          "x": 16,
+          "y": 2,
+          "description": "Provide aggregates by date and currency.",
+          "realizes": [
+            "gold"
+          ],
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-medallion.md#§5"
+            }
+          ],
+          "svc": "databricks:delta"
+        },
+        "databricks-ldp-dashboard": {
+          "label": "Databricks AI/BI dashboard",
+          "kind": "service",
+          "tier": "flow",
+          "x": 16,
+          "y": 6,
+          "description": "Displays daily sales.",
+          "realizes": [
+            "bi"
+          ],
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-medallion.md#§5"
+            }
+          ],
+          "svc": "databricks:platform"
+        },
+        "databricks-ldp-log": {
+          "label": "Lakeflow pipeline event log",
+          "kind": "monitor",
+          "tier": "flow",
+          "x": 11,
+          "y": 4,
+          "description": "Record validation outcomes and update status.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-medallion.md#§5"
+            }
+          ],
+          "svc": "databricks:lakeflow"
+        },
+        "databricks-ldp-autoloader": {
+          "label": "Lakeflow Auto Loader",
+          "svc": "databricks:lakeflow",
+          "kind": "worker",
+          "tier": "flow",
+          "x": 0,
+          "y": 2,
+          "description": "Incrementally ingests JSON from a Unity Catalog external location.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-medallion.md#§5"
+            }
+          ]
+        },
+        "databricks-ldp-unity": {
+          "label": "Unity Catalog",
+          "svc": "databricks:unity",
+          "kind": "catalog",
+          "tier": "flow",
+          "x": 4,
+          "y": 5,
+          "description": "Manages access to external locations and managed tables.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-medallion.md#§5"
+            }
+          ]
+        },
+        "databricks-ldp-managed": {
+          "label": "Amazon S3 for Unity Catalog managed storage",
+          "svc": "s3",
+          "kind": "db",
+          "tier": "storage",
+          "x": 12,
+          "y": 2,
+          "description": "Stores managed-table files in a location separate from the input.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates S3; customer manages data and access."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-medallion.md#§5"
+            }
+          ]
+        },
+        "databricks-ldp-warehouse": {
+          "label": "Databricks SQL Warehouse",
+          "svc": "databricks:sql",
+          "kind": "worker",
+          "tier": "flow",
+          "x": 11,
+          "y": 6,
+          "description": "Executes dashboard SQL that reads Gold.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-medallion.md#§5"
+            }
+          ]
+        }
+      },
+      "links": [
+        {
+          "id": "databricks-ldp-compute-pipeline",
+          "from": "databricks-ldp-serverless",
+          "to": "databricks-ldp-pipeline",
+          "label": "Run pipeline",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-medallion.md#§5"
+            }
+          ]
+        },
+        {
+          "id": "databricks-ldp-compute-sql",
+          "from": "databricks-ldp-serverless",
+          "to": "databricks-ldp-warehouse",
+          "label": "Run SQL warehouse",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-medallion.md#§5"
+            }
+          ]
+        },
+        {
+          "id": "databricks-ldp-storage-role",
+          "from": "databricks-ldp-unity",
+          "to": "databricks-ldp-role",
+          "label": "Use storage credential",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-medallion.md#§5"
+            }
+          ]
+        },
+        {
+          "id": "databricks-ldp-role-access",
+          "from": "databricks-ldp-role",
+          "to": "databricks-ldp-events",
+          "label": "Authorize input access",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-medallion.md#§5"
+            }
+          ]
+        },
+        {
+          "id": "databricks-ldp-load",
+          "from": "databricks-ldp-events",
+          "to": "databricks-ldp-autoloader",
+          "label": "Read CDC files incrementally",
+          "realizes": [
+            "land"
+          ],
+          "replace": true,
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-medallion.md#§5"
+            }
+          ]
+        },
+        {
+          "id": "databricks-ldp-land",
+          "from": "databricks-ldp-autoloader",
+          "to": "databricks-ldp-bronze",
+          "label": "Append original records to Bronze",
+          "realizes": [
+            "land"
+          ],
+          "replace": true,
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-medallion.md#§5"
+            }
+          ]
+        },
+        {
+          "id": "databricks-ldp-source-access",
+          "from": "databricks-ldp-unity",
+          "to": "databricks-ldp-autoloader",
+          "label": "Enforce permissions on the S3 input",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-medallion.md#§5"
+            }
+          ]
+        },
+        {
+          "id": "databricks-ldp-storage",
+          "from": "databricks-ldp-pipeline",
+          "to": "databricks-ldp-managed",
+          "label": "Store Delta table files",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-medallion.md#§5"
+            }
+          ]
+        },
+        {
+          "id": "databricks-ldp-query",
+          "from": "databricks-ldp-gold",
+          "to": "databricks-ldp-warehouse",
+          "label": "Aggregate and query sales in Gold",
+          "realizes": [
+            "serve"
+          ],
+          "replace": true,
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-medallion.md#§5"
+            }
+          ]
+        },
+        {
+          "id": "databricks-ldp-serve",
+          "from": "databricks-ldp-warehouse",
+          "to": "databricks-ldp-dashboard",
+          "label": "Return results for visualization",
+          "realizes": [
+            "serve"
+          ],
+          "replace": true,
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-medallion.md#§5"
+            }
+          ]
+        },
+        {
+          "id": "databricks-ldp-record-metrics",
+          "from": "databricks-ldp-pipeline",
+          "to": "databricks-ldp-log",
+          "label": "Record validation metrics",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-medallion.md#§5"
+            }
+          ]
+        }
+      ],
+      "groups": [
+        {
+          "kind": "cloud",
+          "provider": "databricks",
+          "label": "Databricks workspace and serverless",
+          "tier": "flow",
+          "nodes": [
+            "databricks-ldp-serverless",
+            "databricks-ldp-autoloader",
+            "databricks-ldp-bronze",
+            "databricks-ldp-pipeline",
+            "databricks-ldp-quarantine",
+            "databricks-ldp-silver",
+            "databricks-ldp-gold",
+            "databricks-ldp-dashboard",
+            "databricks-ldp-log",
+            "databricks-ldp-unity",
+            "databricks-ldp-warehouse"
+          ]
+        },
+        {
+          "kind": "cloud",
+          "provider": "aws",
+          "label": "Customer AWS account",
+          "tier": "storage",
+          "nodes": [
+            "databricks-ldp-events",
+            "databricks-ldp-managed",
+            "databricks-ldp-role"
+          ]
+        }
+      ],
+      "layout2d": {
+        "tiers": [
+          {
+            "id": "diagram",
+            "label": "Databricks and AWS",
+            "z": 0,
+            "size": [
+              31,
+              14
+            ]
+          }
+        ],
+        "nodes": {
+          "databricks-ldp-serverless": {
+            "tier": "diagram",
+            "x": 2,
+            "y": 1
+          },
+          "databricks-ldp-autoloader": {
+            "tier": "diagram",
+            "x": 6,
+            "y": 1
+          },
+          "databricks-ldp-bronze": {
+            "tier": "diagram",
+            "x": 10,
+            "y": 1
+          },
+          "databricks-ldp-pipeline": {
+            "tier": "diagram",
+            "x": 14,
+            "y": 1
+          },
+          "databricks-ldp-quarantine": {
+            "tier": "diagram",
+            "x": 2,
+            "y": 5
+          },
+          "databricks-ldp-silver": {
+            "tier": "diagram",
+            "x": 6,
+            "y": 5
+          },
+          "databricks-ldp-gold": {
+            "tier": "diagram",
+            "x": 10,
+            "y": 5
+          },
+          "databricks-ldp-dashboard": {
+            "tier": "diagram",
+            "x": 14,
+            "y": 5
+          },
+          "databricks-ldp-log": {
+            "tier": "diagram",
+            "x": 2,
+            "y": 9
+          },
+          "databricks-ldp-unity": {
+            "tier": "diagram",
+            "x": 6,
+            "y": 9
+          },
+          "databricks-ldp-warehouse": {
+            "tier": "diagram",
+            "x": 10,
+            "y": 9
+          },
+          "databricks-ldp-events": {
+            "tier": "diagram",
+            "x": 23,
+            "y": 1
+          },
+          "databricks-ldp-managed": {
+            "tier": "diagram",
+            "x": 23,
+            "y": 5
+          },
+          "databricks-ldp-role": {
+            "tier": "diagram",
+            "x": 23,
+            "y": 9
+          }
+        },
+        "groups": [
+          {
+            "kind": "cloud",
+            "provider": "databricks",
+            "label": "Databricks workspace and serverless",
+            "tier": "diagram",
+            "nodes": [
+              "databricks-ldp-serverless",
+              "databricks-ldp-autoloader",
+              "databricks-ldp-bronze",
+              "databricks-ldp-pipeline",
+              "databricks-ldp-quarantine",
+              "databricks-ldp-silver",
+              "databricks-ldp-gold",
+              "databricks-ldp-dashboard",
+              "databricks-ldp-log",
+              "databricks-ldp-unity",
+              "databricks-ldp-warehouse"
+            ]
+          },
+          {
+            "kind": "cloud",
+            "provider": "aws",
+            "label": "Customer AWS account",
+            "tier": "diagram",
+            "nodes": [
+              "databricks-ldp-events",
+              "databricks-ldp-managed",
+              "databricks-ldp-role"
+            ]
+          }
+        ]
+      },
+      "layout3d": {
+        "tiers": [
+          {
+            "id": "workspace",
+            "label": "Workspace and jobs",
+            "z": 1,
+            "size": [
+              20,
+              6
+            ]
+          },
+          {
+            "id": "compute",
+            "label": "Serverless compute plane",
+            "z": 0,
+            "size": [
+              20,
+              6
+            ]
+          },
+          {
+            "id": "storage",
+            "label": "Customer AWS account",
+            "z": 0,
+            "origin": [
+              23,
+              0
+            ],
+            "size": [
+              12,
+              3
+            ]
+          }
+        ],
+        "nodes": {
+          "databricks-ldp-serverless": {
+            "tier": "compute",
+            "x": 7,
+            "y": 1.5
+          },
+          "databricks-ldp-autoloader": {
+            "tier": "workspace",
+            "x": 2,
+            "y": 1
+          },
+          "databricks-ldp-bronze": {
+            "tier": "workspace",
+            "x": 6,
+            "y": 1
+          },
+          "databricks-ldp-pipeline": {
+            "tier": "workspace",
+            "x": 10,
+            "y": 1
+          },
+          "databricks-ldp-quarantine": {
+            "tier": "workspace",
+            "x": 14,
+            "y": 1
+          },
+          "databricks-ldp-silver": {
+            "tier": "workspace",
+            "x": 18,
+            "y": 1
+          },
+          "databricks-ldp-gold": {
+            "tier": "workspace",
+            "x": 2,
+            "y": 4
+          },
+          "databricks-ldp-dashboard": {
+            "tier": "workspace",
+            "x": 6,
+            "y": 4
+          },
+          "databricks-ldp-log": {
+            "tier": "workspace",
+            "x": 10,
+            "y": 4
+          },
+          "databricks-ldp-unity": {
+            "tier": "workspace",
+            "x": 14,
+            "y": 4
+          },
+          "databricks-ldp-warehouse": {
+            "tier": "workspace",
+            "x": 18,
+            "y": 4
+          },
+          "databricks-ldp-events": {
+            "tier": "storage",
+            "x": 2,
+            "y": 1.5
+          },
+          "databricks-ldp-managed": {
+            "tier": "storage",
+            "x": 6,
+            "y": 1.5
+          },
+          "databricks-ldp-role": {
+            "tier": "storage",
+            "x": 10,
+            "y": 1.5
+          }
+        },
+        "groups": [
+          {
+            "kind": "cloud",
+            "provider": "databricks",
+            "label": "Databricks workspace and serverless",
+            "tier": [
+              "workspace",
+              "compute"
+            ],
+            "nodes": [
+              "databricks-ldp-serverless",
+              "databricks-ldp-autoloader",
+              "databricks-ldp-bronze",
+              "databricks-ldp-pipeline",
+              "databricks-ldp-quarantine",
+              "databricks-ldp-silver",
+              "databricks-ldp-gold",
+              "databricks-ldp-dashboard",
+              "databricks-ldp-log",
+              "databricks-ldp-unity",
+              "databricks-ldp-warehouse"
+            ]
+          },
+          {
+            "kind": "cloud",
+            "provider": "aws",
+            "label": "Customer AWS account",
+            "tier": "storage",
+            "nodes": [
+              "databricks-ldp-events",
+              "databricks-ldp-managed",
+              "databricks-ldp-role"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

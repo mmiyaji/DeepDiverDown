@@ -1,0 +1,836 @@
+{
+  "name": "Wide-table grain and BigQuery nesting",
+  "description": "Compare a wide table with one row per order line and a nested table with one row per order and an array of lines. The examples show double counting and late updates.",
+  "parent": {
+    "model": "dwh-design-patterns",
+    "node": "wide"
+  },
+  "reference": {
+    "objectives": [
+      "Explain what a row represents in a flat wide table and in a nested order table.",
+      "See how one-to-many expansion and mismatched aggregation grains cause double counting.",
+      "Use a line key or order key to identify what a late change must replace."
+    ],
+    "sources": [
+      {
+        "title": "BigQuery: Use nested and repeated fields",
+        "url": "https://docs.cloud.google.com/bigquery/docs/best-practices-performance-nested"
+      },
+      {
+        "title": "BigQuery: Work with arrays",
+        "url": "https://docs.cloud.google.com/bigquery/docs/arrays"
+      },
+      {
+        "title": "BigQuery: Data manipulation language",
+        "url": "https://docs.cloud.google.com/bigquery/docs/reference/standard-sql/dml-syntax"
+      }
+    ]
+  },
+  "sources": [
+    "docs/reference-dwh-wide-table.md"
+  ],
+  "evidence": [
+    {
+      "type": "doc",
+      "ref": "docs/reference-dwh-wide-table.md#§1"
+    }
+  ],
+  "tiers": [
+    {
+      "id": "sources",
+      "label": "Order and order-line inputs",
+      "z": 2,
+      "size": [
+        16,
+        4
+      ],
+      "kind": "origin"
+    },
+    {
+      "id": "tables",
+      "label": "Published tables",
+      "z": 1,
+      "size": [
+        16,
+        4
+      ]
+    },
+    {
+      "id": "reports",
+      "label": "Aggregation",
+      "z": 0,
+      "size": [
+        16,
+        4
+      ]
+    }
+  ],
+  "nodes": {
+    "orders": {
+      "label": "Order header",
+      "kind": "db",
+      "tier": "sources",
+      "x": 0,
+      "y": 1.5,
+      "description": "One row per order, with the order total and customer region.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-dwh-wide-table.md#§1"
+        }
+      ]
+    },
+    "items": {
+      "label": "Order line",
+      "kind": "db",
+      "tier": "sources",
+      "x": 4,
+      "y": 1.5,
+      "description": "Identified by the order ID and line ID; stores the line amount.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-dwh-wide-table.md#§1"
+        }
+      ]
+    },
+    "transform": {
+      "label": "Order table generation",
+      "kind": "worker",
+      "tier": "sources",
+      "x": 9,
+      "y": 1.5,
+      "description": "Relate rows by order ID and flatten or nest according to the target grain.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-dwh-wide-table.md#§2"
+        }
+      ]
+    },
+    "flat": {
+      "label": "Order-line-grain wide table",
+      "kind": "db",
+      "tier": "tables",
+      "x": 4,
+      "y": 1.5,
+      "description": "One row per line, repeating order amount and customer region.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-dwh-wide-table.md#§2"
+        }
+      ]
+    },
+    "nested": {
+      "label": "Order-grain nested table",
+      "kind": "db",
+      "tier": "tables",
+      "x": 11,
+      "y": 1.5,
+      "description": "One row per order, with lines stored in a repeated structure on that row.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-dwh-wide-table.md#§2"
+        }
+      ]
+    },
+    "report": {
+      "label": "Order and order-line aggregation",
+      "kind": "service",
+      "tier": "reports",
+      "x": 7,
+      "y": 1.5,
+      "description": "Aggregate separately at order and order-line grain.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-dwh-wide-table.md#§3"
+        }
+      ]
+    }
+  },
+  "links": [
+    {
+      "id": "read-order",
+      "from": "orders",
+      "to": "transform",
+      "label": "Get the order header",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-dwh-wide-table.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "read-items",
+      "from": "items",
+      "to": "transform",
+      "label": "Get lines for the affected order",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-dwh-wide-table.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "line-rows",
+      "from": "transform",
+      "to": "flat",
+      "label": "Attach the header to each line",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-dwh-wide-table.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "order-row",
+      "from": "transform",
+      "to": "nested",
+      "label": "Group lines into an array on the order row",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-dwh-wide-table.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "flat-report",
+      "from": "flat",
+      "to": "report",
+      "label": "Aggregate at a consistent grain",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-dwh-wide-table.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "nested-report",
+      "from": "nested",
+      "to": "report",
+      "label": "Aggregate order rows, or expand the array for line analysis",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-dwh-wide-table.md#§3"
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "aggregate-grain",
+      "label": "Spot double counting in a two-line order",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-dwh-wide-table.md#§1"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-dwh-wide-table.md#§2"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-dwh-wide-table.md#§3"
+        }
+      ],
+      "visual": "order-grain",
+      "steps": [
+        {
+          "links": [
+            "read-order",
+            "read-items"
+          ],
+          "note": "Order O-101 totals JPY 1,200, with two lines for JPY 700 and JPY 500."
+        },
+        {
+          "links": [
+            "line-rows",
+            "flat-report"
+          ],
+          "note": "In the flat table, the JPY 1,200 order total appears in two rows. Summing that column directly gives JPY 2,400. Keep one row per order ID before summing the order totals. In this example, adding the JPY 700 and JPY 500 line amounts also gives JPY 1,200.",
+          "blocks": {
+            "flat": [
+              {
+                "id": "flat-1",
+                "label": "Line 1",
+                "k": 0,
+                "note": "Order total JPY 1,200; line amount JPY 700"
+              },
+              {
+                "id": "flat-2",
+                "label": "Line 2",
+                "k": 0,
+                "note": "Order total JPY 1,200; line amount JPY 500"
+              }
+            ]
+          }
+        },
+        {
+          "links": [
+            "order-row",
+            "nested-report"
+          ],
+          "note": "In the nested table, only one row holds the order total. Aggregate order totals before expansion. When UNNEST expands the lines into two rows for line analysis, the parent total appears on both rows.",
+          "blocks": {
+            "nested": [
+              {
+                "id": "nested-order",
+                "label": "Order O-101",
+                "k": 2,
+                "note": "Order total JPY 1,200; line array (JPY 700, JPY 500)"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "late-line-update",
+      "label": "Late amount correction and replacement scope",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-dwh-wide-table.md#§2"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-dwh-wide-table.md#§4"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "read-order",
+            "read-items"
+          ],
+          "note": "Correct the second line from JPY 500 to JPY 450, which changes the order total to JPY 1,150. Use the order ID to find the latest header and all lines."
+        },
+        {
+          "links": [
+            "line-rows"
+          ],
+          "note": "In the flat table, correct line 2 and replace the repeated order total on both rows with JPY 1,150."
+        },
+        {
+          "links": [
+            "order-row"
+          ],
+          "note": "In the nested table, rebuild order O-101's total and line array and update the row by order ID."
+        }
+      ]
+    }
+  ],
+  "blocks": {
+    "id": "order-grain",
+    "title": "Rows representing order O-101",
+    "note": "Each block in the container represents one table row. Select a block to see the order total and line amounts.",
+    "legend": {
+      "0": "Order line-item rows",
+      "2": "Order rows"
+    },
+    "lanes": [
+      {
+        "id": "flat",
+        "label": "Flat wide table",
+        "node": "flat"
+      },
+      {
+        "id": "nested",
+        "label": "Nested table",
+        "node": "nested"
+      }
+    ],
+    "items": {
+      "flat": [],
+      "nested": []
+    }
+  },
+  "implementations": [
+    {
+      "id": "bigquery-wide-orders",
+      "label": "Order and line rows in BigQuery",
+      "description": "Load synthetic CSVs from Cloud Storage into BigQuery and apply the same correction to the flat and nested tables.",
+      "sources": [
+        {
+          "title": "BigQuery: Use nested and repeated fields",
+          "url": "https://docs.cloud.google.com/bigquery/docs/best-practices-performance-nested"
+        },
+        {
+          "title": "BigQuery: Work with arrays",
+          "url": "https://docs.cloud.google.com/bigquery/docs/arrays"
+        },
+        {
+          "title": "BigQuery: Data manipulation language",
+          "url": "https://docs.cloud.google.com/bigquery/docs/reference/standard-sql/dml-syntax"
+        },
+        {
+          "title": "BigQuery logical views",
+          "url": "https://docs.cloud.google.com/bigquery/docs/views-intro"
+        },
+        {
+          "title": "Load CSV data from Cloud Storage",
+          "url": "https://docs.cloud.google.com/bigquery/docs/loading-data-cloud-storage-csv"
+        },
+        {
+          "title": "BigQuery scheduled queries",
+          "url": "https://docs.cloud.google.com/bigquery/docs/scheduling-queries"
+        },
+        {
+          "title": "BigQuery multi-statement transactions",
+          "url": "https://docs.cloud.google.com/bigquery/docs/transactions"
+        },
+        {
+          "title": "BigQuery JOBS view",
+          "url": "https://docs.cloud.google.com/bigquery/docs/information-schema-jobs"
+        }
+      ],
+      "tiers": [
+        {
+          "id": "sources",
+          "label": "Order and order-line inputs",
+          "z": 2,
+          "size": [
+            16,
+            4
+          ]
+        },
+        {
+          "id": "tables",
+          "label": "Published tables",
+          "z": 1,
+          "size": [
+            16,
+            4
+          ]
+        },
+        {
+          "id": "reports",
+          "label": "Aggregation",
+          "z": 0,
+          "size": [
+            16,
+            4
+          ]
+        },
+        {
+          "id": "implementation-setup",
+          "label": "Cloud Storage and BigQuery jobs",
+          "z": 3,
+          "size": [
+            26,
+            6
+          ]
+        }
+      ],
+      "nodes": {
+        "example-files": {
+          "label": "Cloud Storage (order header, line, and correction CSVs)",
+          "svc": "gcp:gcs",
+          "kind": "file",
+          "tier": "implementation-setup",
+          "x": 1,
+          "y": 1.5,
+          "description": "Holds CSV batches from operational systems or test data.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-dwh-wide-table.md#§5"
+            }
+          ]
+        },
+        "example-load-job": {
+          "label": "BigQuery (CSV load job)",
+          "svc": "gcp:bigquery",
+          "kind": "worker",
+          "tier": "implementation-setup",
+          "x": 6,
+          "y": 1.5,
+          "description": "Load into BigQuery input tables from Cloud Storage in the same location.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-dwh-wide-table.md#§5"
+            }
+          ]
+        },
+        "example-scheduler": {
+          "label": "BigQuery (scheduled queries)",
+          "svc": "gcp:bigquery",
+          "kind": "scheduler",
+          "tier": "implementation-setup",
+          "x": 11,
+          "y": 1.5,
+          "description": "Use Data Transfer Service to start GoogleSQL jobs under a service account.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-dwh-wide-table.md#§5"
+            }
+          ]
+        },
+        "example-studio": {
+          "label": "BigQuery Studio (SQL queries)",
+          "svc": "gcp:bigquery",
+          "kind": "client",
+          "tier": "implementation-setup",
+          "x": 17,
+          "y": 1.5,
+          "description": "Check the order and line results from the flat and nested tables.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-dwh-wide-table.md#§5"
+            }
+          ]
+        },
+        "example-orders": {
+          "label": "landing.orders and landing.order_items",
+          "kind": "table",
+          "tier": "sources",
+          "x": 0,
+          "y": 1.5,
+          "realizes": [
+            "orders",
+            "items"
+          ],
+          "description": "Keep headers and lines in separate tables at their respective grains.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-dwh-wide-table.md#§5"
+            }
+          ],
+          "svc": "gcp:bigquery"
+        },
+        "example-transform": {
+          "label": "BigQuery (order rebuild job)",
+          "kind": "workflow",
+          "tier": "sources",
+          "x": 9,
+          "y": 1.5,
+          "realizes": [
+            "transform"
+          ],
+          "description": "Build rows for both layouts from the latest headers and lines for affected orders.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-dwh-wide-table.md#§5"
+            }
+          ],
+          "svc": "gcp:bigquery"
+        },
+        "example-flat": {
+          "label": "reporting.order_lines_wide",
+          "kind": "table",
+          "tier": "tables",
+          "x": 4,
+          "y": 1.5,
+          "realizes": [
+            "flat"
+          ],
+          "description": "One row per line, repeating the order total and allowing lines to be filtered by order attributes.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-dwh-wide-table.md#§5"
+            }
+          ],
+          "svc": "gcp:bigquery"
+        },
+        "example-nested": {
+          "label": "reporting.orders_nested",
+          "kind": "table",
+          "tier": "tables",
+          "x": 11,
+          "y": 1.5,
+          "realizes": [
+            "nested"
+          ],
+          "description": "Group order lines in ARRAY<STRUCT>, with one row per order ID.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-dwh-wide-table.md#§5"
+            }
+          ],
+          "svc": "gcp:bigquery"
+        },
+        "example-report": {
+          "label": "BigQuery SQL views at order and order-line grain",
+          "kind": "table",
+          "tier": "reports",
+          "x": 7,
+          "y": 1.5,
+          "realizes": [
+            "report"
+          ],
+          "description": "The order view reads order rows; the line view expands the lines using UNNEST.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-dwh-wide-table.md#§5"
+            }
+          ],
+          "svc": "gcp:bigquery"
+        },
+        "example-affected": {
+          "label": "Order IDs affected by late corrections",
+          "kind": "table",
+          "tier": "implementation-setup",
+          "x": 1,
+          "y": 4.3,
+          "description": "Compare change timestamps to identify which orders to rebuild, including parent attributes such as order total.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-dwh-wide-table.md#§5"
+            }
+          ],
+          "svc": "gcp:bigquery"
+        }
+      },
+      "links": [
+        {
+          "id": "example-bq-files",
+          "from": "example-files",
+          "to": "example-load-job",
+          "label": "Read the CSV files"
+        },
+        {
+          "id": "example-bq-load",
+          "from": "example-load-job",
+          "to": "example-orders",
+          "label": "Write to BigQuery input tables"
+        },
+        {
+          "id": "example-bq-run",
+          "from": "example-scheduler",
+          "to": "example-transform",
+          "label": "Start a GoogleSQL job on schedule"
+        },
+        {
+          "id": "example-bq-query",
+          "from": "example-studio",
+          "to": "example-report",
+          "label": "Query the published view"
+        },
+        {
+          "id": "example-affected-connection",
+          "from": "example-affected",
+          "to": "example-transform",
+          "label": "Identify orders to rebuild",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-dwh-wide-table.md#§5"
+            }
+          ]
+        },
+        {
+          "id": "example-affected-input",
+          "from": "example-orders",
+          "to": "example-affected",
+          "label": "Compare input change timestamps"
+        }
+      ],
+      "groups": [
+        {
+          "kind": "cloud",
+          "provider": "gcp",
+          "label": "Google Cloud project (logical ownership)",
+          "tier": [
+            "implementation-setup",
+            "sources",
+            "tables",
+            "reports"
+          ]
+        }
+      ],
+      "layout2d": {
+        "tiers": [
+          {
+            "id": "platform",
+            "label": "Google Cloud project",
+            "z": 0,
+            "size": [
+              26,
+              13
+            ]
+          }
+        ],
+        "nodes": {
+          "example-files": {
+            "tier": "platform",
+            "x": 2,
+            "y": 2
+          },
+          "example-load-job": {
+            "tier": "platform",
+            "x": 8,
+            "y": 2
+          },
+          "example-orders": {
+            "tier": "platform",
+            "x": 14,
+            "y": 2
+          },
+          "example-affected": {
+            "tier": "platform",
+            "x": 20,
+            "y": 2
+          },
+          "example-scheduler": {
+            "tier": "platform",
+            "x": 2,
+            "y": 6
+          },
+          "example-transform": {
+            "tier": "platform",
+            "x": 8,
+            "y": 6
+          },
+          "example-flat": {
+            "tier": "platform",
+            "x": 14,
+            "y": 6
+          },
+          "example-nested": {
+            "tier": "platform",
+            "x": 20,
+            "y": 6
+          },
+          "example-report": {
+            "tier": "platform",
+            "x": 2,
+            "y": 10
+          },
+          "example-studio": {
+            "tier": "platform",
+            "x": 8,
+            "y": 10
+          }
+        },
+        "groups": [
+          {
+            "kind": "cloud",
+            "provider": "gcp",
+            "label": "Google Cloud project (logical service grouping)",
+            "tier": [
+              "platform"
+            ],
+            "nodes": [
+              "example-files",
+              "example-load-job",
+              "example-orders",
+              "example-affected",
+              "example-scheduler",
+              "example-transform",
+              "example-flat",
+              "example-nested",
+              "example-report",
+              "example-studio"
+            ]
+          }
+        ]
+      },
+      "layout3d": {
+        "tiers": [
+          {
+            "id": "platform",
+            "label": "Google Cloud services and data",
+            "z": 0,
+            "size": [
+              26,
+              13
+            ]
+          }
+        ],
+        "nodes": {
+          "example-files": {
+            "tier": "platform",
+            "x": 2,
+            "y": 2
+          },
+          "example-load-job": {
+            "tier": "platform",
+            "x": 8,
+            "y": 2
+          },
+          "example-orders": {
+            "tier": "platform",
+            "x": 14,
+            "y": 2
+          },
+          "example-affected": {
+            "tier": "platform",
+            "x": 20,
+            "y": 2
+          },
+          "example-scheduler": {
+            "tier": "platform",
+            "x": 2,
+            "y": 6
+          },
+          "example-transform": {
+            "tier": "platform",
+            "x": 8,
+            "y": 6
+          },
+          "example-flat": {
+            "tier": "platform",
+            "x": 14,
+            "y": 6
+          },
+          "example-nested": {
+            "tier": "platform",
+            "x": 20,
+            "y": 6
+          },
+          "example-report": {
+            "tier": "platform",
+            "x": 2,
+            "y": 10
+          },
+          "example-studio": {
+            "tier": "platform",
+            "x": 8,
+            "y": 10
+          }
+        },
+        "groups": [
+          {
+            "kind": "cloud",
+            "provider": "gcp",
+            "label": "Google Cloud project (logical service grouping)",
+            "tier": [
+              "platform"
+            ],
+            "nodes": [
+              "example-files",
+              "example-load-job",
+              "example-orders",
+              "example-affected",
+              "example-scheduler",
+              "example-transform",
+              "example-flat",
+              "example-nested",
+              "example-report",
+              "example-studio"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

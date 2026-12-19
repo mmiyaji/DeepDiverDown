@@ -1,0 +1,758 @@
+{
+  "name": "DuckDB: Storage Format and Memory Management",
+  "description": "Traces row groups and column segments in a single file, compression, the WAL and checkpoint, and the buffer manager and spilling to temporary files.",
+  "reference": {
+    "objectives": [
+      "Explain the relationship between row groups, column segments, and blocks in the database file.",
+      "Trace the write flow through the WAL and checkpoint.",
+      "Distinguish what happens when the memory limit is exceeded."
+    ],
+    "sources": [
+      {
+        "title": "DuckDB Storage Format",
+        "url": "https://duckdb.org/docs/2.0/internals/storage.html"
+      },
+      {
+        "title": "DuckDB ATTACH",
+        "url": "https://duckdb.org/docs/2.0/sql/statements/attach.html"
+      },
+      {
+        "title": "DuckDB CHECKPOINT",
+        "url": "https://duckdb.org/docs/2.0/sql/statements/checkpoint.html"
+      },
+      {
+        "title": "Configuration",
+        "url": "https://duckdb.org/docs/2.0/configuration/overview.html"
+      },
+      {
+        "title": "Lightweight Compression in DuckDB",
+        "url": "https://duckdb.org/2022/10/28/lightweight-compression.html"
+      },
+      {
+        "title": "Memory Management in DuckDB",
+        "url": "https://duckdb.org/2024/07/09/memory-management.html"
+      },
+      {
+        "title": "How to Tune Workloads",
+        "url": "https://duckdb.org/docs/2.0/guides/performance/how_to_tune_workloads.html"
+      }
+    ]
+  },
+  "sources": [
+    "docs/reference-duckdb-storage-memory.md"
+  ],
+  "evidence": [
+    {
+      "type": "doc",
+      "ref": "docs/reference-duckdb-storage-memory.md#§1"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-duckdb-storage-memory.md#§2"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-duckdb-storage-memory.md#§3"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-duckdb-storage-memory.md#§4"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-duckdb-storage-memory.md#§5"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-duckdb-storage-memory.md#§6"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-duckdb-storage-memory.md#§7"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-duckdb-storage-memory.md#§8"
+    }
+  ],
+  "tiers": [
+    {
+      "id": "mem",
+      "label": "Memory",
+      "z": 1,
+      "size": [
+        20,
+        4
+      ]
+    },
+    {
+      "id": "disk",
+      "label": "Disk",
+      "z": 0,
+      "size": [
+        20,
+        7
+      ]
+    }
+  ],
+  "nodes": {
+    "query": {
+      "label": "Execution engine",
+      "kind": "service",
+      "tier": "mem",
+      "x": 1,
+      "y": 1.5,
+      "description": "Executes queries and reads and writes data.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-duckdb-storage-memory.md#§5"
+        }
+      ]
+    },
+    "buffer": {
+      "label": "Buffer manager",
+      "kind": "cache",
+      "tier": "mem",
+      "x": 8,
+      "y": 1.5,
+      "description": "Caches pages from persistent storage and shares its budget with the intermediates it manages. memory_limit defaults to 80% of RAM and does not cap total process memory.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-duckdb-storage-memory.md#§5"
+        }
+      ]
+    },
+    "inter": {
+      "label": "Query intermediate results",
+      "kind": "file",
+      "tier": "mem",
+      "x": 15,
+      "y": 1.5,
+      "description": "Intermediate data from aggregations and joins. Supported operators can spill to temporary files when memory is running low.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-duckdb-storage-memory.md#§6"
+        }
+      ]
+    },
+    "wal": {
+      "label": "WAL",
+      "kind": "file",
+      "tier": "disk",
+      "x": 1,
+      "y": 1.5,
+      "description": "Write-ahead log that records writes first.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-duckdb-storage-memory.md#§4"
+        }
+      ]
+    },
+    "ckpt": {
+      "label": "checkpoint",
+      "kind": "service",
+      "tier": "disk",
+      "x": 6,
+      "y": 1.5,
+      "description": "Applies the WAL contents to the database file. It can reclaim some space if enough rows have been deleted from adjacent row groups. Runs automatically when the WAL reaches 16 MiB (default).",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-duckdb-storage-memory.md#§4"
+        }
+      ]
+    },
+    "dbfile": {
+      "label": "Database file",
+      "kind": "db",
+      "tier": "disk",
+      "x": 11,
+      "y": 1.5,
+      "description": "A single file. Has a header and is managed in fixed-size blocks (default: 256 KiB).",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-duckdb-storage-memory.md#§2"
+        }
+      ]
+    },
+    "rowgroup": {
+      "label": "Row group",
+      "kind": "segment",
+      "tier": "disk",
+      "x": 11,
+      "y": 4.5,
+      "description": "Unit of horizontal partitioning. Default: 122,880 rows. The basis for compression and parallel processing.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-duckdb-storage-memory.md#§2"
+        }
+      ]
+    },
+    "seg": {
+      "label": "Column segment (lightweight compression)",
+      "kind": "segment",
+      "tier": "disk",
+      "x": 16,
+      "y": 4.5,
+      "description": "Per-column partition within a row group. A compression method is chosen per segment.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-duckdb-storage-memory.md#§3"
+        }
+      ]
+    },
+    "temp": {
+      "label": "Temporary directory",
+      "kind": "file",
+      "tier": "disk",
+      "x": 16,
+      "y": 1.5,
+      "description": "For a persistent database, the default directory name is the database filename plus .tmp (for example, analytics.duckdb.tmp). For an in-memory database, it is .tmp. The default size limit is 90% of free disk space.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-duckdb-storage-memory.md#§6"
+        }
+      ]
+    }
+  },
+  "links": [
+    {
+      "id": "write",
+      "from": "query",
+      "to": "wal",
+      "label": "Records writes",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-duckdb-storage-memory.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "trigger",
+      "from": "wal",
+      "to": "ckpt",
+      "label": "Triggered at threshold",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-duckdb-storage-memory.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "flush",
+      "from": "ckpt",
+      "to": "dbfile",
+      "label": "Applies to file",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-duckdb-storage-memory.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "split",
+      "from": "dbfile",
+      "to": "rowgroup",
+      "label": "Splits into row groups",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-duckdb-storage-memory.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "cols",
+      "from": "rowgroup",
+      "to": "seg",
+      "label": "Divides by column",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-duckdb-storage-memory.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "load",
+      "from": "dbfile",
+      "to": "buffer",
+      "label": "Read blocks",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-duckdb-storage-memory.md#§5"
+        }
+      ]
+    },
+    {
+      "id": "serve",
+      "from": "buffer",
+      "to": "query",
+      "label": "Serves pages",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-duckdb-storage-memory.md#§5"
+        }
+      ]
+    },
+    {
+      "id": "build",
+      "from": "query",
+      "to": "inter",
+      "label": "Builds intermediate results",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-duckdb-storage-memory.md#§6"
+        }
+      ]
+    },
+    {
+      "id": "spill",
+      "from": "inter",
+      "to": "temp",
+      "label": "Spill when needed",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-duckdb-storage-memory.md#§6"
+        }
+      ]
+    },
+    {
+      "id": "reload",
+      "from": "temp",
+      "to": "query",
+      "label": "Reads back",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-duckdb-storage-memory.md#§6"
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "write",
+      "label": "Writes and checkpoint",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-duckdb-storage-memory.md#§4"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "write"
+          ],
+          "note": "Changes are first recorded in the WAL."
+        },
+        {
+          "links": [
+            "trigger",
+            "flush"
+          ],
+          "note": "When the WAL reaches the default 16 MiB, or on a CHECKPOINT statement, changes are applied to the database file."
+        }
+      ]
+    },
+    {
+      "id": "read",
+      "label": "Reads and caching",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-duckdb-storage-memory.md#§5"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "load",
+            "serve"
+          ],
+          "note": "Blocks are read into the buffer manager and cached, and reused by subsequent queries."
+        }
+      ]
+    },
+    {
+      "id": "spill",
+      "label": "Workloads that do not fit in memory",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-duckdb-storage-memory.md#§6"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "build"
+          ],
+          "note": "Builds intermediate results for aggregations and joins."
+        },
+        {
+          "links": [
+            "spill",
+            "reload"
+          ],
+          "note": "When memory is running low, move spillable intermediate data to temporary files and read it back as needed."
+        }
+      ]
+    }
+  ],
+  "unknowns": [
+    {
+      "id": "UNK-01",
+      "text": "The WAL format and file name, when the compression method is chosen during checkpoint, and the buffer manager's eviction policy have not been confirmed in official documentation.",
+      "refs": [
+        "wal",
+        "ckpt",
+        "buffer"
+      ]
+    }
+  ],
+  "gates": {
+    "maxDrift": 0,
+    "maxHigh": 0
+  },
+  "implementations": [
+    {
+      "id": "python-local",
+      "label": "DuckDB embedded in Python (local disk)",
+      "description": "Example in which DuckDB inside a Python process uses a local database file, WAL, and temporary directory.",
+      "sources": [
+        {
+          "title": "DuckDB Python API",
+          "url": "https://duckdb.org/docs/2.0/clients/python/overview.html"
+        },
+        {
+          "title": "DuckDB Storage Format",
+          "url": "https://duckdb.org/docs/2.0/internals/storage.html"
+        },
+        {
+          "title": "DuckDB CHECKPOINT",
+          "url": "https://duckdb.org/docs/2.0/sql/statements/checkpoint.html"
+        },
+        {
+          "title": "Memory Management in DuckDB",
+          "url": "https://duckdb.org/2024/07/09/memory-management.html"
+        }
+      ],
+      "tiers": [
+        {
+          "id": "host",
+          "label": "Self-managed host",
+          "z": 0,
+          "size": [
+            6,
+            19
+          ]
+        }
+      ],
+      "groups": [
+        {
+          "kind": "datacenter",
+          "label": "User's PC / server",
+          "provider": "onprem",
+          "tier": [
+            "host"
+          ],
+          "nodes": [
+            "st-host",
+            "st-python",
+            "st-engine",
+            "st-db",
+            "st-wal",
+            "st-temp"
+          ]
+        },
+        {
+          "kind": "nodegroup",
+          "label": "Self-managed host",
+          "tier": [
+            "host"
+          ],
+          "nodes": [
+            "st-host",
+            "st-python",
+            "st-engine",
+            "st-db",
+            "st-wal",
+            "st-temp"
+          ]
+        }
+      ],
+      "nodes": {
+        "st-host": {
+          "label": "Self-managed Python host",
+          "kind": "host",
+          "tier": "host",
+          "x": 2,
+          "y": 1,
+          "description": "The user manages the Python process and local disk.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-duckdb-storage-memory.md#§8"
+            }
+          ]
+        },
+        "st-python": {
+          "label": "Python program and the duckdb package",
+          "kind": "client",
+          "tier": "host",
+          "x": 2,
+          "y": 4,
+          "description": "Issues SQL for updates and queries.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-duckdb-storage-memory.md#§8"
+            }
+          ]
+        },
+        "st-engine": {
+          "label": "The DuckDB engine in the same process",
+          "kind": "worker",
+          "tier": "host",
+          "x": 2,
+          "y": 7,
+          "description": "Handles page caching, intermediate results, and checkpoints in the same process.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-duckdb-storage-memory.md#§8"
+            }
+          ],
+          "realizes": [
+            "query",
+            "buffer",
+            "inter",
+            "ckpt"
+          ]
+        },
+        "st-db": {
+          "label": "Local analytics.duckdb",
+          "kind": "db",
+          "tier": "host",
+          "x": 2,
+          "y": 10,
+          "description": "Stores row groups and column segments in a single file.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-duckdb-storage-memory.md#§8"
+            }
+          ],
+          "realizes": [
+            "dbfile",
+            "rowgroup",
+            "seg"
+          ]
+        },
+        "st-wal": {
+          "label": "Local WAL",
+          "kind": "file",
+          "tier": "host",
+          "x": 2,
+          "y": 13,
+          "description": "Records writes first.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-duckdb-storage-memory.md#§8"
+            }
+          ],
+          "realizes": [
+            "wal"
+          ]
+        },
+        "st-temp": {
+          "label": "Temporary directory (analytics.duckdb.tmp)",
+          "kind": "file",
+          "tier": "host",
+          "x": 2,
+          "y": 16,
+          "description": "Spills eligible intermediate data when memory is running low.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-duckdb-storage-memory.md#§8"
+            }
+          ],
+          "realizes": [
+            "temp"
+          ]
+        }
+      },
+      "links": [
+        {
+          "id": "st-db-from-host",
+          "from": "st-host",
+          "to": "st-db",
+          "label": "Provide local files"
+        },
+        {
+          "id": "st-wal-from-host",
+          "from": "st-host",
+          "to": "st-wal",
+          "label": "Provide local files"
+        },
+        {
+          "id": "st-temp-from-host",
+          "from": "st-host",
+          "to": "st-temp",
+          "label": "Provide local files"
+        },
+        {
+          "id": "st-python-run",
+          "from": "st-host",
+          "to": "st-python",
+          "label": "Run Python"
+        }
+      ],
+      "layout2d": {
+        "tiers": [
+          {
+            "id": "host",
+            "label": "Execution and local disk",
+            "z": 0,
+            "size": [
+              22,
+              12
+            ]
+          }
+        ],
+        "nodes": {
+          "st-host": {
+            "tier": "host",
+            "x": 3,
+            "y": 3
+          },
+          "st-python": {
+            "tier": "host",
+            "x": 10.5,
+            "y": 3
+          },
+          "st-engine": {
+            "tier": "host",
+            "x": 18,
+            "y": 3
+          },
+          "st-db": {
+            "tier": "host",
+            "x": 3,
+            "y": 9
+          },
+          "st-wal": {
+            "tier": "host",
+            "x": 10.5,
+            "y": 9
+          },
+          "st-temp": {
+            "tier": "host",
+            "x": 18,
+            "y": 9
+          }
+        },
+        "groups": [
+          {
+            "kind": "datacenter",
+            "label": "User's PC / server",
+            "provider": "onprem",
+            "tier": "host",
+            "x0": -0.8,
+            "y0": 0,
+            "x1": 22.3,
+            "y1": 12,
+            "nodes": [
+              "st-host",
+              "st-python",
+              "st-engine",
+              "st-db",
+              "st-wal",
+              "st-temp"
+            ]
+          }
+        ]
+      },
+      "layout3d": {
+        "tiers": [
+          {
+            "id": "host",
+            "label": "Execution and local disk",
+            "z": 0,
+            "size": [
+              17,
+              9
+            ]
+          }
+        ],
+        "nodes": {
+          "st-host": {
+            "tier": "host",
+            "x": 2.5,
+            "y": 2.4
+          },
+          "st-python": {
+            "tier": "host",
+            "x": 8,
+            "y": 2.4
+          },
+          "st-engine": {
+            "tier": "host",
+            "x": 13.5,
+            "y": 2.4
+          },
+          "st-db": {
+            "tier": "host",
+            "x": 2.5,
+            "y": 6.8
+          },
+          "st-wal": {
+            "tier": "host",
+            "x": 8,
+            "y": 6.8
+          },
+          "st-temp": {
+            "tier": "host",
+            "x": 13.5,
+            "y": 6.8
+          }
+        },
+        "groups": [
+          {
+            "kind": "datacenter",
+            "label": "User's PC / server",
+            "provider": "onprem",
+            "tier": "host",
+            "nodes": [
+              "st-host",
+              "st-python",
+              "st-engine",
+              "st-db",
+              "st-wal",
+              "st-temp"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

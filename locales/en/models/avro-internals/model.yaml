@@ -1,0 +1,1500 @@
+{
+  "name": "Inside an Avro file: headers, blocks, and sync markers",
+  "description": "Drill down into a row-oriented Avro file to see its header and schema, its data blocks, and its 16-byte sync markers, and follow how split reads work.",
+  "parent": {
+    "model": "file-formats",
+    "node": "avro"
+  },
+  "reference": {
+    "objectives": [
+      "Explain the byte layout of an Avro Object Container File: header, blocks, and sync markers.",
+      "Compare Avro's append-friendly, header-first, footerless layout with Parquet and ORC.",
+      "Trace how a task assigned a range within the file uses a sync marker to align itself to a block boundary."
+    ],
+    "sources": [
+      {
+        "title": "Avro Specification - Object Container Files",
+        "url": "https://avro.apache.org/docs/current/specification/#object-container-files"
+      },
+      {
+        "title": "Avro Schema Resolution",
+        "url": "https://avro.apache.org/docs/current/specification/#schema-resolution"
+      }
+    ]
+  },
+  "sources": [
+    "docs/reference-avro-internals.md"
+  ],
+  "evidence": [
+    {
+      "type": "doc",
+      "ref": "docs/reference-avro-internals.md#§1"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-avro-internals.md#§4"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-avro-internals.md#§5"
+    }
+  ],
+  "tiers": [
+    {
+      "id": "reader",
+      "label": "Readers (tasks)",
+      "z": 1,
+      "size": [
+        14,
+        3
+      ]
+    },
+    {
+      "id": "file",
+      "label": "File (byte order: start to end)",
+      "z": 0,
+      "size": [
+        14,
+        3
+      ]
+    }
+  ],
+  "groups": [
+    {
+      "kind": "parallel",
+      "label": "Tasks read their ranges in parallel",
+      "tier": "reader",
+      "nodes": [
+        "task-a",
+        "task-b"
+      ]
+    }
+  ],
+  "nodes": {
+    "task-a": {
+      "label": "Task for the first half of the input",
+      "kind": "worker",
+      "tier": "reader",
+      "x": 2,
+      "y": 1.5,
+      "description": "Handles the range from the start of the file to its midpoint.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-avro-internals.md#§3"
+        }
+      ]
+    },
+    "task-b": {
+      "label": "Task for the second half of the input",
+      "kind": "worker",
+      "tier": "reader",
+      "x": 10,
+      "y": 1.5,
+      "description": "Handles the range from the midpoint to the end of the file. Starts reading partway through.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-avro-internals.md#§3"
+        }
+      ]
+    },
+    "header": {
+      "label": "Header (schema)",
+      "kind": "segment",
+      "tier": "file",
+      "x": 0,
+      "y": 1.5,
+      "description": "Magic bytes, JSON schema, codec, and sync marker.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-avro-internals.md#§2"
+        }
+      ]
+    },
+    "blocks": {
+      "label": "Data block",
+      "kind": "segment",
+      "tier": "file",
+      "x": 5,
+      "y": 1.5,
+      "partitions": 4,
+      "description": "Record count, byte count, and compressed record data.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-avro-internals.md#§2"
+        }
+      ]
+    },
+    "sync": {
+      "label": "Sync marker",
+      "kind": "segment",
+      "tier": "file",
+      "x": 10,
+      "y": 1.5,
+      "description": "A 16-byte marker after each block, identical to the value in the header.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-avro-internals.md#§3"
+        }
+      ]
+    }
+  },
+  "links": [
+    {
+      "id": "a-header",
+      "from": "task-a",
+      "to": "header",
+      "label": "Read the schema",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-avro-internals.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "a-blocks",
+      "from": "task-a",
+      "to": "blocks",
+      "label": "Read sequentially from the beginning",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-avro-internals.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "b-header",
+      "from": "task-b",
+      "to": "header",
+      "label": "Obtain the schema and sync marker",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-avro-internals.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "b-sync",
+      "from": "task-b",
+      "to": "sync",
+      "label": "Find the next sync marker",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-avro-internals.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "b-blocks",
+      "from": "task-b",
+      "to": "blocks",
+      "label": "Read from the block boundary",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-avro-internals.md#§3"
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "avro-scan",
+      "label": "Read all records from the beginning",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-avro-internals.md#§6"
+        }
+      ],
+      "steps": [
+        {
+          "read": [
+            "hdr-magic",
+            "hdr-meta",
+            "hdr-sync"
+          ],
+          "links": [
+            "a-header"
+          ],
+          "note": "Read the schema (JSON) and codec from the header. The file has no column statistics for skipping blocks."
+        },
+        {
+          "read": [
+            "b1",
+            "b2",
+            "b3"
+          ],
+          "links": [
+            "a-blocks"
+          ],
+          "note": "Decode blocks in sequence from the beginning. Compression is per block, so decompress each block separately."
+        }
+      ]
+    },
+    {
+      "id": "avro-split",
+      "label": "Split the read partway through the file",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-avro-internals.md#§3"
+        }
+      ],
+      "steps": [
+        {
+          "marks": [
+            {
+              "label": "Task A range →",
+              "at": 0,
+              "tone": "pos"
+            },
+            {
+              "label": "Task B range →",
+              "at": [
+                "b2-data",
+                0.5
+              ],
+              "tone": "consumer"
+            }
+          ],
+          "read": [
+            "hdr-magic",
+            "hdr-meta",
+            "hdr-sync"
+          ],
+          "links": [
+            "a-header",
+            "b-header"
+          ],
+          "note": "Split the file in half by byte offset. Task B starts in the middle of block 2. Both tasks read the header first."
+        },
+        {
+          "marks": [
+            {
+              "label": "Task B starting position",
+              "at": [
+                "b2-data",
+                0.5
+              ],
+              "tone": "consumer"
+            },
+            {
+              "label": "Next sync marker",
+              "at": [
+                "b2-sync",
+                1
+              ],
+              "tone": "end"
+            }
+          ],
+          "read": [
+            "b2-sync"
+          ],
+          "links": [
+            "b-sync"
+          ],
+          "note": "Task B scans for a sync marker from its starting position and skips the rest of block 2, which task A reads."
+        },
+        {
+          "marks": [
+            {
+              "label": "A stops here",
+              "at": [
+                "b2-sync",
+                1
+              ],
+              "tone": "pos"
+            },
+            {
+              "label": "B starts here",
+              "at": [
+                "b2-sync",
+                1
+              ],
+              "tone": "consumer"
+            }
+          ],
+          "read": [
+            "b1",
+            "b2",
+            "b3"
+          ],
+          "links": [
+            "a-blocks",
+            "b-blocks"
+          ],
+          "note": "Task A reads through the first sync marker beyond the end of its range, after block 2. Task B starts immediately afterward, at block 3. No block is duplicated or missed."
+        }
+      ]
+    }
+  ],
+  "requirements": [
+    {
+      "id": "AV-01",
+      "kind": "rule",
+      "title": "Align boundaries using sync markers",
+      "text": "In a split read, scan for the first sync marker from the start of the assigned range, then start reading at the block boundary.",
+      "links": [
+        "b-sync",
+        "b-blocks"
+      ],
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-avro-internals.md#§3"
+        }
+      ]
+    }
+  ],
+  "unknowns": [
+    {
+      "id": "UNK-01",
+      "text": "The writer's block size (sync interval) and codec have not been determined.",
+      "refs": [
+        "blocks"
+      ]
+    }
+  ],
+  "gates": {
+    "maxDrift": 0,
+    "maxHigh": 0
+  },
+  "fileLayout": {
+    "file": "events-00000.avro",
+    "note": "Illustration of an Avro file simplified to three blocks, with example values. An actual file may contain many blocks.",
+    "segments": [
+      {
+        "id": "hdr",
+        "label": "Header",
+        "kind": "header",
+        "node": "header",
+        "children": [
+          {
+            "id": "hdr-magic",
+            "label": "\"Obj\" 01",
+            "bytes": 4,
+            "kind": "magic",
+            "node": "header",
+            "sample": "4F 62 6A 01    |Obj.|"
+          },
+          {
+            "id": "hdr-meta",
+            "label": "File metadata",
+            "bytes": 1536,
+            "kind": "header",
+            "node": "header",
+            "description": "A metadata map. avro.schema holds the writer's schema (JSON); avro.codec specifies the compression codec.",
+            "sample": "avro.schema: {\"type\":\"record\",\"name\":\"Event\",\"fields\":[\n  {\"name\":\"event_ts\",\"type\":{\"type\":\"long\",\"logicalType\":\"timestamp-micros\"}},\n  {\"name\":\"user_id\",\"type\":\"long\"},\n  {\"name\":\"event_type\",\"type\":\"string\"},\n  {\"name\":\"payload\",\"type\":[\"null\",\"string\"]} ]}\navro.codec: zstandard"
+          },
+          {
+            "id": "hdr-sync",
+            "label": "Sync marker",
+            "bytes": 16,
+            "kind": "magic",
+            "node": "sync",
+            "sample": "9C 2E 71 0B  D4 58 A3 1F  66 0E C2 97  3B 85 E1 4A\n(16 random bytes; the same value appears after each block)"
+          }
+        ]
+      },
+      {
+        "id": "b1",
+        "label": "Block 1",
+        "kind": "chunk",
+        "node": "blocks",
+        "children": [
+          {
+            "id": "b1-head",
+            "label": "Count and length",
+            "bytes": 8,
+            "kind": "header",
+            "node": "blocks",
+            "sample": "count: 4,000   size: 262,144 (zigzag-encoded variable-length long)"
+          },
+          {
+            "id": "b1-data",
+            "label": "Records (compressed)",
+            "bytes": 262144,
+            "kind": "page",
+            "node": "blocks",
+            "sample": "1793491200000000 | 4242 | \"view\" | {…}\n1793491200001250 | 18   | \"click\" | null\n… (packed binary in schema order, compressed with zstd)"
+          },
+          {
+            "id": "b1-sync",
+            "label": "Sync marker",
+            "bytes": 16,
+            "kind": "magic",
+            "node": "sync"
+          }
+        ]
+      },
+      {
+        "id": "b2",
+        "label": "Block 2",
+        "kind": "chunk",
+        "node": "blocks",
+        "children": [
+          {
+            "id": "b2-head",
+            "label": "Count and length",
+            "bytes": 8,
+            "kind": "header",
+            "node": "blocks"
+          },
+          {
+            "id": "b2-data",
+            "label": "Records (compressed)",
+            "bytes": 262144,
+            "kind": "page",
+            "node": "blocks"
+          },
+          {
+            "id": "b2-sync",
+            "label": "Sync marker",
+            "bytes": 16,
+            "kind": "magic",
+            "node": "sync"
+          }
+        ]
+      },
+      {
+        "id": "b3",
+        "label": "Block 3",
+        "kind": "chunk",
+        "node": "blocks",
+        "children": [
+          {
+            "id": "b3-head",
+            "label": "Count and length",
+            "bytes": 8,
+            "kind": "header",
+            "node": "blocks"
+          },
+          {
+            "id": "b3-data",
+            "label": "Records (compressed)",
+            "bytes": 262144,
+            "kind": "page",
+            "node": "blocks"
+          },
+          {
+            "id": "b3-sync",
+            "label": "Sync marker",
+            "bytes": 16,
+            "kind": "magic",
+            "node": "sync"
+          }
+        ]
+      }
+    ]
+  },
+  "implementations": [
+    {
+      "id": "hadoop-mapreduce",
+      "label": "Avro split reads in Hadoop MapReduce",
+      "description": "Two map tasks use AvroKeyInputFormat to read different splits of an Avro Object Container File on HDFS. If a split starts in the middle of a block, the reader aligns to a sync marker before reading.",
+      "sources": [
+        {
+          "title": "Hadoop MapReduce Tutorial",
+          "url": "https://hadoop.apache.org/docs/stable/hadoop-mapreduce-client/hadoop-mapreduce-client-core/MapReduceTutorial.html"
+        },
+        {
+          "title": "Avro Specification - Object Container Files",
+          "url": "https://avro.apache.org/docs/current/specification/#object-container-files"
+        },
+        {
+          "title": "Avro Schema Resolution",
+          "url": "https://avro.apache.org/docs/current/specification/#schema-resolution"
+        },
+        {
+          "title": "AvroKeyInputFormat",
+          "url": "https://avro.apache.org/docs/1.12.0/api/java/org/apache/avro/mapreduce/AvroKeyInputFormat.html"
+        },
+        {
+          "title": "Avro DataFileReader",
+          "url": "https://avro.apache.org/docs/1.12.0/api/java/org/apache/avro/file/DataFileReader.html"
+        }
+      ],
+      "tiers": [
+        {
+          "id": "processing",
+          "label": "Data processing and storage",
+          "z": 0,
+          "size": [
+            14,
+            5
+          ]
+        },
+        {
+          "id": "setup",
+          "label": "Runtime configuration and artifacts",
+          "z": 1,
+          "size": [
+            14,
+            3
+          ]
+        }
+      ],
+      "nodes": {
+        "hadoop-mapreduce-client": {
+          "label": "Hadoop job submitter",
+          "kind": "client",
+          "tier": "setup",
+          "x": 0,
+          "y": 1.5,
+          "description": "Specifies the job that uses AvroKeyInputFormat and the input and output paths.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-avro-internals.md#§7"
+            }
+          ]
+        },
+        "hadoop-mapreduce-host": {
+          "label": "Self-managed Linux Hadoop nodes",
+          "kind": "host",
+          "tier": "processing",
+          "x": 3,
+          "y": 0,
+          "description": "Operate YARN and HDFS and run map tasks.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-avro-internals.md#§7"
+            }
+          ]
+        },
+        "hadoop-mapreduce-output": {
+          "label": "Map output in HDFS",
+          "kind": "file",
+          "tier": "processing",
+          "x": 9,
+          "y": 3,
+          "description": "In this example, writes the results of processing the records to a separate path.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-avro-internals.md#§7"
+            }
+          ]
+        },
+        "hadoop-mapreduce-front": {
+          "label": "Avro record reading by map task A",
+          "kind": "worker",
+          "tier": "processing",
+          "x": 1,
+          "y": 1.15,
+          "realizes": [
+            "task-a"
+          ],
+          "description": "Reads the first split and stops at the boundary of the blocks assigned to it.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-avro-internals.md#§7"
+            }
+          ]
+        },
+        "hadoop-mapreduce-tail": {
+          "label": "Avro record reading by map task B",
+          "kind": "worker",
+          "tier": "processing",
+          "x": 1,
+          "y": 3.65,
+          "realizes": [
+            "task-b"
+          ],
+          "description": "Receives the second split and aligns to the next sync position.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-avro-internals.md#§7"
+            }
+          ]
+        },
+        "hadoop-mapreduce-hdfs": {
+          "label": "Avro Object Container File on HDFS",
+          "kind": "file",
+          "tier": "processing",
+          "x": 5,
+          "y": 1.15,
+          "realizes": [
+            "header",
+            "blocks",
+            "sync"
+          ],
+          "description": "The two tasks read the header, data blocks, and sync markers of the same file.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-avro-internals.md#§7"
+            }
+          ]
+        },
+        "hadoop-mapreduce-input": {
+          "label": "Job configuration for AvroKeyInputFormat",
+          "kind": "file",
+          "tier": "setup",
+          "x": 1,
+          "y": 1.5,
+          "description": "Registers the input path and format with the Hadoop job and prepares input splits for the map tasks.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-avro-internals.md#§7"
+            }
+          ]
+        }
+      },
+      "links": [
+        {
+          "id": "hadoop-mapreduce-submit",
+          "from": "hadoop-mapreduce-client",
+          "to": "hadoop-mapreduce-host",
+          "label": "Submit the job"
+        },
+        {
+          "id": "hadoop-mapreduce-run-a",
+          "from": "hadoop-mapreduce-host",
+          "to": "hadoop-mapreduce-front",
+          "label": "Run map task A"
+        },
+        {
+          "id": "hadoop-mapreduce-run-b",
+          "from": "hadoop-mapreduce-host",
+          "to": "hadoop-mapreduce-tail",
+          "label": "Run map task B"
+        },
+        {
+          "id": "hadoop-mapreduce-store",
+          "from": "hadoop-mapreduce-host",
+          "to": "hadoop-mapreduce-hdfs",
+          "label": "Provide HDFS"
+        },
+        {
+          "id": "hadoop-mapreduce-output-a",
+          "from": "hadoop-mapreduce-front",
+          "to": "hadoop-mapreduce-output",
+          "label": "Write the results"
+        },
+        {
+          "id": "hadoop-mapreduce-output-b",
+          "from": "hadoop-mapreduce-tail",
+          "to": "hadoop-mapreduce-output",
+          "label": "Write the results"
+        },
+        {
+          "id": "hadoop-mapreduce-input-connection",
+          "from": "hadoop-mapreduce-input",
+          "to": "hadoop-mapreduce-front",
+          "label": "Assign Avro input"
+        }
+      ],
+      "groups": [
+        {
+          "kind": "datacenter",
+          "label": "Self-managed Linux Hadoop nodes",
+          "provider": "onprem",
+          "tier": [
+            "processing",
+            "setup"
+          ],
+          "nodes": [
+            "hadoop-mapreduce-host",
+            "hadoop-mapreduce-front",
+            "hadoop-mapreduce-tail",
+            "hadoop-mapreduce-hdfs",
+            "hadoop-mapreduce-output",
+            "hadoop-mapreduce-input"
+          ]
+        }
+      ],
+      "layout2d": {
+        "tiers": [
+          {
+            "id": "diagram",
+            "label": "Implementation architecture",
+            "z": 0,
+            "size": [
+              29,
+              20
+            ]
+          }
+        ],
+        "nodes": {
+          "hadoop-mapreduce-client": {
+            "tier": "diagram",
+            "x": 2,
+            "y": 11
+          },
+          "hadoop-mapreduce-input": {
+            "tier": "diagram",
+            "x": 2,
+            "y": 5
+          },
+          "hadoop-mapreduce-host": {
+            "tier": "diagram",
+            "x": 8,
+            "y": 2
+          },
+          "hadoop-mapreduce-front": {
+            "tier": "diagram",
+            "x": 8,
+            "y": 5
+          },
+          "hadoop-mapreduce-tail": {
+            "tier": "diagram",
+            "x": 8,
+            "y": 8
+          },
+          "hadoop-mapreduce-hdfs": {
+            "tier": "diagram",
+            "x": 14,
+            "y": 2
+          },
+          "hadoop-mapreduce-output": {
+            "tier": "diagram",
+            "x": 14,
+            "y": 5
+          }
+        },
+        "groups": [
+          {
+            "kind": "cluster",
+            "label": "Self-managed Hadoop nodes",
+            "tier": [
+              "diagram"
+            ],
+            "x0": 6,
+            "y0": 0,
+            "x1": 10,
+            "y1": 12,
+            "nodes": [
+              "hadoop-mapreduce-host",
+              "hadoop-mapreduce-front",
+              "hadoop-mapreduce-tail"
+            ]
+          },
+          {
+            "kind": "datacenter",
+            "label": "Self-managed Linux Hadoop nodes",
+            "provider": "onprem",
+            "tier": [
+              "diagram"
+            ],
+            "nodes": [
+              "hadoop-mapreduce-host",
+              "hadoop-mapreduce-front",
+              "hadoop-mapreduce-tail",
+              "hadoop-mapreduce-hdfs",
+              "hadoop-mapreduce-output",
+              "hadoop-mapreduce-input"
+            ]
+          }
+        ]
+      },
+      "layout3d": {
+        "tiers": [
+          {
+            "id": "zone0",
+            "label": "Job submitter",
+            "z": 0,
+            "origin": [
+              0,
+              0
+            ],
+            "size": [
+              5,
+              6
+            ]
+          },
+          {
+            "id": "zone1",
+            "label": "Self-managed Hadoop nodes",
+            "z": 0,
+            "origin": [
+              7,
+              0
+            ],
+            "size": [
+              5,
+              9
+            ]
+          },
+          {
+            "id": "zone2",
+            "label": "HDFS file",
+            "z": 0,
+            "origin": [
+              14,
+              0
+            ],
+            "size": [
+              5,
+              6
+            ]
+          }
+        ],
+        "nodes": {
+          "hadoop-mapreduce-client": {
+            "tier": "zone0",
+            "x": 2,
+            "y": 1
+          },
+          "hadoop-mapreduce-input": {
+            "tier": "zone0",
+            "x": 2,
+            "y": 4
+          },
+          "hadoop-mapreduce-host": {
+            "tier": "zone1",
+            "x": 2,
+            "y": 1
+          },
+          "hadoop-mapreduce-front": {
+            "tier": "zone1",
+            "x": 2,
+            "y": 4
+          },
+          "hadoop-mapreduce-tail": {
+            "tier": "zone1",
+            "x": 2,
+            "y": 7
+          },
+          "hadoop-mapreduce-hdfs": {
+            "tier": "zone2",
+            "x": 2,
+            "y": 1
+          },
+          "hadoop-mapreduce-output": {
+            "tier": "zone2",
+            "x": 2,
+            "y": 4
+          }
+        },
+        "groups": [
+          {
+            "kind": "cluster",
+            "label": "Self-managed Hadoop nodes",
+            "tier": [
+              "zone1"
+            ],
+            "nodes": [
+              "hadoop-mapreduce-host",
+              "hadoop-mapreduce-front",
+              "hadoop-mapreduce-tail"
+            ]
+          },
+          {
+            "kind": "datacenter",
+            "label": "Self-managed Linux Hadoop nodes",
+            "provider": "onprem",
+            "tier": [
+              "zone0",
+              "zone1",
+              "zone2"
+            ],
+            "nodes": [
+              "hadoop-mapreduce-host",
+              "hadoop-mapreduce-front",
+              "hadoop-mapreduce-tail",
+              "hadoop-mapreduce-hdfs",
+              "hadoop-mapreduce-output",
+              "hadoop-mapreduce-input"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "aws-emr-avro",
+      "label": "AWS（EMR on EC2・HDFS）",
+      "description": "MapReduce tasks on Amazon EMR on EC2 read different splits of the same Avro file staged from S3 into HDFS.",
+      "sources": [
+        {
+          "title": "EMR cluster nodes and steps",
+          "url": "https://docs.aws.amazon.com/emr/latest/ManagementGuide/emr-overview.html"
+        },
+        {
+          "title": "EMR custom JAR steps",
+          "url": "https://docs.aws.amazon.com/emr/latest/ReleaseGuide/emr-launch-custom-jar-cli.html"
+        },
+        {
+          "title": "Apache Avro AvroKeyInputFormat",
+          "url": "https://avro.apache.org/docs/1.12.0/api/java/org/apache/avro/mapreduce/AvroKeyInputFormat.html"
+        }
+      ],
+      "tiers": [
+        {
+          "id": "management",
+          "label": "EMR step management and input",
+          "z": 1,
+          "size": [
+            22,
+            3
+          ]
+        },
+        {
+          "id": "runtime",
+          "label": "Hadoop cluster",
+          "z": 0,
+          "size": [
+            22,
+            6
+          ]
+        }
+      ],
+      "groups": [
+        {
+          "kind": "cloud",
+          "provider": "aws",
+          "label": "AWS account",
+          "tier": [
+            "management",
+            "runtime"
+          ],
+          "nodes": [
+            "aws-emr",
+            "aws-s3",
+            "aws-ec2",
+            "aws-stage-job",
+            "aws-front",
+            "aws-tail",
+            "aws-hdfs",
+            "aws-output"
+          ]
+        },
+        {
+          "kind": "cluster",
+          "label": "Amazon EMR on EC2 cluster",
+          "tier": "runtime",
+          "nodes": [
+            "aws-ec2",
+            "aws-hdfs",
+            "aws-front",
+            "aws-tail"
+          ]
+        }
+      ],
+      "nodes": {
+        "aws-client": {
+          "label": "Operator's AWS CLI",
+          "kind": "client",
+          "tier": "management",
+          "x": 0,
+          "y": 1.5,
+          "description": "Submits the step and specifies the S3 input and JAR.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-avro-internals.md#§8"
+            }
+          ]
+        },
+        "aws-stage-job": {
+          "label": "Copy to stage data in HDFS",
+          "kind": "worker",
+          "tier": "runtime",
+          "x": 12,
+          "y": 0,
+          "description": "A prerequisite step set up by the user copies the S3 input to HDFS.",
+          "management": {
+            "type": "customer",
+            "scope": "The user manages the step and access permissions."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-avro-internals.md#§8"
+            }
+          ]
+        },
+        "aws-output": {
+          "label": "Map output in HDFS",
+          "kind": "file",
+          "tier": "runtime",
+          "x": 17,
+          "y": 5,
+          "description": "Writes map task results to a working path separate from the input.",
+          "management": {
+            "type": "customer",
+            "scope": "The user manages the results and output configuration."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-avro-internals.md#§8"
+            }
+          ]
+        },
+        "aws-emr": {
+          "label": "Amazon EMR (custom JAR step)",
+          "svc": "emr",
+          "kind": "service",
+          "tier": "management",
+          "x": 3,
+          "y": 1.5,
+          "description": "Retrieves the specified JAR and submits the MapReduce job.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the EMR infrastructure, and the user configures the cluster and job."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-avro-internals.md#§8"
+            }
+          ]
+        },
+        "aws-s3": {
+          "label": "Amazon S3 (Avro input and job JAR)",
+          "svc": "s3",
+          "kind": "db",
+          "tier": "management",
+          "x": 16,
+          "y": 1.5,
+          "description": "Stores the Avro file and job JAR used as inputs to EMR.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the S3 infrastructure, and the user manages input files and permissions."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-avro-internals.md#§8"
+            }
+          ]
+        },
+        "aws-ec2": {
+          "label": "Amazon EC2 (EMR core nodes)",
+          "svc": "ec2",
+          "kind": "host",
+          "tier": "runtime",
+          "x": 2,
+          "y": 2.8,
+          "description": "Run YARN map tasks and HDFS DataNodes.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the EC2 infrastructure, and the user manages the EMR nodes and Hadoop configuration."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-avro-internals.md#§8"
+            }
+          ]
+        },
+        "aws-front": {
+          "label": "Map task A (Avro RecordReader)",
+          "kind": "worker",
+          "tier": "runtime",
+          "x": 8,
+          "y": 1.3,
+          "realizes": [
+            "task-a"
+          ],
+          "description": "Reads the header for the first input split and processes the blocks in its assigned range.",
+          "management": {
+            "type": "customer",
+            "scope": "The user manages map jobs and configuration."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-avro-internals.md#§8"
+            }
+          ]
+        },
+        "aws-tail": {
+          "label": "Map task B (Avro RecordReader)",
+          "kind": "worker",
+          "tier": "runtime",
+          "x": 8,
+          "y": 4.5,
+          "realizes": [
+            "task-b"
+          ],
+          "description": "Aligns the second input split to a sync marker and processes it.",
+          "management": {
+            "type": "customer",
+            "scope": "The user manages map jobs and configuration."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-avro-internals.md#§8"
+            }
+          ]
+        },
+        "aws-hdfs": {
+          "label": "Avro Object Container File on HDFS",
+          "kind": "file",
+          "tier": "runtime",
+          "x": 17,
+          "y": 2.8,
+          "realizes": [
+            "header",
+            "blocks",
+            "sync"
+          ],
+          "description": "Map tasks read splits of the same file staged within the cluster.",
+          "management": {
+            "type": "customer",
+            "scope": "The user manages HDFS data and backups."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-avro-internals.md#§8"
+            }
+          ]
+        }
+      },
+      "links": [
+        {
+          "id": "aws-submit",
+          "from": "aws-client",
+          "to": "aws-emr",
+          "label": "Submit a custom JAR step"
+        },
+        {
+          "id": "aws-output-a",
+          "from": "aws-front",
+          "to": "aws-output",
+          "label": "Write map task results"
+        },
+        {
+          "id": "aws-output-b",
+          "from": "aws-tail",
+          "to": "aws-output",
+          "label": "Write map task results"
+        },
+        {
+          "id": "aws-get-jar",
+          "from": "aws-emr",
+          "to": "aws-s3",
+          "label": "Retrieve the job JAR"
+        },
+        {
+          "id": "aws-stage-read",
+          "from": "aws-s3",
+          "to": "aws-stage-job",
+          "label": "Retrieve the Avro input"
+        },
+        {
+          "id": "aws-stage",
+          "from": "aws-stage-job",
+          "to": "aws-hdfs",
+          "label": "Stage Avro in HDFS"
+        },
+        {
+          "id": "aws-stage-start",
+          "from": "aws-emr",
+          "to": "aws-stage-job",
+          "label": "Start the prerequisite copy step"
+        },
+        {
+          "id": "aws-node-runtime",
+          "from": "aws-emr",
+          "to": "aws-ec2",
+          "label": "Configure the Hadoop cluster"
+        },
+        {
+          "id": "aws-task-a",
+          "from": "aws-ec2",
+          "to": "aws-front",
+          "label": "Run the first map task through YARN"
+        },
+        {
+          "id": "aws-task-b",
+          "from": "aws-ec2",
+          "to": "aws-tail",
+          "label": "Run the second map task through YARN"
+        }
+      ],
+      "layout2d": {
+        "tiers": [
+          {
+            "id": "diagram",
+            "label": "Implementation architecture",
+            "z": 0,
+            "size": [
+              29,
+              20
+            ]
+          }
+        ],
+        "nodes": {
+          "aws-client": {
+            "tier": "diagram",
+            "x": 2,
+            "y": 2
+          },
+          "aws-emr": {
+            "tier": "diagram",
+            "x": 8,
+            "y": 2
+          },
+          "aws-ec2": {
+            "tier": "diagram",
+            "x": 14,
+            "y": 2
+          },
+          "aws-stage-job": {
+            "tier": "diagram",
+            "x": 14,
+            "y": 5
+          },
+          "aws-front": {
+            "tier": "diagram",
+            "x": 14,
+            "y": 8
+          },
+          "aws-tail": {
+            "tier": "diagram",
+            "x": 14,
+            "y": 11
+          },
+          "aws-hdfs": {
+            "tier": "diagram",
+            "x": 14,
+            "y": 14
+          },
+          "aws-output": {
+            "tier": "diagram",
+            "x": 14,
+            "y": 17
+          },
+          "aws-s3": {
+            "tier": "diagram",
+            "x": 20,
+            "y": 2
+          }
+        },
+        "groups": [
+          {
+            "kind": "cloud",
+            "provider": "aws",
+            "label": "Logical ownership in AWS",
+            "tier": [
+              "diagram"
+            ],
+            "nodes": [
+              "aws-emr",
+              "aws-ec2",
+              "aws-stage-job",
+              "aws-front",
+              "aws-tail",
+              "aws-hdfs",
+              "aws-output",
+              "aws-s3"
+            ]
+          },
+          {
+            "kind": "vpc",
+            "provider": "aws",
+            "label": "Execution nodes in the user's VPC",
+            "tier": [
+              "diagram"
+            ],
+            "nodes": [
+              "aws-ec2",
+              "aws-stage-job",
+              "aws-front",
+              "aws-tail",
+              "aws-hdfs",
+              "aws-output"
+            ]
+          },
+          {
+            "kind": "cluster",
+            "label": "EMR cluster",
+            "tier": [
+              "diagram"
+            ],
+            "x0": 12,
+            "y0": 0,
+            "x1": 16,
+            "y1": 21,
+            "nodes": [
+              "aws-ec2",
+              "aws-stage-job",
+              "aws-front",
+              "aws-tail",
+              "aws-hdfs",
+              "aws-output"
+            ]
+          }
+        ]
+      },
+      "layout3d": {
+        "tiers": [
+          {
+            "id": "zone0",
+            "label": "Job submitter",
+            "z": 0,
+            "origin": [
+              0,
+              0
+            ],
+            "size": [
+              5,
+              5
+            ]
+          },
+          {
+            "id": "zone1",
+            "label": "EMR service",
+            "z": 0,
+            "origin": [
+              7,
+              0
+            ],
+            "size": [
+              5,
+              5
+            ]
+          },
+          {
+            "id": "zone2",
+            "label": "EMR cluster",
+            "z": 0,
+            "origin": [
+              14,
+              0
+            ],
+            "size": [
+              5,
+              18
+            ]
+          },
+          {
+            "id": "zone3",
+            "label": "S3 input and JAR",
+            "z": 0,
+            "origin": [
+              21,
+              0
+            ],
+            "size": [
+              5,
+              5
+            ]
+          }
+        ],
+        "nodes": {
+          "aws-client": {
+            "tier": "zone0",
+            "x": 2,
+            "y": 1
+          },
+          "aws-emr": {
+            "tier": "zone1",
+            "x": 2,
+            "y": 1
+          },
+          "aws-ec2": {
+            "tier": "zone2",
+            "x": 2,
+            "y": 1
+          },
+          "aws-stage-job": {
+            "tier": "zone2",
+            "x": 2,
+            "y": 4
+          },
+          "aws-front": {
+            "tier": "zone2",
+            "x": 2,
+            "y": 7
+          },
+          "aws-tail": {
+            "tier": "zone2",
+            "x": 2,
+            "y": 10
+          },
+          "aws-hdfs": {
+            "tier": "zone2",
+            "x": 2,
+            "y": 13
+          },
+          "aws-output": {
+            "tier": "zone2",
+            "x": 2,
+            "y": 16
+          },
+          "aws-s3": {
+            "tier": "zone3",
+            "x": 2,
+            "y": 1
+          }
+        },
+        "groups": [
+          {
+            "kind": "cloud",
+            "provider": "aws",
+            "label": "Logical ownership in AWS",
+            "tier": [
+              "zone0",
+              "zone1",
+              "zone2",
+              "zone3"
+            ],
+            "nodes": [
+              "aws-emr",
+              "aws-ec2",
+              "aws-stage-job",
+              "aws-front",
+              "aws-tail",
+              "aws-hdfs",
+              "aws-output",
+              "aws-s3"
+            ]
+          },
+          {
+            "kind": "vpc",
+            "provider": "aws",
+            "label": "Execution nodes in the user's VPC",
+            "tier": [
+              "zone0",
+              "zone1",
+              "zone2",
+              "zone3"
+            ],
+            "nodes": [
+              "aws-ec2",
+              "aws-stage-job",
+              "aws-front",
+              "aws-tail",
+              "aws-hdfs",
+              "aws-output"
+            ]
+          },
+          {
+            "kind": "cluster",
+            "label": "EMR cluster",
+            "tier": [
+              "zone2"
+            ],
+            "nodes": [
+              "aws-ec2",
+              "aws-stage-job",
+              "aws-front",
+              "aws-tail",
+              "aws-hdfs",
+              "aws-output"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

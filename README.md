@@ -3,6 +3,12 @@
 設計書・IaC・コードを「根拠付きの構造化モデル」に落とし、3D 図解・動き・指摘・点検で
 人間が設計上の問題点と「どこがまだ確かめられていないか」を把握しやすくする実験プロジェクト。
 
+[公式サイト / Live site](https://deepdiverdown.ruhenheim.org/)
+
+ヘッダーの言語メニューで日本語と英語を切り替えられます。初回はブラウザーの言語が日本語なら日本語、それ以外は英語です。切り替えた言語は次回も使われます。
+
+Use the header language menu to switch between Japanese and English. The site starts in Japanese for Japanese-language browsers and in English otherwise. It remembers your choice.
+
 > [!IMPORTANT]
 > **個人の学習用プロジェクトです。動作・正確性・継続的な保守を含め、いかなる保証もしません。**
 > - 指摘・点検・確度判定の結果は参考情報であり、設計レビューや監査の代わりにはなりません。誤検出・見落としがあります
@@ -62,6 +68,20 @@ tools/gates.mjs ── 網羅率・参照切れ・未登録の不明・ずれ・
 ```
 
 ## 画面
+
+### Apache Spark の3D構成図（英語表示）
+
+同じ Spark バッチ処理を、クラウドに依存しない機能配置と、AWS のサービスを使った実装例で見比べられます。
+
+**Functional layout**：Spark Driver、Cluster Manager、Executor の役割と、入力から集計結果までの流れ。
+
+![Spark 3D functional layout in English: Driver, Cluster Manager, parallel Executors, and external storage](docs/images/spark-3d-functional-en.png)
+
+**AWS implementation: Amazon EMR on EKS and S3**：同じ処理を EKS 上の Driver Pod・Executor Pod と、S3 の入出力に置き換えた例。
+
+![Spark 3D AWS implementation in English: EMR job API, EKS pods and EC2 worker nodes, and S3 inputs and outputs](docs/images/spark-3d-aws-en.png)
+### 操作と機能
+
 | 場所 | 機能 |
 |---|---|
 | ヘッダー | 検索（部品・ID・要件・根拠の参照先）、開く（YAML）、共有（視点込みのリンクをコピー）、画像（PNG / SVG）、レポート（Markdown）、ヘルプ、設定 |

@@ -1,0 +1,757 @@
+{
+  "name": "Amazon MemoryDB Architecture",
+  "description": "Shows shard primaries, replicas, the Multi-AZ transaction log that persists writes, and S3 snapshots.",
+  "reference": {
+    "objectives": [
+      "Distinguish shards, primaries, and replicas.",
+      "Trace how writes are logged before success is returned.",
+      "Distinguish MemoryDB durability from the optional durability of eligible ElastiCache for Valkey clusters."
+    ],
+    "sources": [
+      {
+        "title": "What is MemoryDB",
+        "url": "https://docs.aws.amazon.com/memorydb/latest/devguide/what-is-memorydb.html"
+      },
+      {
+        "title": "MemoryDB core components",
+        "url": "https://docs.aws.amazon.com/memorydb/latest/devguide/components.html"
+      },
+      {
+        "title": "MemoryDB features",
+        "url": "https://docs.aws.amazon.com/memorydb/latest/devguide/servicename-feature-overview.html"
+      },
+      {
+        "title": "Consistency",
+        "url": "https://docs.aws.amazon.com/memorydb/latest/devguide/consistency.html"
+      },
+      {
+        "title": "Related services (MemoryDB and ElastiCache)",
+        "url": "https://docs.aws.amazon.com/memorydb/latest/devguide/related-services-choose-between-memorydb-and-redis.html"
+      },
+      {
+        "title": "Engine versions",
+        "url": "https://docs.aws.amazon.com/memorydb/latest/devguide/engine-versions.html"
+      },
+      {
+        "title": "Regions and Availability Zones",
+        "url": "https://docs.aws.amazon.com/memorydb/latest/devguide/regionsandazs.html"
+      }
+    ]
+  },
+  "sources": [
+    "docs/reference-amazon-memorydb.md"
+  ],
+  "evidence": [
+    {
+      "type": "doc",
+      "ref": "docs/reference-amazon-memorydb.md#§1"
+    }
+  ],
+  "tiers": [
+    {
+      "id": "flow",
+      "label": "Client, shards, and log",
+      "z": 0,
+      "size": [
+        28,
+        11
+      ]
+    }
+  ],
+  "nodes": {
+    "app": {
+      "label": "Client application",
+      "kind": "client",
+      "tier": "flow",
+      "x": 1,
+      "y": 5.5,
+      "description": "Connects with a Valkey or Redis OSS client. Sends writes to primaries and READONLY reads to replicas.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-amazon-memorydb.md#§2"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-amazon-memorydb.md#§4"
+        }
+      ]
+    },
+    "acl": {
+      "label": "ACL and users",
+      "kind": "service",
+      "tier": "flow",
+      "x": 7,
+      "y": 1.5,
+      "description": "Authenticates using a username and password and uses ACL rules to determine command and key permissions.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-amazon-memorydb.md#§2"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-amazon-memorydb.md#§6"
+        }
+      ]
+    },
+    "primary": {
+      "label": "Shard 1 primary",
+      "kind": "db",
+      "tier": "flow",
+      "x": 13,
+      "y": 3,
+      "description": "Serves reads and writes. Acknowledges a write only after saving it to the transaction log.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-amazon-memorydb.md#§2"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-amazon-memorydb.md#§3"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-amazon-memorydb.md#§4"
+        }
+      ]
+    },
+    "replica": {
+      "label": "Shard 1 replicas (up to five)",
+      "kind": "db",
+      "tier": "flow",
+      "x": 13,
+      "y": 8,
+      "description": "Serve reads only, are eventually consistent, and can be promoted to primary.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-amazon-memorydb.md#§2"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-amazon-memorydb.md#§4"
+        }
+      ]
+    },
+    "primary2": {
+      "label": "Shard 2 primary",
+      "kind": "db",
+      "tier": "flow",
+      "x": 13,
+      "y": 10.5,
+      "description": "A separate shard holding a key-based portion of the dataset. The 500-node limit is shared by primaries and replicas.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-amazon-memorydb.md#§2"
+        }
+      ]
+    },
+    "txlog": {
+      "label": "Multi-AZ transaction log",
+      "kind": "db",
+      "tier": "flow",
+      "x": 20,
+      "y": 5.5,
+      "description": "Persists writes for restart, failover, and recovery. Internals were not verified.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-amazon-memorydb.md#§3"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-amazon-memorydb.md#§5"
+        }
+      ]
+    },
+    "snapshot": {
+      "label": "Automatic snapshots in S3",
+      "kind": "db",
+      "tier": "flow",
+      "x": 26,
+      "y": 5.5,
+      "description": "Stores snapshots in S3 with retention of up to 35 days.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-amazon-memorydb.md#§6"
+        }
+      ]
+    }
+  },
+  "links": [
+    {
+      "id": "auth",
+      "from": "app",
+      "to": "acl",
+      "label": "Authenticate user",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-amazon-memorydb.md#§6"
+        }
+      ]
+    },
+    {
+      "id": "perm",
+      "from": "acl",
+      "to": "primary",
+      "label": "Apply permissions",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-amazon-memorydb.md#§6"
+        }
+      ]
+    },
+    {
+      "id": "write",
+      "from": "app",
+      "to": "primary",
+      "label": "Writes",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-amazon-memorydb.md#§2"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-amazon-memorydb.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "read",
+      "from": "app",
+      "to": "replica",
+      "label": "Read (READONLY)",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-amazon-memorydb.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "write2",
+      "from": "app",
+      "to": "primary2",
+      "label": "Write to another shard",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-amazon-memorydb.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "log1",
+      "from": "primary",
+      "to": "txlog",
+      "label": "Persist the write",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-amazon-memorydb.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "log2",
+      "from": "primary2",
+      "to": "txlog",
+      "label": "Persist the write",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-amazon-memorydb.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "apply",
+      "from": "txlog",
+      "to": "replica",
+      "label": "Apply in order",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-amazon-memorydb.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "restore",
+      "from": "txlog",
+      "to": "primary",
+      "label": "Replay on restart or recovery",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-amazon-memorydb.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "snap",
+      "from": "txlog",
+      "to": "snapshot",
+      "label": "Create a snapshot",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-amazon-memorydb.md#§6"
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "write-path",
+      "label": "From write to durable log",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-amazon-memorydb.md#§3"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-amazon-memorydb.md#§4"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "auth",
+            "perm"
+          ],
+          "note": "The client authenticates as an ACL user and the command permissions are checked."
+        },
+        {
+          "links": [
+            "write",
+            "log1"
+          ],
+          "note": "The primary persists the write to the transaction log."
+        },
+        {
+          "links": [
+            "apply"
+          ],
+          "note": "After persistence it acknowledges success, and replicas apply writes in the same order."
+        }
+      ]
+    },
+    {
+      "id": "recovery",
+      "label": "Recovery after a node restarts",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-amazon-memorydb.md#§3"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-amazon-memorydb.md#§4"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "restore"
+          ],
+          "note": "On restart, replay the log to restore data."
+        },
+        {
+          "links": [
+            "read"
+          ],
+          "note": "Replica reads can lag behind writes."
+        }
+      ]
+    }
+  ],
+  "requirements": [
+    {
+      "id": "MD-01",
+      "kind": "usecase",
+      "title": "Use MemoryDB as a durable primary database",
+      "text": "The service can be used without a separate cache and persistent database. It acknowledges writes only after persisting them to the log.",
+      "links": [
+        "write",
+        "log1",
+        "restore"
+      ],
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-amazon-memorydb.md#§1"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-amazon-memorydb.md#§3"
+        }
+      ]
+    }
+  ],
+  "unknowns": [
+    {
+      "id": "UNK-01",
+      "text": "Log internals, such as node counts and storage media, were not verified from official documentation.",
+      "refs": [
+        "txlog"
+      ]
+    },
+    {
+      "id": "UNK-02",
+      "text": "The service version is distinct from upstream engine versions. Verify ordinary cluster and Multi-Region availability, plus quotas, for the chosen configuration.",
+      "refs": [
+        "primary"
+      ]
+    }
+  ],
+  "gates": {
+    "maxDrift": 0,
+    "maxHigh": 0
+  },
+  "implementations": [
+    {
+      "id": "aws-vpc",
+      "label": "MemoryDB cluster on AWS (two shards)",
+      "description": "This example shows an application in a VPC connecting to a two-shard cluster that persists writes to the AWS-operated transaction log. It illustrates the architecture rather than documenting a live deployment.",
+      "sources": [
+        {
+          "title": "MemoryDB core components",
+          "url": "https://docs.aws.amazon.com/memorydb/latest/devguide/components.html"
+        },
+        {
+          "title": "Consistency",
+          "url": "https://docs.aws.amazon.com/memorydb/latest/devguide/consistency.html"
+        },
+        {
+          "title": "MemoryDB features",
+          "url": "https://docs.aws.amazon.com/memorydb/latest/devguide/servicename-feature-overview.html"
+        }
+      ],
+      "tiers": [
+        {
+          "id": "diagram",
+          "label": "Application, cluster, and log",
+          "z": 0,
+          "size": [
+            28,
+            12
+          ]
+        }
+      ],
+      "nodes": {
+        "mdb-app": {
+          "label": "Application in the VPC",
+          "kind": "client",
+          "tier": "diagram",
+          "x": 1,
+          "y": 5.5,
+          "realizes": [
+            "app"
+          ],
+          "description": "Connects with a Valkey or Redis OSS client.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-amazon-memorydb.md#§7"
+            }
+          ]
+        },
+        "mdb-acl": {
+          "label": "ACL and users",
+          "kind": "service",
+          "tier": "diagram",
+          "x": 7,
+          "y": 1.5,
+          "realizes": [
+            "acl"
+          ],
+          "description": "The cluster's ACL determines command and key permissions.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS runs the access check; customer defines users and ACL rules."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-amazon-memorydb.md#§7"
+            }
+          ]
+        },
+        "mdb-p1": {
+          "label": "Shard 1 primary node",
+          "svc": "memorydb",
+          "kind": "db",
+          "tier": "diagram",
+          "x": 13,
+          "y": 3,
+          "realizes": [
+            "primary"
+          ],
+          "description": "The engine running on EC2 accepts reads and writes.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS runs the node, patches and failure recovery; customer chooses node type, shard and replica counts."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-amazon-memorydb.md#§7"
+            }
+          ]
+        },
+        "mdb-r1": {
+          "label": "Shard 1 replica node",
+          "svc": "memorydb",
+          "kind": "db",
+          "tier": "diagram",
+          "x": 13,
+          "y": 8,
+          "realizes": [
+            "replica"
+          ],
+          "description": "Located in a different AZ and serves reads.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS runs the node and failover; customer chooses replica count."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-amazon-memorydb.md#§7"
+            }
+          ]
+        },
+        "mdb-p2": {
+          "label": "Shard 2 primary node",
+          "svc": "memorydb",
+          "kind": "db",
+          "tier": "diagram",
+          "x": 13,
+          "y": 10.5,
+          "realizes": [
+            "primary2"
+          ],
+          "description": "Primary for another partition of the dataset.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS runs the node and patches; customer chooses shard count."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-amazon-memorydb.md#§7"
+            }
+          ]
+        },
+        "mdb-log": {
+          "label": "Multi-AZ transaction log",
+          "kind": "db",
+          "tier": "diagram",
+          "x": 20,
+          "y": 5.5,
+          "realizes": [
+            "txlog"
+          ],
+          "description": "AWS operates it; customers do not operate it directly. Its internals were not verified.",
+          "management": {
+            "type": "aws",
+            "scope": "AWS operates the log; customers cannot access it directly."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-amazon-memorydb.md#§7"
+            }
+          ]
+        },
+        "mdb-s3": {
+          "label": "Snapshots in S3",
+          "svc": "s3",
+          "kind": "db",
+          "tier": "diagram",
+          "x": 26,
+          "y": 5.5,
+          "realizes": [
+            "snapshot"
+          ],
+          "description": "Destination for automatic snapshots, with retention of up to 35 days.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS stores snapshots in S3; customer sets retention (up to 35 days)."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-amazon-memorydb.md#§7"
+            }
+          ]
+        }
+      },
+      "links": [
+        {
+          "id": "mdb-auth",
+          "from": "mdb-app",
+          "to": "mdb-acl",
+          "label": "Authenticate user",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-amazon-memorydb.md#§7"
+            }
+          ]
+        }
+      ],
+      "groups": [
+        {
+          "kind": "cloud",
+          "provider": "aws",
+          "label": "Customer AWS account and VPC",
+          "tier": "diagram",
+          "nodes": [
+            "mdb-acl",
+            "mdb-p1",
+            "mdb-r1",
+            "mdb-p2"
+          ]
+        },
+        {
+          "kind": "cloud",
+          "provider": "aws",
+          "label": "AWS-operated log and storage",
+          "tier": "diagram",
+          "nodes": [
+            "mdb-log",
+            "mdb-s3"
+          ]
+        },
+        {
+          "kind": "cloud",
+          "provider": "aws",
+          "label": "Customer AWS account (application)",
+          "tier": "diagram",
+          "nodes": [
+            "mdb-app"
+          ]
+        }
+      ],
+      "layout3d": {
+        "tiers": [
+          {
+            "id": "apps",
+            "label": "Application",
+            "z": 0,
+            "size": [
+              6,
+              12
+            ]
+          },
+          {
+            "id": "cluster",
+            "label": "Cluster (VPC)",
+            "z": 0,
+            "origin": [
+              8,
+              0
+            ],
+            "size": [
+              10,
+              12
+            ]
+          },
+          {
+            "id": "durable",
+            "label": "Log and storage",
+            "z": 0,
+            "origin": [
+              20,
+              0
+            ],
+            "size": [
+              8,
+              12
+            ]
+          }
+        ],
+        "nodes": {
+          "mdb-app": {
+            "tier": "apps",
+            "x": 3,
+            "y": 5.5
+          },
+          "mdb-acl": {
+            "tier": "cluster",
+            "x": 2,
+            "y": 1.5
+          },
+          "mdb-p1": {
+            "tier": "cluster",
+            "x": 7,
+            "y": 3
+          },
+          "mdb-r1": {
+            "tier": "cluster",
+            "x": 7,
+            "y": 8
+          },
+          "mdb-p2": {
+            "tier": "cluster",
+            "x": 7,
+            "y": 10.5
+          },
+          "mdb-log": {
+            "tier": "durable",
+            "x": 2,
+            "y": 5.5
+          },
+          "mdb-s3": {
+            "tier": "durable",
+            "x": 6,
+            "y": 5.5
+          }
+        },
+        "groups": [
+          {
+            "kind": "cloud",
+            "provider": "aws",
+            "label": "Customer AWS account and VPC",
+            "tier": "cluster",
+            "nodes": [
+              "mdb-acl",
+              "mdb-p1",
+              "mdb-r1",
+              "mdb-p2"
+            ]
+          },
+          {
+            "kind": "cloud",
+            "provider": "aws",
+            "label": "AWS-operated log and storage",
+            "tier": "durable",
+            "nodes": [
+              "mdb-log",
+              "mdb-s3"
+            ]
+          },
+          {
+            "kind": "cloud",
+            "provider": "aws",
+            "label": "Customer AWS account (application)",
+            "tier": "apps",
+            "nodes": [
+              "mdb-app"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

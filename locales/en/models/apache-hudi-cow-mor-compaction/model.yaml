@@ -1,0 +1,1401 @@
+{
+  "name": "Apache Hudi: Copy-on-Write and Merge-on-Read",
+  "description": "In this update example, CoW writes new versions of the affected base files. MoR appends to delta logs and merges them logically in snapshot queries. Compaction persists the result in new base files.",
+  "parent": {
+    "model": "apache-hudi",
+    "node": "mor"
+  },
+  "reference": {
+    "objectives": [
+      "Explain how the files written by a single update differ between CoW and MoR.",
+      "Trace how MoR log files and compaction affect reads."
+    ],
+    "sources": [
+      {
+        "title": "Apache Hudi Table & Query Types",
+        "url": "https://hudi.apache.org/docs/table_types/"
+      },
+      {
+        "title": "Apache Hudi Compaction",
+        "url": "https://hudi.apache.org/docs/compaction/"
+      }
+    ]
+  },
+  "sources": [
+    "docs/reference-apache-hudi-cow-mor-compaction.md"
+  ],
+  "evidence": [
+    {
+      "type": "doc",
+      "ref": "docs/reference-apache-hudi-cow-mor-compaction.md#§1"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-apache-hudi-cow-mor-compaction.md#§7"
+    }
+  ],
+  "tiers": [
+    {
+      "id": "flow",
+      "label": "Write path and read path",
+      "z": 0,
+      "size": [
+        26,
+        11
+      ]
+    }
+  ],
+  "nodes": {
+    "input": {
+      "label": "Update events",
+      "kind": "external",
+      "tier": "flow",
+      "x": 0,
+      "y": 4.5,
+      "description": "Delivers inserts and updates to the same record key.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apache-hudi-cow-mor-compaction.md#§2"
+        }
+      ]
+    },
+    "writer": {
+      "label": "Hudi write job",
+      "kind": "worker",
+      "tier": "flow",
+      "x": 6,
+      "y": 4.5,
+      "description": "Writes to base files or log files depending on the table type.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apache-hudi-cow-mor-compaction.md#§2"
+        }
+      ]
+    },
+    "cow": {
+      "label": "CoW base files",
+      "kind": "file",
+      "tier": "flow",
+      "x": 13,
+      "y": 0.5,
+      "description": "On every update, rewrites all records in the affected file into a new version.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apache-hudi-cow-mor-compaction.md#§2"
+        }
+      ]
+    },
+    "log": {
+      "label": "MoR log file",
+      "kind": "file",
+      "tier": "flow",
+      "x": 13,
+      "y": 4.5,
+      "description": "Appends this existing-record update to the delta log without rewriting the base file.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apache-hudi-cow-mor-compaction.md#§3"
+        }
+      ]
+    },
+    "base": {
+      "label": "MoR base file",
+      "kind": "file",
+      "tier": "flow",
+      "x": 13,
+      "y": 8.5,
+      "description": "Remains at the previous version until compaction.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apache-hudi-cow-mor-compaction.md#§3"
+        }
+      ]
+    },
+    "plan": {
+      "label": "Compaction plan",
+      "kind": "file",
+      "tier": "flow",
+      "x": 6,
+      "y": 9,
+      "description": "Records a compaction instant on the timeline and determines the target files.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apache-hudi-cow-mor-compaction.md#§4"
+        }
+      ]
+    },
+    "compactor": {
+      "label": "Compaction execution",
+      "kind": "worker",
+      "tier": "flow",
+      "x": 20,
+      "y": 8.5,
+      "description": "Merges base and log, then writes a new base file.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apache-hudi-cow-mor-compaction.md#§4"
+        }
+      ]
+    },
+    "snap": {
+      "label": "Snapshot query",
+      "kind": "service",
+      "tier": "flow",
+      "x": 20,
+      "y": 3,
+      "description": "CoW reads only the base. MoR reads by merging base and log.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apache-hudi-cow-mor-compaction.md#§5"
+        }
+      ]
+    },
+    "ro": {
+      "label": "Read Optimized query",
+      "kind": "service",
+      "tier": "flow",
+      "x": 24,
+      "y": 6,
+      "description": "Reads the latest available MoR base files and excludes updates present only in delta logs.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apache-hudi-cow-mor-compaction.md#§5"
+        }
+      ]
+    }
+  },
+  "links": [
+    {
+      "id": "receive",
+      "from": "input",
+      "to": "writer",
+      "label": "Receive updates",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apache-hudi-cow-mor-compaction.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "cow-rewrite",
+      "from": "writer",
+      "to": "cow",
+      "label": "Rewrite base (CoW)",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apache-hudi-cow-mor-compaction.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "mor-append",
+      "from": "writer",
+      "to": "log",
+      "label": "Append to log (MoR)",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apache-hudi-cow-mor-compaction.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "schedule",
+      "from": "writer",
+      "to": "plan",
+      "label": "Schedule compaction",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apache-hudi-cow-mor-compaction.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "run-plan",
+      "from": "plan",
+      "to": "compactor",
+      "label": "Execute plan",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apache-hudi-cow-mor-compaction.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "read-log",
+      "from": "log",
+      "to": "compactor",
+      "label": "Read log",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apache-hudi-cow-mor-compaction.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "read-base",
+      "from": "base",
+      "to": "compactor",
+      "label": "Read old base",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apache-hudi-cow-mor-compaction.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "write-base",
+      "from": "compactor",
+      "to": "base",
+      "label": "Write new base",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apache-hudi-cow-mor-compaction.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "snap-cow",
+      "from": "cow",
+      "to": "snap",
+      "label": "Read base",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apache-hudi-cow-mor-compaction.md#§5"
+        }
+      ]
+    },
+    {
+      "id": "snap-base",
+      "from": "base",
+      "to": "snap",
+      "label": "Read base",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apache-hudi-cow-mor-compaction.md#§5"
+        }
+      ]
+    },
+    {
+      "id": "snap-log",
+      "from": "log",
+      "to": "snap",
+      "label": "Read with log merge",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apache-hudi-cow-mor-compaction.md#§5"
+        }
+      ]
+    },
+    {
+      "id": "ro-base",
+      "from": "base",
+      "to": "ro",
+      "label": "Read base only",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apache-hudi-cow-mor-compaction.md#§5"
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "one-update",
+      "label": "Write one update with CoW and MoR",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apache-hudi-cow-mor-compaction.md#§2"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-apache-hudi-cow-mor-compaction.md#§6"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "receive"
+          ],
+          "note": "An update for the same record key arrives."
+        },
+        {
+          "links": [
+            "cow-rewrite"
+          ],
+          "note": "In a CoW table, the affected base file is rewritten including the update. Write I/O is large."
+        },
+        {
+          "links": [
+            "mor-append"
+          ],
+          "note": "In this MoR update example, the write appends to the delta log without rewriting a base file."
+        }
+      ]
+    },
+    {
+      "id": "read-and-compact",
+      "label": "MoR reads and compaction",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apache-hudi-cow-mor-compaction.md#§4"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "snap-base",
+            "snap-log"
+          ],
+          "note": "A snapshot query logically merges the base and logs to return the latest committed state. It writes no new base file, and more log data to merge tends to increase read cost."
+        },
+        {
+          "links": [
+            "ro-base"
+          ],
+          "note": "A read-optimized query reads only the latest available base files. It does not see updates present only in delta logs."
+        },
+        {
+          "links": [
+            "schedule",
+            "run-plan",
+            "read-log",
+            "read-base",
+            "write-base"
+          ],
+          "note": "Compaction consolidates base and log into a new base, reducing log merging."
+        }
+      ]
+    }
+  ],
+  "unknowns": [
+    {
+      "id": "trigger",
+      "text": "The conditions that trigger compaction, and how to choose between running it in the same job as writes or in a separate job, are unconfirmed.",
+      "refs": [
+        "schedule",
+        "run-plan"
+      ]
+    },
+    {
+      "id": "cost",
+      "text": "Differences in write volume and read time on real data, and compaction duration, have not been measured.",
+      "refs": [
+        "cow-rewrite",
+        "mor-append",
+        "snap-log"
+      ]
+    },
+    {
+      "id": "file-layout",
+      "text": "Details of file group and file slice naming and the log format are unconfirmed.",
+      "refs": [
+        "mor-append",
+        "write-base"
+      ]
+    }
+  ],
+  "implementations": [
+    {
+      "id": "hudi-spark",
+      "label": "Self-managed Kafka, Spark, HDFS",
+      "description": "Hudi Streamer on Spark writes Kafka updates to CoW and MoR tables; MoR is compacted by a separate Spark job.",
+      "sources": [
+        {
+          "title": "Apache Hudi Table & Query Types",
+          "url": "https://hudi.apache.org/docs/table_types/"
+        },
+        {
+          "title": "Apache Hudi Compaction",
+          "url": "https://hudi.apache.org/docs/compaction/"
+        },
+        {
+          "title": "Hudi Streamer Deployment",
+          "url": "https://hudi.apache.org/docs/deployment/"
+        },
+        {
+          "title": "Hudi Docker Demo",
+          "url": "https://hudi.apache.org/docs/docker_demo/"
+        }
+      ],
+      "tiers": [
+        {
+          "id": "diagram",
+          "label": "Kafka・Spark・HDFS",
+          "z": 0,
+          "size": [
+            27,
+            13
+          ]
+        }
+      ],
+      "nodes": {
+        "kafka-topic": {
+          "label": "Kafka order-update topic",
+          "kind": "queue",
+          "tier": "diagram",
+          "x": 3.5,
+          "y": 5,
+          "realizes": [
+            "input"
+          ],
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apache-hudi-cow-mor-compaction.md#§8"
+            }
+          ]
+        },
+        "spark-streamer": {
+          "label": "Hudi Streamer on Spark",
+          "kind": "worker",
+          "tier": "diagram",
+          "x": 11,
+          "y": 3,
+          "realizes": [
+            "writer"
+          ],
+          "description": "Writes to separate CoW and MoR tables.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apache-hudi-cow-mor-compaction.md#§8"
+            }
+          ]
+        },
+        "spark-compact": {
+          "label": "Spark compaction job",
+          "kind": "worker",
+          "tier": "diagram",
+          "x": 11,
+          "y": 8.5,
+          "realizes": [
+            "compactor"
+          ],
+          "description": "Executes the scheduled MoR compaction in a Spark job separate from the Streamer.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apache-hudi-cow-mor-compaction.md#§8"
+            }
+          ]
+        },
+        "spark-sql-snap": {
+          "label": "Spark SQL（Snapshot）",
+          "kind": "service",
+          "tier": "diagram",
+          "x": 11,
+          "y": 11,
+          "realizes": [
+            "snap"
+          ],
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apache-hudi-cow-mor-compaction.md#§8"
+            }
+          ]
+        },
+        "spark-sql-ro": {
+          "label": "Spark SQL（Read Optimized）",
+          "kind": "service",
+          "tier": "diagram",
+          "x": 5,
+          "y": 11,
+          "realizes": [
+            "ro"
+          ],
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apache-hudi-cow-mor-compaction.md#§8"
+            }
+          ]
+        },
+        "hdfs-cow": {
+          "label": "CoW table on HDFS",
+          "kind": "table",
+          "tier": "diagram",
+          "x": 19,
+          "y": 1.5,
+          "realizes": [
+            "cow"
+          ],
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apache-hudi-cow-mor-compaction.md#§8"
+            }
+          ]
+        },
+        "hdfs-log": {
+          "label": "HDFS MoR table (log)",
+          "kind": "table",
+          "tier": "diagram",
+          "x": 19,
+          "y": 4.5,
+          "realizes": [
+            "log"
+          ],
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apache-hudi-cow-mor-compaction.md#§8"
+            }
+          ]
+        },
+        "hdfs-base": {
+          "label": "HDFS MoR table (base)",
+          "kind": "table",
+          "tier": "diagram",
+          "x": 19,
+          "y": 7.5,
+          "realizes": [
+            "base"
+          ],
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apache-hudi-cow-mor-compaction.md#§8"
+            }
+          ]
+        },
+        "hdfs-plan": {
+          "label": "HDFS .hoodie (compaction)",
+          "kind": "file",
+          "tier": "diagram",
+          "x": 23.5,
+          "y": 10,
+          "realizes": [
+            "plan"
+          ],
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apache-hudi-cow-mor-compaction.md#§8"
+            }
+          ]
+        }
+      },
+      "links": [],
+      "groups": [
+        {
+          "kind": "datacenter",
+          "provider": "onprem",
+          "label": "Self-managed Linux servers",
+          "tier": "diagram",
+          "x0": -0.5,
+          "y0": -0.5,
+          "x1": 27,
+          "y1": 12.8,
+          "nodes": [
+            "kafka-topic",
+            "spark-streamer",
+            "spark-compact",
+            "spark-sql-snap",
+            "spark-sql-ro",
+            "hdfs-cow",
+            "hdfs-log",
+            "hdfs-base",
+            "hdfs-plan"
+          ]
+        },
+        {
+          "kind": "cluster",
+          "label": "Kafka",
+          "tier": "diagram",
+          "x0": 0.5,
+          "y0": 3,
+          "x1": 7,
+          "y1": 7,
+          "nodes": [
+            "kafka-topic"
+          ]
+        },
+        {
+          "kind": "cluster",
+          "label": "Spark",
+          "tier": "diagram",
+          "x0": 8,
+          "y0": 1.2,
+          "x1": 14.5,
+          "y1": 12.4,
+          "nodes": [
+            "spark-streamer",
+            "spark-compact",
+            "spark-sql-snap"
+          ]
+        },
+        {
+          "kind": "cluster",
+          "label": "HDFS",
+          "tier": "diagram",
+          "x0": 16.5,
+          "y0": 0,
+          "x1": 26.5,
+          "y1": 11.7,
+          "nodes": [
+            "hdfs-cow",
+            "hdfs-log",
+            "hdfs-base",
+            "hdfs-plan"
+          ]
+        }
+      ],
+      "layout2d": {
+        "tiers": [
+          {
+            "id": "diagram",
+            "label": "Kafka・Spark・HDFS",
+            "z": 0,
+            "size": [
+              27,
+              13
+            ]
+          }
+        ],
+        "nodes": {},
+        "groups": [
+          {
+            "kind": "datacenter",
+            "provider": "onprem",
+            "label": "Self-managed Linux servers",
+            "tier": "diagram",
+            "x0": -0.5,
+            "y0": -0.5,
+            "x1": 27,
+            "y1": 12.8,
+            "nodes": [
+              "kafka-topic",
+              "spark-streamer",
+              "spark-compact",
+              "spark-sql-snap",
+              "spark-sql-ro",
+              "hdfs-cow",
+              "hdfs-log",
+              "hdfs-base",
+              "hdfs-plan"
+            ]
+          },
+          {
+            "kind": "cluster",
+            "label": "Kafka",
+            "tier": "diagram",
+            "x0": 0.5,
+            "y0": 3,
+            "x1": 7,
+            "y1": 7,
+            "nodes": [
+              "kafka-topic"
+            ]
+          },
+          {
+            "kind": "cluster",
+            "label": "Spark",
+            "tier": "diagram",
+            "x0": 8,
+            "y0": 1.2,
+            "x1": 14.5,
+            "y1": 12.4,
+            "nodes": [
+              "spark-streamer",
+              "spark-compact",
+              "spark-sql-snap"
+            ]
+          },
+          {
+            "kind": "cluster",
+            "label": "HDFS",
+            "tier": "diagram",
+            "x0": 16.5,
+            "y0": 0,
+            "x1": 26.5,
+            "y1": 11.7,
+            "nodes": [
+              "hdfs-cow",
+              "hdfs-log",
+              "hdfs-base",
+              "hdfs-plan"
+            ]
+          }
+        ]
+      },
+      "layout3d": {
+        "tiers": [
+          {
+            "id": "kafka",
+            "label": "Kafka",
+            "z": 0,
+            "size": [
+              6,
+              6
+            ]
+          },
+          {
+            "id": "spark",
+            "label": "Spark",
+            "z": 0,
+            "origin": [
+              7,
+              0
+            ],
+            "size": [
+              8,
+              12
+            ]
+          },
+          {
+            "id": "hdfs",
+            "label": "HDFS",
+            "z": 0,
+            "origin": [
+              16,
+              0
+            ],
+            "size": [
+              10,
+              12
+            ]
+          }
+        ],
+        "nodes": {
+          "kafka-topic": {
+            "tier": "kafka",
+            "x": 3,
+            "y": 3
+          },
+          "spark-streamer": {
+            "tier": "spark",
+            "x": 4,
+            "y": 1.5
+          },
+          "spark-compact": {
+            "tier": "spark",
+            "x": 4,
+            "y": 5
+          },
+          "spark-sql-snap": {
+            "tier": "spark",
+            "x": 2,
+            "y": 9
+          },
+          "spark-sql-ro": {
+            "tier": "spark",
+            "x": 6,
+            "y": 9
+          },
+          "hdfs-cow": {
+            "tier": "hdfs",
+            "x": 3,
+            "y": 1.5
+          },
+          "hdfs-log": {
+            "tier": "hdfs",
+            "x": 3,
+            "y": 5
+          },
+          "hdfs-base": {
+            "tier": "hdfs",
+            "x": 3,
+            "y": 8.5
+          },
+          "hdfs-plan": {
+            "tier": "hdfs",
+            "x": 7.5,
+            "y": 5
+          }
+        },
+        "groups": [
+          {
+            "kind": "datacenter",
+            "provider": "onprem",
+            "label": "Self-managed Linux servers",
+            "tier": [
+              "kafka",
+              "spark",
+              "hdfs"
+            ],
+            "nodes": [
+              "kafka-topic",
+              "spark-streamer",
+              "spark-compact",
+              "spark-sql-snap",
+              "spark-sql-ro",
+              "hdfs-cow",
+              "hdfs-log",
+              "hdfs-base",
+              "hdfs-plan"
+            ]
+          },
+          {
+            "kind": "cluster",
+            "tier": "kafka",
+            "nodes": [
+              "kafka-topic"
+            ]
+          },
+          {
+            "kind": "cluster",
+            "tier": "spark",
+            "nodes": [
+              "spark-streamer",
+              "spark-compact",
+              "spark-sql-snap",
+              "spark-sql-ro"
+            ]
+          },
+          {
+            "kind": "cluster",
+            "tier": "hdfs",
+            "nodes": [
+              "hdfs-cow",
+              "hdfs-log",
+              "hdfs-base",
+              "hdfs-plan"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "aws-emr-ec2",
+      "label": "AWS：EMR on EC2・MSK・S3",
+      "description": "Hudi Streamer on Spark in EMR on EC2 writes updates from MSK into separate CoW and MoR prefixes in S3. The MoR table is also compacted.",
+      "sources": [
+        {
+          "title": "How Hudi works on Amazon EMR",
+          "url": "https://docs.aws.amazon.com/emr/latest/ReleaseGuide/emr-hudi-how-it-works.html"
+        },
+        {
+          "title": "Apache Hudi Table & Query Types",
+          "url": "https://hudi.apache.org/docs/table_types/"
+        },
+        {
+          "title": "Apache Hudi Compaction",
+          "url": "https://hudi.apache.org/docs/compaction/"
+        },
+        {
+          "title": "Amazon MSK",
+          "url": "https://docs.aws.amazon.com/msk/latest/developerguide/what-is-msk.html"
+        },
+        {
+          "title": "Amazon EMR cluster configuration",
+          "url": "https://docs.aws.amazon.com/emr/latest/ManagementGuide/emr-overview.html"
+        },
+        {
+          "title": "AWS shared responsibility",
+          "url": "https://docs.aws.amazon.com/wellarchitected/latest/security-pillar/shared-responsibility.html"
+        }
+      ],
+      "tiers": [
+        {
+          "id": "diagram",
+          "label": "Implementation on AWS",
+          "z": 0,
+          "size": [
+            28,
+            14
+          ]
+        }
+      ],
+      "nodes": {
+        "aws-msk": {
+          "label": "Amazon MSK / update topic",
+          "svc": "msk",
+          "kind": "queue",
+          "tier": "diagram",
+          "x": 4,
+          "y": 1.5,
+          "realizes": [
+            "input"
+          ],
+          "description": "Holds update events produced upstream in a Kafka topic.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the MSK infrastructure; the customer manages topics, data, and access permissions."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apache-hudi-cow-mor-compaction.md#§9"
+            }
+          ]
+        },
+        "aws-emr": {
+          "label": "Amazon EMR",
+          "svc": "emr",
+          "kind": "service",
+          "tier": "diagram",
+          "x": 10,
+          "y": 1.5,
+          "description": "Creates and manages the EC2 cluster and accepts Spark steps.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the EMR service; the customer configures the cluster and steps."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apache-hudi-cow-mor-compaction.md#§9"
+            }
+          ]
+        },
+        "aws-host": {
+          "label": "Amazon EC2 / YARN",
+          "svc": "ec2",
+          "kind": "host",
+          "tier": "diagram",
+          "x": 6,
+          "y": 5,
+          "description": "On EMR EC2 nodes, YARN allocates execution resources for Spark.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the EC2 infrastructure; the customer manages the cluster, guest OS, and software."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apache-hudi-cow-mor-compaction.md#§9"
+            }
+          ]
+        },
+        "aws-streamer": {
+          "label": "Spark / Hudi Streamer",
+          "kind": "worker",
+          "tier": "diagram",
+          "x": 3.5,
+          "y": 9,
+          "realizes": [
+            "writer"
+          ],
+          "description": "Reads MSK updates and writes to separate CoW and MoR prefixes.",
+          "management": {
+            "type": "customer",
+            "scope": "The customer manages the job, inputs, and Hudi configuration."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apache-hudi-cow-mor-compaction.md#§9"
+            }
+          ]
+        },
+        "aws-compact": {
+          "label": "Hudi compaction",
+          "kind": "worker",
+          "tier": "diagram",
+          "x": 8.5,
+          "y": 9,
+          "realizes": [
+            "compactor"
+          ],
+          "description": "Runs as async compaction within the same Spark application as the Streamer writing MoR, or as a separate Spark job.",
+          "management": {
+            "type": "customer",
+            "scope": "The customer manages compaction configuration and operation."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apache-hudi-cow-mor-compaction.md#§9"
+            }
+          ]
+        },
+        "aws-sql": {
+          "label": "Spark SQL / Hudi",
+          "kind": "service",
+          "tier": "diagram",
+          "x": 12.5,
+          "y": 7,
+          "realizes": [
+            "snap",
+            "ro"
+          ],
+          "description": "Switches between Snapshot and Read Optimized via the query type setting.",
+          "management": {
+            "type": "customer",
+            "scope": "The customer manages Spark jobs and queries."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apache-hudi-cow-mor-compaction.md#§9"
+            }
+          ]
+        },
+        "aws-s3": {
+          "label": "Amazon S3",
+          "svc": "s3",
+          "kind": "db",
+          "tier": "diagram",
+          "x": 21,
+          "y": 1.5,
+          "description": "Places the CoW and MoR tables in separate buckets or prefixes.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the S3 infrastructure; the customer manages data and access permissions."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apache-hudi-cow-mor-compaction.md#§9"
+            }
+          ]
+        },
+        "aws-cow": {
+          "label": "CoW table base files",
+          "kind": "file",
+          "tier": "diagram",
+          "x": 18,
+          "y": 5,
+          "realizes": [
+            "cow"
+          ],
+          "management": {
+            "type": "customer",
+            "scope": "The customer manages table data and retention policy."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apache-hudi-cow-mor-compaction.md#§9"
+            }
+          ]
+        },
+        "aws-log": {
+          "label": "MoR table log files",
+          "kind": "file",
+          "tier": "diagram",
+          "x": 22,
+          "y": 7.5,
+          "realizes": [
+            "log"
+          ],
+          "management": {
+            "type": "customer",
+            "scope": "The customer manages table data and retention policy."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apache-hudi-cow-mor-compaction.md#§9"
+            }
+          ]
+        },
+        "aws-base": {
+          "label": "MoR table base files",
+          "kind": "file",
+          "tier": "diagram",
+          "x": 18,
+          "y": 10,
+          "realizes": [
+            "base"
+          ],
+          "management": {
+            "type": "customer",
+            "scope": "The customer manages table data and retention policy."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apache-hudi-cow-mor-compaction.md#§9"
+            }
+          ]
+        },
+        "aws-plan": {
+          "label": ".hoodie compaction instant",
+          "kind": "file",
+          "tier": "diagram",
+          "x": 26,
+          "y": 10,
+          "realizes": [
+            "plan"
+          ],
+          "management": {
+            "type": "customer",
+            "scope": "The customer manages table data and retention policy."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apache-hudi-cow-mor-compaction.md#§9"
+            }
+          ]
+        }
+      },
+      "links": [
+        {
+          "id": "aws-provision",
+          "from": "aws-emr",
+          "to": "aws-host",
+          "label": "Create and manage cluster",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apache-hudi-cow-mor-compaction.md#§9"
+            }
+          ]
+        },
+        {
+          "id": "aws-submit",
+          "from": "aws-emr",
+          "to": "aws-streamer",
+          "label": "Submit Streamer Spark step",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apache-hudi-cow-mor-compaction.md#§9"
+            }
+          ]
+        }
+      ],
+      "groups": [
+        {
+          "kind": "cloud",
+          "provider": "aws",
+          "label": "AWS account",
+          "tier": "diagram",
+          "x0": 0.5,
+          "y0": -0.5,
+          "x1": 27.8,
+          "y1": 12.8,
+          "nodes": [
+            "aws-msk",
+            "aws-emr",
+            "aws-host",
+            "aws-streamer",
+            "aws-compact",
+            "aws-sql",
+            "aws-s3",
+            "aws-cow",
+            "aws-log",
+            "aws-base",
+            "aws-plan"
+          ]
+        },
+        {
+          "kind": "cluster",
+          "label": "EMR on EC2 cluster",
+          "tier": "diagram",
+          "x0": 1.2,
+          "y0": 3.5,
+          "x1": 14.8,
+          "y1": 11,
+          "nodes": [
+            "aws-host",
+            "aws-streamer",
+            "aws-compact",
+            "aws-sql"
+          ]
+        }
+      ],
+      "layout2d": {
+        "tiers": [
+          {
+            "id": "diagram",
+            "label": "Implementation on AWS",
+            "z": 0,
+            "size": [
+              28,
+              14
+            ]
+          }
+        ],
+        "nodes": {},
+        "groups": [
+          {
+            "kind": "cloud",
+            "provider": "aws",
+            "label": "AWS account",
+            "tier": "diagram",
+            "x0": 0.5,
+            "y0": -0.5,
+            "x1": 27.8,
+            "y1": 12.8,
+            "nodes": [
+              "aws-msk",
+              "aws-emr",
+              "aws-host",
+              "aws-streamer",
+              "aws-compact",
+              "aws-sql",
+              "aws-s3",
+              "aws-cow",
+              "aws-log",
+              "aws-base",
+              "aws-plan"
+            ]
+          },
+          {
+            "kind": "cluster",
+            "label": "EMR on EC2 cluster",
+            "tier": "diagram",
+            "x0": 1.2,
+            "y0": 3.5,
+            "x1": 14.8,
+            "y1": 11,
+            "nodes": [
+              "aws-host",
+              "aws-streamer",
+              "aws-compact",
+              "aws-sql"
+            ]
+          }
+        ]
+      },
+      "layout3d": {
+        "tiers": [
+          {
+            "id": "apps",
+            "label": "Running jobs",
+            "z": 1,
+            "size": [
+              14,
+              3
+            ]
+          },
+          {
+            "id": "cluster",
+            "label": "EMR EC2 / YARN",
+            "z": 0,
+            "size": [
+              14,
+              3
+            ]
+          },
+          {
+            "id": "services",
+            "label": "AWS managed services and data",
+            "z": 0,
+            "origin": [
+              16,
+              0
+            ],
+            "size": [
+              26,
+              3
+            ]
+          }
+        ],
+        "nodes": {
+          "aws-host": {
+            "tier": "cluster",
+            "x": 7,
+            "y": 1.5
+          },
+          "aws-streamer": {
+            "tier": "apps",
+            "x": 2,
+            "y": 1.5
+          },
+          "aws-compact": {
+            "tier": "apps",
+            "x": 7,
+            "y": 1.5
+          },
+          "aws-sql": {
+            "tier": "apps",
+            "x": 12,
+            "y": 1.5
+          },
+          "aws-msk": {
+            "tier": "services",
+            "x": 2,
+            "y": 1.5
+          },
+          "aws-emr": {
+            "tier": "services",
+            "x": 5,
+            "y": 1.5
+          },
+          "aws-s3": {
+            "tier": "services",
+            "x": 8,
+            "y": 1.5
+          },
+          "aws-cow": {
+            "tier": "services",
+            "x": 11,
+            "y": 0.5
+          },
+          "aws-log": {
+            "tier": "services",
+            "x": 14,
+            "y": 1.5
+          },
+          "aws-base": {
+            "tier": "services",
+            "x": 11,
+            "y": 2.5
+          },
+          "aws-plan": {
+            "tier": "services",
+            "x": 18,
+            "y": 1.5
+          }
+        },
+        "groups": [
+          {
+            "kind": "cloud",
+            "provider": "aws",
+            "label": "AWS account",
+            "tier": [
+              "apps",
+              "cluster",
+              "services"
+            ],
+            "nodes": [
+              "aws-msk",
+              "aws-emr",
+              "aws-host",
+              "aws-streamer",
+              "aws-compact",
+              "aws-sql",
+              "aws-s3",
+              "aws-cow",
+              "aws-log",
+              "aws-base",
+              "aws-plan"
+            ]
+          },
+          {
+            "kind": "cluster",
+            "label": "EMR on EC2 cluster",
+            "tier": [
+              "apps",
+              "cluster"
+            ],
+            "nodes": [
+              "aws-host",
+              "aws-streamer",
+              "aws-compact",
+              "aws-sql"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

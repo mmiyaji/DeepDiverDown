@@ -1,0 +1,934 @@
+{
+  "name": "Distributed tracing and sampling with OpenTelemetry",
+  "description": "Compare the Order API's designed dependencies with traces observed through OTLP and the Collector.",
+  "reference": {
+    "objectives": [
+      "Distinguish propagating context from exporting spans over OTLP.",
+      "Follow the Collector's receiver, processor, and exporter in order.",
+      "Explain how sampling and instrumentation affect comparisons between design and observed traces."
+    ],
+    "sources": [
+      {
+        "title": "OpenTelemetry Context propagation",
+        "url": "https://opentelemetry.io/docs/concepts/context-propagation/"
+      },
+      {
+        "title": "OTLP Specification",
+        "url": "https://opentelemetry.io/docs/specs/otlp/"
+      },
+      {
+        "title": "Collector Configuration",
+        "url": "https://opentelemetry.io/docs/collector/configuration/"
+      },
+      {
+        "title": "OpenTelemetry Sampling",
+        "url": "https://opentelemetry.io/docs/concepts/sampling/"
+      },
+      {
+        "title": "Tail Sampling Processor",
+        "url": "https://github.com/open-telemetry/opentelemetry-collector-contrib/tree/main/processor/tailsamplingprocessor"
+      }
+    ]
+  },
+  "sources": [
+    "docs/reference-opentelemetry.md"
+  ],
+  "evidence": [
+    {
+      "type": "doc",
+      "ref": "docs/reference-opentelemetry.md#§1"
+    }
+  ],
+  "tiers": [
+    {
+      "id": "app",
+      "label": "Application",
+      "z": 1,
+      "size": [
+        16,
+        4
+      ],
+      "kind": "origin"
+    },
+    {
+      "id": "collect",
+      "label": "Telemetry collection",
+      "z": 0,
+      "size": [
+        16,
+        4
+      ]
+    }
+  ],
+  "nodes": {
+    "caller": {
+      "label": "Order client",
+      "kind": "client",
+      "tier": "app",
+      "x": 0,
+      "y": 1.5,
+      "description": "Send an order request.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-opentelemetry.md#§1"
+        }
+      ]
+    },
+    "order": {
+      "label": "Order API and instrumentation",
+      "kind": "service",
+      "tier": "app",
+      "x": 4,
+      "y": 1.5,
+      "description": "Create a server span and a span for the downstream call.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-opentelemetry.md#§2"
+        }
+      ]
+    },
+    "inventory": {
+      "label": "Inventory API and instrumentation",
+      "kind": "service",
+      "tier": "app",
+      "x": 8,
+      "y": 1.5,
+      "description": "Create a child span from the extracted Trace Context.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-opentelemetry.md#§2"
+        }
+      ]
+    },
+    "receiver": {
+      "label": "Telemetry ingestion",
+      "kind": "service",
+      "tier": "collect",
+      "x": 0,
+      "y": 1.5,
+      "description": "Receive trace data from SDKs and other senders.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-opentelemetry.md#§3"
+        }
+      ]
+    },
+    "sampling": {
+      "label": "Trace retention decisions",
+      "kind": "worker",
+      "tier": "collect",
+      "x": 4,
+      "y": 1.5,
+      "description": "Collect spans with the same Trace ID and apply configured retention conditions.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-opentelemetry.md#§4"
+        }
+      ]
+    },
+    "exporter": {
+      "label": "Export retained traces",
+      "kind": "worker",
+      "tier": "collect",
+      "x": 8,
+      "y": 1.5,
+      "description": "Send retained traces to the backend.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-opentelemetry.md#§3"
+        }
+      ]
+    },
+    "backend": {
+      "label": "Distributed trace storage and search",
+      "kind": "monitor",
+      "tier": "collect",
+      "x": 12,
+      "y": 1.5,
+      "description": "Make received spans searchable and viewable.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-opentelemetry.md#§5"
+        }
+      ]
+    }
+  },
+  "links": [
+    {
+      "id": "request",
+      "from": "caller",
+      "to": "order",
+      "label": "Order request",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-opentelemetry.md#§1"
+        }
+      ]
+    },
+    {
+      "id": "reserve",
+      "from": "order",
+      "to": "inventory",
+      "label": "Inventory reservation with Trace Context",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-opentelemetry.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "order-otlp",
+      "from": "order",
+      "to": "receiver",
+      "label": "Export Order API spans over OTLP",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-opentelemetry.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "inventory-otlp",
+      "from": "inventory",
+      "to": "receiver",
+      "label": "Export Inventory API spans over OTLP",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-opentelemetry.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "process",
+      "from": "receiver",
+      "to": "sampling",
+      "label": "Process received spans",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-opentelemetry.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "keep",
+      "from": "sampling",
+      "to": "exporter",
+      "label": "Trace selected for retention",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-opentelemetry.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "export",
+      "from": "exporter",
+      "to": "backend",
+      "label": "Export retained spans",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-opentelemetry.md#§5"
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "keep-error",
+      "label": "Keep the inventory-error trace",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-opentelemetry.md#§2"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-opentelemetry.md#§3"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-opentelemetry.md#§4"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-opentelemetry.md#§5"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "request",
+            "reserve"
+          ],
+          "note": "The Order API calls the Inventory API, which extracts the parent context and records a span with ERROR status for the failed operation."
+        },
+        {
+          "links": [
+            "order-otlp",
+            "inventory-otlp",
+            "process"
+          ],
+          "note": "The SDKs in both services export spans with the same Trace ID over OTLP. The Collector gathers the spans needed for the decision."
+        },
+        {
+          "links": [
+            "keep",
+            "export"
+          ],
+          "note": "Keep the trace because a span has ERROR status. Follow the order and inventory spans in the backend."
+        }
+      ]
+    },
+    {
+      "id": "drop-success",
+      "label": "A successful order does not appear in search results",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-opentelemetry.md#§2"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-opentelemetry.md#§4"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-opentelemetry.md#§5"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "request",
+            "reserve"
+          ],
+          "note": "Order processing succeeds, including inventory reservation. The designed dependency was actually called."
+        },
+        {
+          "links": [
+            "order-otlp",
+            "inventory-otlp",
+            "process"
+          ],
+          "note": "The Collector receives spans from both services and drops the trace because it does not match this example's retention condition."
+        },
+        {
+          "links": [],
+          "note": "The backend does not receive this order trace. When comparing search results against the design, check the sampling policy and instrumentation coverage."
+        }
+      ]
+    }
+  ],
+  "implementations": [
+    {
+      "id": "otel",
+      "label": "Routing and sampling gateways on Kubernetes",
+      "description": "Run two tiers of OpenTelemetry Collectors on EKS EC2 nodes and store traces ingested by Jaeger in OpenSearch Service.",
+      "sources": [
+        {
+          "title": "EKS Control Plane",
+          "url": "https://docs.aws.amazon.com/eks/latest/best-practices/control-plane.html"
+        },
+        {
+          "title": "OpenTelemetry Collector gateway pattern",
+          "url": "https://opentelemetry.io/docs/collector/deploy/gateway/"
+        },
+        {
+          "title": "Tail Sampling Processor",
+          "url": "https://github.com/open-telemetry/opentelemetry-collector-contrib/tree/main/processor/tailsamplingprocessor"
+        },
+        {
+          "title": "Jaeger APIs",
+          "url": "https://www.jaegertracing.io/docs/latest/apis/"
+        },
+        {
+          "title": "Jaeger storage",
+          "url": "https://www.jaegertracing.io/docs/2.23/storage/"
+        },
+        {
+          "title": "Amazon OpenSearch Service access control",
+          "url": "https://docs.aws.amazon.com/opensearch-service/latest/developerguide/fgac.html"
+        },
+        {
+          "title": "EKS managed node groups",
+          "url": "https://docs.aws.amazon.com/eks/latest/userguide/create-managed-node-group.html"
+        }
+      ],
+      "tiers": [
+        {
+          "id": "app",
+          "label": "Application",
+          "z": 1,
+          "kind": "origin"
+        },
+        {
+          "id": "collect",
+          "label": "Telemetry collection",
+          "z": 0
+        },
+        {
+          "id": "aws-runtime",
+          "label": "AWS cluster management and trace storage",
+          "z": 2,
+          "size": [
+            15,
+            4
+          ]
+        }
+      ],
+      "groups": [
+        {
+          "kind": "cloud",
+          "label": "AWS service area (EKS control plane is in an AWS-managed VPC)",
+          "provider": "aws",
+          "tier": [
+            "app",
+            "collect",
+            "aws-runtime"
+          ],
+          "nodes": [
+            "otel-order",
+            "otel-inventory",
+            "otel-receiver",
+            "otel-sampling",
+            "otel-routing",
+            "otel-backend",
+            "otel-eks",
+            "otel-ec2",
+            "otel-storage"
+          ]
+        },
+        {
+          "kind": "cluster",
+          "label": "Kubernetes cluster for instrumented apps and Collectors",
+          "provider": "k8s",
+          "tier": [
+            "app",
+            "collect",
+            "aws-runtime"
+          ],
+          "nodes": [
+            "otel-order",
+            "otel-inventory",
+            "otel-receiver",
+            "otel-sampling",
+            "otel-routing",
+            "otel-backend",
+            "otel-eks",
+            "otel-ec2"
+          ]
+        }
+      ],
+      "nodes": {
+        "otel-caller": {
+          "label": "HTTP test client",
+          "kind": "client",
+          "tier": "app",
+          "realizes": [
+            "caller"
+          ],
+          "description": "Call the Order API.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-opentelemetry.md#§6"
+            }
+          ]
+        },
+        "otel-order": {
+          "label": "Order API and OpenTelemetry SDK",
+          "kind": "service",
+          "tier": "app",
+          "svc": "k8s:deployment",
+          "realizes": [
+            "order"
+          ],
+          "description": "Instrument Inventory API calls and export trace spans over OTLP.",
+          "management": {
+            "type": "customer",
+            "scope": "Users manage Pods and configuration."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-opentelemetry.md#§6"
+            }
+          ]
+        },
+        "otel-inventory": {
+          "label": "Inventory API and OpenTelemetry SDK",
+          "kind": "service",
+          "tier": "app",
+          "svc": "k8s:deployment",
+          "realizes": [
+            "inventory"
+          ],
+          "description": "Use the extracted Trace Context and send a span in the same trace.",
+          "management": {
+            "type": "customer",
+            "scope": "Users manage Pods and configuration."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-opentelemetry.md#§6"
+            }
+          ]
+        },
+        "otel-receiver": {
+          "label": "Collector ingress Deployment",
+          "kind": "service",
+          "tier": "collect",
+          "svc": "k8s:deployment",
+          "realizes": [
+            "receiver"
+          ],
+          "description": "Use an OTLP receiver and loadbalancing exporter to route to the next tier by Trace ID.",
+          "management": {
+            "type": "customer",
+            "scope": "Users manage Pods and configuration."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-opentelemetry.md#§6"
+            }
+          ]
+        },
+        "otel-sampling": {
+          "label": "Collector sampling Deployment",
+          "kind": "worker",
+          "tier": "collect",
+          "svc": "k8s:deployment",
+          "realizes": [
+            "sampling",
+            "exporter"
+          ],
+          "description": "Select spans grouped by Trace ID with tail_sampling and send them through the OTLP exporter.",
+          "management": {
+            "type": "customer",
+            "scope": "Users manage Pods and configuration."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-opentelemetry.md#§6"
+            }
+          ]
+        },
+        "otel-backend": {
+          "label": "Jaeger ingestion and query Deployment",
+          "kind": "monitor",
+          "tier": "collect",
+          "svc": "k8s:deployment",
+          "realizes": [
+            "backend"
+          ],
+          "description": "Store traces received over OTLP in OpenSearch and provide a search UI and API.",
+          "management": {
+            "type": "customer",
+            "scope": "Users manage Pods and configuration."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-opentelemetry.md#§6"
+            }
+          ]
+        },
+        "otel-routing": {
+          "label": "Headless Service for the second Collector tier",
+          "kind": "lb",
+          "tier": "collect",
+          "svc": "k8s:service",
+          "description": "The ingress tier resolves the set of sampling replicas.",
+          "management": {
+            "type": "customer",
+            "scope": "Users manage Pods and configuration."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-opentelemetry.md#§6"
+            }
+          ]
+        },
+        "otel-eks": {
+          "label": "EKS Kubernetes API",
+          "kind": "service",
+          "svc": "eks",
+          "tier": "aws-runtime",
+          "x": 1,
+          "y": 1.5,
+          "description": "The control plane runs in an AWS-managed VPC. Users manage the API endpoint and its exposure, without accessing control-plane servers directly.",
+          "management": {
+            "type": "aws",
+            "scope": "AWS operates the control-plane infrastructure; users manage API access and settings."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-opentelemetry.md#§6"
+            }
+          ]
+        },
+        "otel-ec2": {
+          "label": "EC2 instances in the EKS node group",
+          "kind": "host",
+          "svc": "ec2",
+          "tier": "aws-runtime",
+          "x": 6,
+          "y": 1.5,
+          "description": "Run user-deployed SDK-instrumented application, Collector, and Jaeger Pods.",
+          "management": {
+            "type": "shared",
+            "scope": "EKS helps create and update nodes; users manage settings and initiate updates."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-opentelemetry.md#§6"
+            }
+          ]
+        },
+        "otel-storage": {
+          "label": "Trace indexes in OpenSearch Service",
+          "kind": "db",
+          "svc": "opensearch",
+          "tier": "aws-runtime",
+          "x": 13,
+          "y": 1.5,
+          "description": "Store Jaeger's trace indexes in a private VPC domain.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS runs the infrastructure; users manage domain settings, data, and access."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-opentelemetry.md#§6"
+            }
+          ]
+        }
+      },
+      "links": [
+        {
+          "id": "otel-schedule",
+          "from": "otel-eks",
+          "to": "otel-ec2",
+          "label": "Schedule pods on EC2 nodes",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-opentelemetry.md#§6"
+            }
+          ]
+        },
+        {
+          "id": "otel-persist",
+          "from": "otel-backend",
+          "to": "otel-storage",
+          "label": "Store and search traces",
+          "realizes": [
+            "export"
+          ],
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-opentelemetry.md#§6"
+            }
+          ]
+        },
+        {
+          "id": "otel-resolve",
+          "from": "otel-receiver",
+          "to": "otel-routing",
+          "label": "Resolve destinations in the sampling tier",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-opentelemetry.md#§6"
+            }
+          ]
+        },
+        {
+          "id": "otel-sampling-endpoints",
+          "from": "otel-routing",
+          "to": "otel-sampling",
+          "label": "Discover replicas",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-opentelemetry.md#§6"
+            }
+          ]
+        }
+      ],
+      "layout2d": {
+        "tiers": [
+          {
+            "id": "diagram",
+            "label": "Runtime and monitoring services",
+            "z": 0,
+            "origin": [
+              -3,
+              0
+            ],
+            "size": [
+              27,
+              15
+            ]
+          }
+        ],
+        "nodes": {
+          "otel-eks": {
+            "tier": "diagram",
+            "x": 1,
+            "y": 1
+          },
+          "otel-ec2": {
+            "tier": "diagram",
+            "x": 4,
+            "y": 1
+          },
+          "otel-order": {
+            "tier": "diagram",
+            "x": 7,
+            "y": 1
+          },
+          "otel-inventory": {
+            "tier": "diagram",
+            "x": 1,
+            "y": 4
+          },
+          "otel-receiver": {
+            "tier": "diagram",
+            "x": 4,
+            "y": 4
+          },
+          "otel-sampling": {
+            "tier": "diagram",
+            "x": 7,
+            "y": 4
+          },
+          "otel-routing": {
+            "tier": "diagram",
+            "x": 1,
+            "y": 7
+          },
+          "otel-backend": {
+            "tier": "diagram",
+            "x": 4,
+            "y": 7
+          },
+          "otel-storage": {
+            "tier": "diagram",
+            "x": 14,
+            "y": 1
+          },
+          "otel-caller": {
+            "tier": "diagram",
+            "x": -4,
+            "y": 1
+          }
+        },
+        "groups": [
+          {
+            "kind": "cloud",
+            "provider": "aws",
+            "label": "AWS service area",
+            "tier": [
+              "diagram"
+            ],
+            "x0": -1.5,
+            "y0": 0,
+            "x1": 24,
+            "y1": 12,
+            "nodes": [
+              "otel-eks",
+              "otel-ec2",
+              "otel-order",
+              "otel-inventory",
+              "otel-receiver",
+              "otel-sampling",
+              "otel-routing",
+              "otel-backend",
+              "otel-storage"
+            ]
+          },
+          {
+            "kind": "cluster",
+            "label": "Logical EKS cluster (control plane in an AWS-managed VPC)",
+            "tier": [
+              "diagram"
+            ],
+            "x0": -1,
+            "y0": 0.5,
+            "x1": 10,
+            "y1": 12,
+            "nodes": [
+              "otel-eks",
+              "otel-ec2",
+              "otel-order",
+              "otel-inventory",
+              "otel-receiver",
+              "otel-sampling",
+              "otel-routing",
+              "otel-backend"
+            ]
+          }
+        ]
+      },
+      "layout3d": {
+        "tiers": [
+          {
+            "id": "hosts",
+            "label": "Execution platform",
+            "z": 0,
+            "size": [
+              10,
+              10
+            ]
+          },
+          {
+            "id": "apps",
+            "label": "Node workloads",
+            "z": 1,
+            "size": [
+              10,
+              10
+            ]
+          },
+          {
+            "id": "services",
+            "label": "Independent services and monitoring host",
+            "z": 0,
+            "origin": [
+              13,
+              0
+            ],
+            "size": [
+              10,
+              9
+            ]
+          },
+          {
+            "id": "serviceapps",
+            "label": "Monitoring host workloads",
+            "z": 1,
+            "origin": [
+              13,
+              0
+            ],
+            "size": [
+              10,
+              9
+            ]
+          },
+          {
+            "id": "outside",
+            "label": "Users",
+            "z": 0,
+            "origin": [
+              -5,
+              0
+            ],
+            "size": [
+              4,
+              4
+            ]
+          }
+        ],
+        "nodes": {
+          "otel-eks": {
+            "tier": "services",
+            "x": 7,
+            "y": 6
+          },
+          "otel-ec2": {
+            "tier": "hosts",
+            "x": 4,
+            "y": 1
+          },
+          "otel-order": {
+            "tier": "apps",
+            "x": 7,
+            "y": 1
+          },
+          "otel-inventory": {
+            "tier": "apps",
+            "x": 1,
+            "y": 4
+          },
+          "otel-receiver": {
+            "tier": "apps",
+            "x": 4,
+            "y": 4
+          },
+          "otel-sampling": {
+            "tier": "apps",
+            "x": 7,
+            "y": 4
+          },
+          "otel-routing": {
+            "tier": "apps",
+            "x": 1,
+            "y": 7
+          },
+          "otel-backend": {
+            "tier": "apps",
+            "x": 4,
+            "y": 7
+          },
+          "otel-storage": {
+            "tier": "services",
+            "x": 1,
+            "y": 1
+          },
+          "otel-caller": {
+            "tier": "outside",
+            "x": 1,
+            "y": 1
+          }
+        },
+        "groups": [
+          {
+            "kind": "cloud",
+            "provider": "aws",
+            "label": "AWS service area",
+            "tier": [
+              "hosts",
+              "apps",
+              "services"
+            ],
+            "nodes": [
+              "otel-eks",
+              "otel-ec2",
+              "otel-order",
+              "otel-inventory",
+              "otel-receiver",
+              "otel-sampling",
+              "otel-routing",
+              "otel-backend",
+              "otel-storage"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

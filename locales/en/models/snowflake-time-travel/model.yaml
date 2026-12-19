@@ -1,0 +1,659 @@
+{
+  "name": "Snowflake Time Travel and Zero-Copy Cloning",
+  "description": "After an erroneous update to the orders table, inspect past states, compare them using a separately named clone, and recover.",
+  "parent": {
+    "model": "snowflake",
+    "node": "storage"
+  },
+  "reference": {
+    "objectives": [
+      "Distinguish historical queries, separately named clones, and restoration of dropped objects.",
+      "Confirm the Time Travel retention period and the scope covered by Fail-safe."
+    ],
+    "sources": [
+      {
+        "title": "Time Travel",
+        "url": "https://docs.snowflake.com/en/user-guide/data-time-travel"
+      },
+      {
+        "title": "Fail-safe",
+        "url": "https://docs.snowflake.com/en/user-guide/data-failsafe"
+      },
+      {
+        "title": "Cloning considerations",
+        "url": "https://docs.snowflake.com/en/user-guide/object-clone"
+      }
+    ]
+  },
+  "sources": [
+    "docs/reference-snowflake-time-travel.md"
+  ],
+  "evidence": [
+    {
+      "type": "doc",
+      "ref": "docs/reference-snowflake-time-travel.md#§1"
+    }
+  ],
+  "tiers": [
+    {
+      "id": "flow",
+      "label": "Architecture and processing flow",
+      "z": 0,
+      "size": [
+        12.5,
+        5.5
+      ]
+    }
+  ],
+  "nodes": {
+    "operator": {
+      "label": "Recovery team",
+      "kind": "actor",
+      "tier": "flow",
+      "x": 0,
+      "y": 2,
+      "description": "Confirms the incident time and query ID.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-time-travel.md#§1"
+        }
+      ]
+    },
+    "current": {
+      "label": "Production orders table",
+      "kind": "db",
+      "tier": "flow",
+      "x": 4,
+      "y": 2,
+      "description": "Current table that received the erroneous update.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-time-travel.md#§1"
+        }
+      ]
+    },
+    "history": {
+      "label": "History within the retention period",
+      "kind": "db",
+      "tier": "flow",
+      "x": 8,
+      "y": 0,
+      "description": "Queries the state at a specified time or immediately before the specified update statement completed.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-time-travel.md#§2"
+        }
+      ]
+    },
+    "clone": {
+      "label": "Clone for recovery verification",
+      "kind": "db",
+      "tier": "flow",
+      "x": 12,
+      "y": 0,
+      "description": "Where recovery candidates are evaluated.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-time-travel.md#§2"
+        }
+      ]
+    },
+    "repair": {
+      "label": "Difference verification and repair",
+      "kind": "worker",
+      "tier": "flow",
+      "x": 12,
+      "y": 3,
+      "description": "Re-checks only the affected rows.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-time-travel.md#§3"
+        }
+      ]
+    },
+    "failsafe": {
+      "label": "Recovery period handled by the service provider",
+      "kind": "service",
+      "tier": "flow",
+      "x": 8,
+      "y": 5,
+      "description": "Snowflake can attempt best-effort recovery for eligible data during a nonconfigurable seven days after Time Travel. Users cannot query or restore it directly through SQL.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-time-travel.md#§3"
+        }
+      ]
+    }
+  },
+  "links": [
+    {
+      "id": "inspect",
+      "from": "operator",
+      "to": "current",
+      "label": "Investigate current state and incident time",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-time-travel.md#§1"
+        }
+      ]
+    },
+    {
+      "id": "before",
+      "from": "current",
+      "to": "history",
+      "label": "Query pre-update state within retention period",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-time-travel.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "clone",
+      "from": "history",
+      "to": "clone",
+      "label": "Create separately named clone",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-time-travel.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "verify",
+      "from": "clone",
+      "to": "repair",
+      "label": "Compare and verify candidate repairs",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-time-travel.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "restore",
+      "from": "repair",
+      "to": "current",
+      "label": "Repair verified target rows",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-time-travel.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "expire",
+      "from": "history",
+      "to": "failsafe",
+      "label": "Check eligibility beyond retention period",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-time-travel.md#§3"
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "recover",
+      "label": "Compare against pre-update state and repair",
+      "visual": "timeline",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-time-travel.md#§3"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "inspect"
+          ],
+          "note": "Confirm the current values and the query ID of the erroneous update.",
+          "current": "bad"
+        },
+        {
+          "links": [
+            "before",
+            "clone"
+          ],
+          "note": "Create a separately named clone from the state just before the erroneous update, within the retention period.",
+          "travel": "good"
+        },
+        {
+          "links": [
+            "verify",
+            "restore"
+          ],
+          "note": "Keep correct changes made after the incident, and repair only the identified affected rows.",
+          "current": "repaired"
+        }
+      ]
+    },
+    {
+      "id": "retention",
+      "label": "When the retention period has passed",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-time-travel.md#§3"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "inspect"
+          ],
+          "note": "Check the target object's type and retention period."
+        },
+        {
+          "links": [
+            "expire"
+          ],
+          "note": "Check whether historical data can still be queried with SQL; if Fail-safe applies, consult the service provider about recovery."
+        }
+      ]
+    }
+  ],
+  "timeline": {
+    "title": "Orders table state",
+    "note": "Times are illustrative. How far back you can query depends on the retention period.",
+    "current": "good",
+    "commits": [
+      {
+        "id": "good",
+        "label": "Before the update",
+        "time": "09:10",
+        "kind": "append",
+        "node": "history"
+      },
+      {
+        "id": "bad",
+        "label": "Erroneous update",
+        "time": "09:30",
+        "kind": "overwrite",
+        "node": "current"
+      },
+      {
+        "id": "repaired",
+        "label": "Repair affected rows",
+        "time": "10:20",
+        "kind": "overwrite",
+        "node": "repair"
+      }
+    ]
+  },
+  "implementations": [
+    {
+      "id": "snowflake-recovery",
+      "label": "Investigating an erroneous update in Snowflake Enterprise",
+      "description": "An example that sets the retention period of a permanent table in advance and creates a verification clone from the point just before the erroneous update.",
+      "sources": [
+        {
+          "title": "Time Travel",
+          "url": "https://docs.snowflake.com/en/user-guide/data-time-travel"
+        },
+        {
+          "title": "Fail-safe",
+          "url": "https://docs.snowflake.com/en/user-guide/data-failsafe"
+        },
+        {
+          "title": "Cloning considerations",
+          "url": "https://docs.snowflake.com/en/user-guide/object-clone"
+        },
+        {
+          "title": "Snowflake parameters",
+          "url": "https://docs.snowflake.com/en/sql-reference/parameters#data-retention-time-in-days"
+        },
+        {
+          "title": "QUERY_HISTORY view",
+          "url": "https://docs.snowflake.com/en/sql-reference/account-usage/query_history"
+        },
+        {
+          "title": "Snowflake architecture",
+          "url": "https://docs.snowflake.com/en/user-guide/intro-key-concepts"
+        }
+      ],
+      "tiers": [
+        {
+          "id": "flow",
+          "label": "Architecture and processing flow",
+          "z": 0,
+          "size": [
+            12.5,
+            5.5
+          ]
+        },
+        {
+          "id": "implementation-setup",
+          "label": "Implementation setup and observability",
+          "z": 1,
+          "size": [
+            8,
+            3
+          ]
+        }
+      ],
+      "nodes": {
+        "example-recovery-user": {
+          "label": "Authorized user",
+          "kind": "client",
+          "tier": "flow",
+          "x": -3,
+          "y": 1,
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-snowflake-time-travel.md#§4"
+            }
+          ]
+        },
+        "example-operator": {
+          "label": "Data recovery role",
+          "kind": "policy",
+          "tier": "flow",
+          "x": 0,
+          "y": 2,
+          "realizes": [
+            "operator"
+          ],
+          "description": "Confirms the query ID of the erroneous update and the available history.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-snowflake-time-travel.md#§4"
+            }
+          ]
+        },
+        "example-current": {
+          "label": "Snowflake permanent table ORDERS and Time Travel",
+          "kind": "db",
+          "tier": "flow",
+          "x": 4,
+          "y": 2,
+          "realizes": [
+            "current",
+            "history"
+          ],
+          "description": "Sets DATA_RETENTION_TIME_IN_DAYS to 7 days as an example.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-snowflake-time-travel.md#§4"
+            }
+          ]
+        },
+        "example-clone": {
+          "label": "ORDERS_RECOVERY clone",
+          "kind": "db",
+          "tier": "flow",
+          "x": 12,
+          "y": 0,
+          "realizes": [
+            "clone"
+          ],
+          "description": "Check that the state is within retention. Use a query ID from the last 14 days with BEFORE STATEMENT to clone the state immediately before the erroneous statement completed.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-snowflake-time-travel.md#§4"
+            }
+          ]
+        },
+        "example-repair": {
+          "svc": "snowflake:warehouse",
+          "label": "SQL on the verification warehouse",
+          "kind": "worker",
+          "tier": "flow",
+          "x": 12,
+          "y": 3,
+          "realizes": [
+            "repair"
+          ],
+          "description": "Applies the verified affected rows to the current table.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-snowflake-time-travel.md#§4"
+            }
+          ]
+        },
+        "example-failsafe": {
+          "label": "Snowflake Fail-safe",
+          "kind": "service",
+          "tier": "flow",
+          "svc": "snowflake:platform",
+          "x": 8,
+          "y": 5,
+          "realizes": [
+            "failsafe"
+          ],
+          "description": "Nonconfigurable seven-day period after Time Travel when Snowflake can attempt best-effort recovery of eligible data.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-snowflake-time-travel.md#§4"
+            }
+          ]
+        },
+        "example-querylog": {
+          "label": "Snowflake query history",
+          "kind": "service",
+          "tier": "implementation-setup",
+          "x": 1,
+          "y": 1.5,
+          "description": "The recovery operator confirms the query ID of the erroneous update.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-snowflake-time-travel.md#§4"
+            }
+          ]
+        }
+      },
+      "links": [
+        {
+          "id": "example-user-role",
+          "from": "example-recovery-user",
+          "to": "example-operator",
+          "label": "Use authorized role",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-snowflake-time-travel.md#§4"
+            }
+          ]
+        },
+        {
+          "id": "example-querylog-connection",
+          "from": "example-querylog",
+          "to": "example-operator",
+          "label": "Identify the execution under investigation",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-snowflake-time-travel.md#§4"
+            }
+          ]
+        }
+      ],
+      "groups": [
+        {
+          "kind": "cloud",
+          "provider": "snowflake",
+          "label": "Snowflake account",
+          "tier": [
+            "flow",
+            "implementation-setup"
+          ],
+          "nodes": [
+            "example-operator",
+            "example-current",
+            "example-clone",
+            "example-repair",
+            "example-failsafe",
+            "example-querylog"
+          ]
+        }
+      ],
+      "layout2d": {
+        "tiers": [
+          {
+            "id": "diagram",
+            "label": "Snowflake account and user",
+            "z": 0,
+            "size": [
+              27,
+              12
+            ]
+          }
+        ],
+        "nodes": {
+          "example-recovery-user": {
+            "tier": "diagram",
+            "x": 0,
+            "y": 4
+          },
+          "example-operator": {
+            "tier": "diagram",
+            "x": 5,
+            "y": 1
+          },
+          "example-current": {
+            "tier": "diagram",
+            "x": 9,
+            "y": 1
+          },
+          "example-clone": {
+            "tier": "diagram",
+            "x": 13,
+            "y": 1
+          },
+          "example-repair": {
+            "tier": "diagram",
+            "x": 17,
+            "y": 1
+          },
+          "example-failsafe": {
+            "tier": "diagram",
+            "x": 21,
+            "y": 1
+          },
+          "example-querylog": {
+            "tier": "diagram",
+            "x": 5,
+            "y": 5
+          }
+        },
+        "groups": [
+          {
+            "kind": "cloud",
+            "provider": "snowflake",
+            "label": "Snowflake account",
+            "tier": "diagram",
+            "nodes": [
+              "example-operator",
+              "example-current",
+              "example-clone",
+              "example-repair",
+              "example-failsafe",
+              "example-querylog"
+            ]
+          }
+        ]
+      },
+      "layout3d": {
+        "tiers": [
+          {
+            "id": "account",
+            "label": "Snowflake account",
+            "z": 0,
+            "size": [
+              22,
+              6
+            ]
+          },
+          {
+            "id": "user",
+            "label": "User",
+            "kind": "origin",
+            "z": 0,
+            "origin": [
+              -4,
+              0
+            ],
+            "size": [
+              2,
+              3
+            ]
+          }
+        ],
+        "nodes": {
+          "example-recovery-user": {
+            "tier": "user",
+            "x": 0,
+            "y": 1.5
+          },
+          "example-operator": {
+            "tier": "account",
+            "x": 2,
+            "y": 1
+          },
+          "example-current": {
+            "tier": "account",
+            "x": 6,
+            "y": 1
+          },
+          "example-clone": {
+            "tier": "account",
+            "x": 10,
+            "y": 1
+          },
+          "example-repair": {
+            "tier": "account",
+            "x": 14,
+            "y": 1
+          },
+          "example-failsafe": {
+            "tier": "account",
+            "x": 18,
+            "y": 1
+          },
+          "example-querylog": {
+            "tier": "account",
+            "x": 2,
+            "y": 4
+          }
+        },
+        "groups": [
+          {
+            "kind": "cloud",
+            "provider": "snowflake",
+            "label": "Snowflake account",
+            "tier": "account",
+            "nodes": [
+              "example-operator",
+              "example-current",
+              "example-clone",
+              "example-repair",
+              "example-failsafe",
+              "example-querylog"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

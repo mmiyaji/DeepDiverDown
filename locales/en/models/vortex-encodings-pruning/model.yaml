@@ -1,0 +1,743 @@
+{
+  "name": "Vortex: Nested Encodings and Pruning",
+  "description": "Follow how zone maps narrow reads, operations run on arrays with nested encodings, and data is decoded only when needed.",
+  "parent": {
+    "model": "vortex-architecture",
+    "node": "segments"
+  },
+  "reference": {
+    "objectives": [
+      "Distinguish zone-map pruning from lazy segment retrieval.",
+      "Trace evaluation directly on nested encodings.",
+      "Explain when decoding becomes necessary."
+    ],
+    "sources": [
+      {
+        "title": "Vortex Documentation",
+        "url": "https://docs.vortex.dev/"
+      },
+      {
+        "title": "Vortex Layouts",
+        "url": "https://docs.vortex.dev/concepts/layouts"
+      },
+      {
+        "title": "Vortex File Format",
+        "url": "https://docs.vortex.dev/specs/file-format"
+      }
+    ]
+  },
+  "sources": [
+    "docs/reference-vortex-encodings-pruning.md"
+  ],
+  "evidence": [
+    {
+      "type": "doc",
+      "ref": "docs/reference-vortex-encodings-pruning.md#§1"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-vortex-encodings-pruning.md#§2"
+    }
+  ],
+  "tiers": [
+    {
+      "id": "flow",
+      "label": "Pruning and Computation on Compressed Data",
+      "z": 0,
+      "size": [
+        26,
+        10
+      ]
+    }
+  ],
+  "nodes": {
+    "filter": {
+      "label": "Filters and Column Selection",
+      "kind": "service",
+      "tier": "flow",
+      "x": 0,
+      "y": 4,
+      "description": "Predicates and required columns that the engine passes to the Scan API.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-vortex-encodings-pruning.md#§2"
+        }
+      ]
+    },
+    "root": {
+      "label": "Struct and Chunked Layouts",
+      "kind": "file",
+      "tier": "flow",
+      "x": 5,
+      "y": 4,
+      "description": "Holds child layouts for columns and row ranges.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-vortex-encodings-pruning.md#§3"
+        }
+      ]
+    },
+    "zoned": {
+      "label": "Zone Map (ZonedLayout)",
+      "kind": "file",
+      "tier": "flow",
+      "x": 10,
+      "y": 1,
+      "description": "Holds range-level statistics used to rule out non-matching ranges.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-vortex-encodings-pruning.md#§3"
+        }
+      ]
+    },
+    "segsrc": {
+      "label": "Segment Source",
+      "kind": "service",
+      "tier": "flow",
+      "x": 10,
+      "y": 7,
+      "description": "Fetches buffers lazily for only the required segments.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-vortex-encodings-pruning.md#§3"
+        }
+      ]
+    },
+    "storage": {
+      "label": "Local and Object Storage",
+      "kind": "db",
+      "tier": "flow",
+      "x": 15,
+      "y": 9,
+      "description": "Serves byte-range reads.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-vortex-encodings-pruning.md#§3"
+        }
+      ]
+    },
+    "flat": {
+      "label": "FlatLayout Segment",
+      "kind": "file",
+      "tier": "flow",
+      "x": 15,
+      "y": 4,
+      "description": "Holds one serialized array.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-vortex-encodings-pruning.md#§3"
+        }
+      ]
+    },
+    "encoded": {
+      "label": "Array with Nested Encodings",
+      "kind": "file",
+      "tier": "flow",
+      "x": 20,
+      "y": 4,
+      "description": "Array using layered lightweight encodings such as FastLanes, FSST, and ALP.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-vortex-encodings-pruning.md#§4"
+        }
+      ]
+    },
+    "compute": {
+      "label": "Compute on Compressed Data",
+      "kind": "worker",
+      "tier": "flow",
+      "x": 20,
+      "y": 0.5,
+      "description": "Runs many operations directly on encoded data.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-vortex-encodings-pruning.md#§5"
+        }
+      ]
+    },
+    "canonical": {
+      "label": "Decoded Array",
+      "kind": "worker",
+      "tier": "flow",
+      "x": 24,
+      "y": 2.5,
+      "description": "Decodes the array for operations that cannot use the compressed form.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-vortex-encodings-pruning.md#§5"
+        }
+      ]
+    }
+  },
+  "links": [
+    {
+      "id": "push",
+      "from": "filter",
+      "to": "root",
+      "label": "Pass Predicates and Columns",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-vortex-encodings-pruning.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "check-zone",
+      "from": "root",
+      "to": "zoned",
+      "label": "Check Range Statistics",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-vortex-encodings-pruning.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "keep",
+      "from": "zoned",
+      "to": "flat",
+      "label": "Keep Candidate Ranges",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-vortex-encodings-pruning.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "fetch",
+      "from": "flat",
+      "to": "segsrc",
+      "label": "Request Segments",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-vortex-encodings-pruning.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "range-read",
+      "from": "segsrc",
+      "to": "storage",
+      "label": "Read Byte Ranges",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-vortex-encodings-pruning.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "open",
+      "from": "flat",
+      "to": "encoded",
+      "label": "Reconstruct Arrays",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-vortex-encodings-pruning.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "eval",
+      "from": "encoded",
+      "to": "compute",
+      "label": "Evaluate Without Decoding",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-vortex-encodings-pruning.md#§5"
+        }
+      ]
+    },
+    {
+      "id": "expand",
+      "from": "compute",
+      "to": "canonical",
+      "label": "Decode Only When Needed",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-vortex-encodings-pruning.md#§5"
+        }
+      ]
+    },
+    {
+      "id": "result",
+      "from": "canonical",
+      "to": "filter",
+      "label": "Return results",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-vortex-encodings-pruning.md#§5"
+        }
+      ]
+    },
+    {
+      "id": "result-direct",
+      "from": "compute",
+      "to": "filter",
+      "label": "Return Results",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-vortex-encodings-pruning.md#§5"
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "scan",
+      "label": "Filtered Read",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-vortex-encodings-pruning.md#§6"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "push",
+            "check-zone",
+            "keep"
+          ],
+          "note": "Pass predicates to the layout tree and use zone maps to eliminate non-matching ranges."
+        },
+        {
+          "links": [
+            "fetch",
+            "range-read",
+            "open"
+          ],
+          "note": "Fetch only segments covering the remaining ranges and reconstruct the arrays."
+        },
+        {
+          "links": [
+            "eval",
+            "result-direct"
+          ],
+          "note": "Evaluate many operations directly on encoded data and return the results."
+        },
+        {
+          "links": [
+            "expand",
+            "result"
+          ],
+          "note": "If no encoding-specific kernel is available, convert the array to canonical form and evaluate the operation there."
+        }
+      ]
+    }
+  ],
+  "unknowns": [
+    {
+      "id": "cascade",
+      "text": "The materials examined did not describe how encodings are selected or nested or which combinations are allowed.",
+      "refs": [
+        "open"
+      ]
+    },
+    {
+      "id": "zone",
+      "text": "Zone sizes and available statistics depend on the layout strategy. The values for this configuration were not tested.",
+      "refs": [
+        "check-zone"
+      ]
+    },
+    {
+      "id": "perf",
+      "text": "The published performance figures come from the project and were not verified in a real deployment.",
+      "refs": [
+        "eval",
+        "range-read"
+      ]
+    }
+  ],
+  "implementations": [
+    {
+      "id": "aws-ec2-s3",
+      "label": "AWS: Engines on EC2 and S3",
+      "description": "Example of DataFusion or DuckDB on EC2 performing a filtered read of an S3 Vortex file.",
+      "sources": [
+        {
+          "title": "Vortex Documentation",
+          "url": "https://docs.vortex.dev/"
+        },
+        {
+          "title": "Vortex Layouts",
+          "url": "https://docs.vortex.dev/concepts/layouts"
+        },
+        {
+          "title": "Amazon S3 User Guide",
+          "url": "https://docs.aws.amazon.com/AmazonS3/latest/userguide/Welcome.html"
+        },
+        {
+          "title": "AWS shared responsibility",
+          "url": "https://docs.aws.amazon.com/wellarchitected/latest/security-pillar/shared-responsibility.html"
+        }
+      ],
+      "tiers": [
+        {
+          "id": "compute",
+          "label": "Runtime environment",
+          "z": 1,
+          "size": [
+            20,
+            4
+          ]
+        },
+        {
+          "id": "data",
+          "label": "File Storage",
+          "z": 0,
+          "size": [
+            20,
+            4
+          ]
+        }
+      ],
+      "groups": [
+        {
+          "kind": "cloud",
+          "label": "AWS account",
+          "provider": "aws",
+          "tier": [
+            "compute",
+            "data"
+          ],
+          "nodes": [
+            "aws-host",
+            "aws-engine",
+            "aws-scan",
+            "aws-s3",
+            "aws-file"
+          ]
+        }
+      ],
+      "nodes": {
+        "aws-host": {
+          "label": "Amazon EC2",
+          "svc": "ec2",
+          "kind": "host",
+          "tier": "compute",
+          "x": 9,
+          "y": 0.3,
+          "description": "Instance running the engine process.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates EC2 infrastructure; you manage the guest OS and software."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-vortex-encodings-pruning.md#§7"
+            }
+          ]
+        },
+        "aws-engine": {
+          "label": "DataFusion or DuckDB",
+          "kind": "service",
+          "tier": "compute",
+          "x": 3,
+          "y": 2,
+          "realizes": [
+            "filter"
+          ],
+          "description": "Passes query predicates and columns to the Scan API and receives results.",
+          "management": {
+            "type": "customer",
+            "scope": "You manage the engine and its configuration."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-vortex-encodings-pruning.md#§7"
+            }
+          ]
+        },
+        "aws-scan": {
+          "label": "Vortex Scan Implementation (Layout Tree and Evaluation)",
+          "kind": "worker",
+          "tier": "compute",
+          "x": 13,
+          "y": 2,
+          "realizes": [
+            "root",
+            "zoned",
+            "segsrc",
+            "flat",
+            "encoded",
+            "compute",
+            "canonical"
+          ],
+          "description": "Traverses the layout tree, prunes with zone maps, and evaluates on compressed data.",
+          "management": {
+            "type": "customer",
+            "scope": "You manage the library version."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-vortex-encodings-pruning.md#§7"
+            }
+          ]
+        },
+        "aws-s3": {
+          "label": "Amazon S3",
+          "svc": "s3",
+          "kind": "db",
+          "tier": "data",
+          "x": 4,
+          "y": 1.5,
+          "realizes": [
+            "storage"
+          ],
+          "description": "Stores the Vortex file as an object and serves byte-range reads.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the S3 infrastructure; the customer manages data and access permissions."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-vortex-encodings-pruning.md#§7"
+            }
+          ]
+        },
+        "aws-file": {
+          "label": ".vortex Object in S3",
+          "kind": "file",
+          "tier": "data",
+          "x": 14,
+          "y": 1.5,
+          "description": "Contains the layout tree, zone maps, and encoded segments.",
+          "management": {
+            "type": "customer",
+            "scope": "The customer manages data and retention policy."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-vortex-encodings-pruning.md#§7"
+            }
+          ]
+        }
+      },
+      "links": [
+        {
+          "id": "aws-run",
+          "from": "aws-host",
+          "to": "aws-engine",
+          "label": "Run query",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-vortex-encodings-pruning.md#§7"
+            }
+          ]
+        },
+        {
+          "id": "aws-push",
+          "from": "aws-engine",
+          "to": "aws-scan",
+          "label": "Pass Predicates and Columns",
+          "realizes": [
+            "push"
+          ],
+          "replace": true,
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-vortex-encodings-pruning.md#§7"
+            }
+          ]
+        },
+        {
+          "id": "aws-get",
+          "from": "aws-scan",
+          "to": "aws-file",
+          "label": "Request Required Ranges",
+          "realizes": [
+            "range-read"
+          ],
+          "replace": true,
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-vortex-encodings-pruning.md#§7"
+            }
+          ]
+        },
+        {
+          "id": "aws-stored",
+          "from": "aws-file",
+          "to": "aws-s3",
+          "label": "Store as an object",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-vortex-encodings-pruning.md#§7"
+            }
+          ]
+        },
+        {
+          "id": "aws-back",
+          "from": "aws-scan",
+          "to": "aws-engine",
+          "label": "Return results",
+          "realizes": [
+            "result-direct"
+          ],
+          "replace": true,
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-vortex-encodings-pruning.md#§7"
+            }
+          ]
+        }
+      ],
+      "layout3d": {
+        "tiers": [
+          {
+            "id": "apps",
+            "label": "Running jobs",
+            "z": 1,
+            "size": [
+              20,
+              4
+            ]
+          },
+          {
+            "id": "store",
+            "label": "S3",
+            "z": 0,
+            "size": [
+              20,
+              4
+            ]
+          }
+        ],
+        "nodes": {
+          "aws-host": {
+            "tier": "apps",
+            "x": 9,
+            "y": 0.5
+          },
+          "aws-engine": {
+            "tier": "apps",
+            "x": 3,
+            "y": 2.5
+          },
+          "aws-scan": {
+            "tier": "apps",
+            "x": 13,
+            "y": 2.5
+          },
+          "aws-s3": {
+            "tier": "store",
+            "x": 4,
+            "y": 1.5
+          },
+          "aws-file": {
+            "tier": "store",
+            "x": 14,
+            "y": 1.5
+          }
+        },
+        "groups": [
+          {
+            "kind": "cloud",
+            "label": "AWS account",
+            "provider": "aws",
+            "tier": [
+              "apps",
+              "store"
+            ],
+            "nodes": [
+              "aws-host",
+              "aws-engine",
+              "aws-scan",
+              "aws-s3",
+              "aws-file"
+            ]
+          }
+        ]
+      },
+      "layout2d": {
+        "tiers": [
+          {
+            "id": "diagram",
+            "label": "Implementation architecture",
+            "z": 0,
+            "size": [
+              20,
+              12
+            ]
+          }
+        ],
+        "nodes": {
+          "aws-host": {
+            "tier": "diagram",
+            "x": 8,
+            "y": 1
+          },
+          "aws-engine": {
+            "tier": "diagram",
+            "x": 3,
+            "y": 4
+          },
+          "aws-scan": {
+            "tier": "diagram",
+            "x": 13,
+            "y": 4
+          },
+          "aws-s3": {
+            "tier": "diagram",
+            "x": 4,
+            "y": 8
+          },
+          "aws-file": {
+            "tier": "diagram",
+            "x": 13,
+            "y": 8
+          }
+        },
+        "groups": [
+          {
+            "kind": "cloud",
+            "label": "AWS account",
+            "provider": "aws",
+            "tier": "diagram",
+            "x0": 1,
+            "y0": -0.5,
+            "x1": 17,
+            "y1": 10,
+            "nodes": [
+              "aws-host",
+              "aws-engine",
+              "aws-scan",
+              "aws-s3",
+              "aws-file"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

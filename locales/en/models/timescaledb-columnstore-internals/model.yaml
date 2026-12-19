@@ -1,0 +1,635 @@
+{
+  "name": "TimescaleDB: chunks, columnar batches, and filtering",
+  "description": "Follow time-based chunks, segmentby and orderby in columnar batches, reads, and continuous aggregates.",
+  "parent": {
+    "model": "timescaledb-storage-internals",
+    "node": "column"
+  },
+  "reference": {
+    "objectives": [
+      "Understand the components and the read and write paths.",
+      "Distinguish storage formats and operational assumptions."
+    ],
+    "sources": [
+      {
+        "title": "Hypertables",
+        "url": "https://www.tigerdata.com/docs/learn/hypertables/understand-hypertables"
+      },
+      {
+        "title": "Hypercore",
+        "url": "https://www.tigerdata.com/docs/learn/columnar-storage/understand-hypercore"
+      },
+      {
+        "title": "Columnstore policy",
+        "url": "https://www.tigerdata.com/docs/reference/timescaledb/hypercore/add_columnstore_policy"
+      },
+      {
+        "title": "Continuous aggregates",
+        "url": "https://www.tigerdata.com/docs/learn/continuous-aggregates"
+      },
+      {
+        "title": "PostgreSQL WAL",
+        "url": "https://www.postgresql.org/docs/current/wal-intro.html"
+      }
+    ]
+  },
+  "sources": [
+    "docs/reference-timescaledb-columnstore-internals.md"
+  ],
+  "evidence": [
+    {
+      "type": "doc",
+      "ref": "docs/reference-timescaledb-columnstore-internals.md#§1"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-timescaledb-columnstore-internals.md#§3"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-timescaledb-columnstore-internals.md#§5"
+    }
+  ],
+  "tiers": [
+    {
+      "id": "query",
+      "label": "Inputs and execution",
+      "z": 1,
+      "size": [
+        20,
+        4
+      ]
+    },
+    {
+      "id": "store",
+      "label": "Data storage",
+      "z": 0,
+      "size": [
+        20,
+        4
+      ]
+    }
+  ],
+  "nodes": {
+    "write": {
+      "label": "Timestamped rows",
+      "kind": "client",
+      "tier": "query",
+      "x": 0,
+      "y": 1.5,
+      "description": "Rows with observation timestamps, series attributes, and values.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-timescaledb-columnstore-internals.md#§2"
+        }
+      ]
+    },
+    "route": {
+      "label": "Route through the hypertable",
+      "kind": "service",
+      "tier": "query",
+      "x": 4,
+      "y": 1.5,
+      "description": "Write to the chunk for the row’s timestamp.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-timescaledb-columnstore-internals.md#§2"
+        }
+      ]
+    },
+    "row": {
+      "label": "rowstore chunk",
+      "kind": "db",
+      "tier": "store",
+      "x": 4,
+      "y": 1.5,
+      "description": "Store recent rows by time range.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-timescaledb-columnstore-internals.md#§2"
+        }
+      ]
+    },
+    "batch": {
+      "label": "Columnstore batches",
+      "kind": "db",
+      "tier": "store",
+      "x": 9,
+      "y": 1.5,
+      "description": "Batches grouped by the segmentby key and ordered by the orderby setting.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-timescaledb-columnstore-internals.md#§2"
+        }
+      ]
+    },
+    "wal": {
+      "label": "PostgreSQL WAL",
+      "kind": "file",
+      "tier": "store",
+      "x": 0,
+      "y": 1.5,
+      "description": "Record PostgreSQL changes for recovery.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-timescaledb-columnstore-internals.md#§2"
+        }
+      ]
+    },
+    "rollup": {
+      "label": "continuous aggregate",
+      "kind": "db",
+      "tier": "store",
+      "x": 14,
+      "y": 1.5,
+      "description": "Store aggregates by time bucket and refresh them according to a policy.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-timescaledb-columnstore-internals.md#§2"
+        }
+      ]
+    },
+    "scan": {
+      "label": "SQL queries by time range and series",
+      "kind": "service",
+      "tier": "query",
+      "x": 14,
+      "y": 1.5,
+      "description": "Time predicates can exclude irrelevant chunks. Batch filtering and vectorized processing depend on the execution plan.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-timescaledb-columnstore-internals.md#§2"
+        }
+      ]
+    }
+  },
+  "links": [
+    {
+      "id": "a",
+      "from": "write",
+      "to": "route",
+      "label": "Ingest observation rows",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-timescaledb-columnstore-internals.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "b",
+      "from": "route",
+      "to": "row",
+      "label": "Write to chunks by time",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-timescaledb-columnstore-internals.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "w",
+      "from": "route",
+      "to": "wal",
+      "label": "Log changes to WAL",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-timescaledb-columnstore-internals.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "c",
+      "from": "row",
+      "to": "batch",
+      "label": "Convert to columnstore by policy",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-timescaledb-columnstore-internals.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "d",
+      "from": "row",
+      "to": "rollup",
+      "label": "Aggregate the selected time range",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-timescaledb-columnstore-internals.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "q",
+      "from": "scan",
+      "to": "row",
+      "label": "Read the relevant rowstore",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-timescaledb-columnstore-internals.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "r",
+      "from": "scan",
+      "to": "batch",
+      "label": "Read the relevant columnstore",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-timescaledb-columnstore-internals.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "s",
+      "from": "scan",
+      "to": "rollup",
+      "label": "Read aggregates by time bucket",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-timescaledb-columnstore-internals.md#§2"
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "store",
+      "label": "Ingestion and columnstore conversion",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-timescaledb-columnstore-internals.md#§2"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "a"
+          ],
+          "note": "Ingest observation rows.",
+          "highlight": [
+            "today"
+          ]
+        },
+        {
+          "links": [
+            "b"
+          ],
+          "note": "Write to chunks by time.",
+          "highlight": [
+            "today",
+            "yesterday"
+          ]
+        },
+        {
+          "links": [
+            "w"
+          ],
+          "note": "Log changes to WAL.",
+          "highlight": [
+            "wal"
+          ]
+        },
+        {
+          "links": [
+            "c"
+          ],
+          "note": "Convert to columnstore by policy.",
+          "highlight": [
+            "yesterday",
+            "segment",
+            "order"
+          ]
+        }
+      ],
+      "visual": "physical-map"
+    },
+    {
+      "id": "read",
+      "label": "Read a selected time range",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-timescaledb-columnstore-internals.md#§2"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "q"
+          ],
+          "note": "Read the relevant rowstore.",
+          "highlight": [
+            "today"
+          ]
+        },
+        {
+          "links": [
+            "r"
+          ],
+          "note": "Read the relevant columnstore.",
+          "highlight": [
+            "segment",
+            "order"
+          ]
+        },
+        {
+          "links": [
+            "d"
+          ],
+          "note": "Aggregate the selected time range.",
+          "highlight": [
+            "today",
+            "agg"
+          ]
+        },
+        {
+          "links": [
+            "s"
+          ],
+          "note": "Read aggregates by time bucket.",
+          "highlight": [
+            "agg"
+          ]
+        }
+      ],
+      "visual": "physical-map"
+    }
+  ],
+  "implementations": [
+    {
+      "id": "local",
+      "label": "PostgreSQL and TimescaleDB on Linux",
+      "description": "Manage WAL, hypertables, columnstore, and aggregates in PostgreSQL with TimescaleDB on one Linux host.",
+      "sources": [
+        {
+          "title": "Hypertables",
+          "url": "https://www.tigerdata.com/docs/learn/hypertables/understand-hypertables"
+        },
+        {
+          "title": "Hypercore",
+          "url": "https://www.tigerdata.com/docs/learn/columnar-storage/understand-hypercore"
+        },
+        {
+          "title": "Columnstore policy",
+          "url": "https://www.tigerdata.com/docs/reference/timescaledb/hypercore/add_columnstore_policy"
+        },
+        {
+          "title": "Continuous aggregates",
+          "url": "https://www.tigerdata.com/docs/learn/continuous-aggregates"
+        },
+        {
+          "title": "PostgreSQL WAL",
+          "url": "https://www.postgresql.org/docs/current/wal-intro.html"
+        }
+      ],
+      "tiers": [
+        {
+          "id": "query",
+          "label": "Inputs and execution",
+          "z": 1,
+          "size": [
+            20,
+            4
+          ]
+        },
+        {
+          "id": "store",
+          "label": "Data storage",
+          "z": 0,
+          "size": [
+            20,
+            4
+          ]
+        }
+      ],
+      "nodes": {
+        "impl-write": {
+          "label": "Timestamped rows",
+          "kind": "client",
+          "tier": "query",
+          "x": 0,
+          "y": 1.5,
+          "description": "Rows with observation timestamps, series attributes, and values.",
+          "realizes": [
+            "write"
+          ],
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-timescaledb-columnstore-internals.md#§4"
+            }
+          ]
+        },
+        "impl-route": {
+          "label": "Route through the hypertable",
+          "kind": "service",
+          "tier": "query",
+          "x": 4,
+          "y": 1.5,
+          "description": "Write to the chunk for the row’s timestamp.",
+          "realizes": [
+            "route"
+          ],
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-timescaledb-columnstore-internals.md#§4"
+            }
+          ]
+        },
+        "impl-row": {
+          "label": "rowstore chunk",
+          "kind": "db",
+          "tier": "store",
+          "x": 4,
+          "y": 1.5,
+          "description": "Store recent rows by time range.",
+          "realizes": [
+            "row"
+          ],
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-timescaledb-columnstore-internals.md#§4"
+            }
+          ]
+        },
+        "impl-batch": {
+          "label": "Columnstore batches",
+          "kind": "db",
+          "tier": "store",
+          "x": 9,
+          "y": 1.5,
+          "description": "Batches grouped by the segmentby key and ordered by the orderby setting.",
+          "realizes": [
+            "batch"
+          ],
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-timescaledb-columnstore-internals.md#§4"
+            }
+          ]
+        },
+        "impl-wal": {
+          "label": "PostgreSQL WAL",
+          "kind": "file",
+          "tier": "store",
+          "x": 0,
+          "y": 1.5,
+          "description": "Record PostgreSQL changes for recovery.",
+          "realizes": [
+            "wal"
+          ],
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-timescaledb-columnstore-internals.md#§4"
+            }
+          ]
+        },
+        "impl-rollup": {
+          "label": "continuous aggregate",
+          "kind": "db",
+          "tier": "store",
+          "x": 14,
+          "y": 1.5,
+          "description": "Store aggregates by time bucket and refresh them according to a policy.",
+          "realizes": [
+            "rollup"
+          ],
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-timescaledb-columnstore-internals.md#§4"
+            }
+          ]
+        },
+        "impl-scan": {
+          "label": "SQL queries by time range and series",
+          "kind": "service",
+          "tier": "query",
+          "x": 14,
+          "y": 1.5,
+          "description": "Time predicates can exclude irrelevant chunks. Batch filtering and vectorized processing depend on the execution plan.",
+          "realizes": [
+            "scan"
+          ],
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-timescaledb-columnstore-internals.md#§4"
+            }
+          ]
+        }
+      },
+      "groups": [
+        {
+          "kind": "datacenter",
+          "provider": "onprem",
+          "label": "Self-managed Linux server",
+          "tier": [
+            "query",
+            "store"
+          ],
+          "nodes": [
+            "impl-write",
+            "impl-route",
+            "impl-row",
+            "impl-batch",
+            "impl-wal",
+            "impl-rollup",
+            "impl-scan"
+          ]
+        }
+      ]
+    }
+  ],
+  "blocks": [
+    {
+      "id": "physical-map",
+      "title": "Structure of chunks and columnar batches",
+      "note": "Conceptual example only. It does not represent actual data counts, placement, versions, or settings.",
+      "hint": "Select an item for details. Related items are highlighted as the scenario progresses.",
+      "lanes": [
+        {
+          "id": "rowlane",
+          "label": "Rowstore by time range",
+          "node": "row"
+        },
+        {
+          "id": "columnlane",
+          "label": "Columnar batches",
+          "node": "batch"
+        },
+        {
+          "id": "agglane",
+          "label": "Continuous aggregates and WAL",
+          "node": "rollup"
+        }
+      ],
+      "items": {
+        "rowlane": [
+          {
+            "id": "today",
+            "label": "Today",
+            "k": 0,
+            "note": "Example of a chunk for a recent time range."
+          },
+          {
+            "id": "yesterday",
+            "label": "Yesterday",
+            "k": 1,
+            "note": "Example of a chunk for another time range."
+          }
+        ],
+        "columnlane": [
+          {
+            "id": "segment",
+            "label": "segmentby",
+            "k": 2,
+            "note": "Example of grouping values with the same key."
+          },
+          {
+            "id": "order",
+            "label": "orderby",
+            "k": 3,
+            "note": "Columns defining the order within a columnar batch."
+          }
+        ],
+        "agglane": [
+          {
+            "id": "agg",
+            "label": "Time-bucket aggregates",
+            "k": 4,
+            "note": "Refreshed aggregate values by time bucket."
+          },
+          {
+            "id": "wal",
+            "label": "WAL",
+            "k": 1,
+            "note": "PostgreSQL change log."
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,832 @@
+{
+  "name": "DuckDB: Server Mode and Multiple Writers with Quack",
+  "description": "One DuckDB instance serves Quack while two others write to the same table. Follow the writes and the scope of authentication, TLS, and concurrency. Quack is beta.",
+  "reference": {
+    "objectives": [
+      "Explain quack_serve on the server and ATTACH and CONNECT on the client.",
+      "Explain authentication and authorization callbacks and why a reverse proxy terminates TLS.",
+      "Distinguish how concurrency control handles multiple clients' writes from questions the documentation does not answer."
+    ],
+    "sources": [
+      {
+        "title": "Quack announcement",
+        "url": "https://duckdb.org/2026/05/12/quack-remote-protocol.html"
+      },
+      {
+        "title": "Quack FAQ",
+        "url": "https://duckdb.org/quack/faq.html"
+      },
+      {
+        "title": "Quack Remote Protocol",
+        "url": "https://duckdb.org/docs/2.0/quack/overview.html"
+      },
+      {
+        "title": "Quack Security",
+        "url": "https://duckdb.org/docs/2.0/quack/security.html"
+      },
+      {
+        "title": "Quack Reference",
+        "url": "https://duckdb.org/docs/2.0/quack/reference.html"
+      },
+      {
+        "title": "DuckDB Concurrency",
+        "url": "https://duckdb.org/docs/2.0/connect/concurrency.html"
+      }
+    ]
+  },
+  "sources": [
+    "docs/reference-duckdb-quack-server.md"
+  ],
+  "evidence": [
+    {
+      "type": "doc",
+      "ref": "docs/reference-duckdb-quack-server.md#§1"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-duckdb-quack-server.md#§2"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-duckdb-quack-server.md#§3"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-duckdb-quack-server.md#§4"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-duckdb-quack-server.md#§5"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-duckdb-quack-server.md#§6"
+    }
+  ],
+  "tiers": [
+    {
+      "id": "client",
+      "label": "Clients",
+      "z": 0,
+      "origin": [
+        0,
+        0
+      ],
+      "size": [
+        3,
+        3
+      ]
+    },
+    {
+      "id": "edge",
+      "label": "Connection path",
+      "z": 0,
+      "origin": [
+        4,
+        0
+      ],
+      "size": [
+        3,
+        3
+      ]
+    },
+    {
+      "id": "server",
+      "label": "DuckDB server",
+      "z": 0,
+      "origin": [
+        8,
+        0
+      ],
+      "size": [
+        12,
+        3
+      ]
+    }
+  ],
+  "nodes": {
+    "clients": {
+      "label": "Connecting DuckDB clients",
+      "kind": "client",
+      "tier": "client",
+      "x": 1.5,
+      "y": 1.5,
+      "description": "ATTACH exposes server tables and CONNECT directs the session to the server. Multiple clients can connect at once.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-duckdb-quack-server.md#§2"
+        }
+      ]
+    },
+    "proxy": {
+      "label": "Reverse proxy",
+      "kind": "service",
+      "tier": "edge",
+      "x": 5.5,
+      "y": 1.5,
+      "description": "For production, terminate TLS and forward HTTP to the server. The official documentation advises against exposing the server directly to the internet.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-duckdb-quack-server.md#§3"
+        }
+      ]
+    },
+    "server": {
+      "label": "DuckDB server",
+      "kind": "service",
+      "tier": "server",
+      "x": 9.5,
+      "y": 1.5,
+      "description": "Listen with quack_serve, execute SQL for each request, and return the results.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-duckdb-quack-server.md#§2"
+        }
+      ]
+    },
+    "auth": {
+      "label": "Authentication and authorization callbacks",
+      "kind": "service",
+      "tier": "server",
+      "x": 13,
+      "y": 0.6,
+      "description": "Call authentication at connection time and authorization for each query. Either can be replaced by a SQL macro or extension function.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-duckdb-quack-server.md#§3"
+        }
+      ]
+    },
+    "token": {
+      "label": "Authentication token",
+      "kind": "file",
+      "tier": "server",
+      "x": 13,
+      "y": 2.4,
+      "description": "Uses quack_serve's token, the quack secret, or a generated value, in that order. Default authentication checks against this value.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-duckdb-quack-server.md#§3"
+        }
+      ]
+    },
+    "txn": {
+      "label": "Transaction",
+      "kind": "worker",
+      "tier": "server",
+      "x": 16.2,
+      "y": 1.5,
+      "description": "DuckDB uses MVCC and optimistic concurrency control. Appends do not conflict, but concurrent edits to the same row (updates or deletes) can conflict. Quack-specific isolation levels were not verified.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-duckdb-quack-server.md#§4"
+        }
+      ]
+    },
+    "db": {
+      "label": "DuckDB database",
+      "kind": "db",
+      "tier": "server",
+      "x": 19,
+      "y": 1.5,
+      "description": "Native-format file. A few TB is a rough guide from the FAQ.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-duckdb-quack-server.md#§4"
+        }
+      ]
+    }
+  },
+  "links": [
+    {
+      "id": "token-client",
+      "from": "token",
+      "to": "clients",
+      "label": "Pass the same value as TOKEN",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-duckdb-quack-server.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "request",
+      "from": "clients",
+      "to": "proxy",
+      "label": "Send SQL in an HTTP POST",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-duckdb-quack-server.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "forward",
+      "from": "proxy",
+      "to": "server",
+      "label": "Terminate TLS and forward",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-duckdb-quack-server.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "authn",
+      "from": "server",
+      "to": "auth",
+      "label": "Check the token at connection time",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-duckdb-quack-server.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "token-check",
+      "from": "token",
+      "to": "auth",
+      "label": "Provide the server token",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-duckdb-quack-server.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "authz",
+      "from": "auth",
+      "to": "server",
+      "label": "Authorize each query",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-duckdb-quack-server.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "run",
+      "from": "server",
+      "to": "txn",
+      "label": "Execute BEGIN and individual statements",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-duckdb-quack-server.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "apply",
+      "from": "txn",
+      "to": "db",
+      "label": "Apply changes",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-duckdb-quack-server.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "fetch",
+      "from": "server",
+      "to": "clients",
+      "label": "Return results (FETCH for large results)",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-duckdb-quack-server.md#§2"
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "two-writers",
+      "label": "Two clients write to one table",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-duckdb-quack-server.md#§4"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "token-client",
+            "request",
+            "forward"
+          ],
+          "note": "Both clients set TOKEN to the same value, run ATTACH, and send SQL through the proxy."
+        },
+        {
+          "links": [
+            "authn",
+            "token-check",
+            "authz"
+          ],
+          "note": "The server checks the token at connection time and calls the authorization function per query. By default, all queries are allowed."
+        },
+        {
+          "links": [
+            "run",
+            "apply"
+          ],
+          "note": "Appends do not conflict, even in one table. The later transaction updating the same row gets a conflict error and can be retried."
+        },
+        {
+          "links": [
+            "fetch"
+          ],
+          "note": "Results return over the same connection. Large results are retrieved with FETCH, which can run on multiple threads in parallel."
+        }
+      ]
+    },
+    {
+      "id": "remote-session",
+      "label": "Use CONNECT to direct the session to the server",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-duckdb-quack-server.md#§2"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "token-client",
+            "request",
+            "forward"
+          ],
+          "note": "After ATTACH, CONNECT sends subsequent SQL to the server. DISCONNECT returns to local execution."
+        },
+        {
+          "links": [
+            "authn",
+            "authz",
+            "run"
+          ],
+          "note": "After authentication, only authorized statements enter the transaction."
+        }
+      ]
+    }
+  ],
+  "requirements": [
+    {
+      "id": "BR-01",
+      "kind": "usecase",
+      "title": "Gather concurrent writes in one database",
+      "text": "Multiple DuckDB clients write concurrently to the database owned by the DuckDB server.",
+      "links": [
+        "request",
+        "run",
+        "apply"
+      ],
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-duckdb-quack-server.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "BR-02",
+      "kind": "rule",
+      "title": "Authenticate before execution",
+      "text": "Execute only statements that pass connection authentication and per-query authorization.",
+      "links": [
+        "authn",
+        "authz"
+      ],
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-duckdb-quack-server.md#§3"
+        }
+      ]
+    }
+  ],
+  "unknowns": [
+    {
+      "id": "UNK-01",
+      "text": "The May announcement planned a first production release alongside DuckDB 2.0. The FAQ still calls Quack in 2.0 beta and warns of breaking changes, so the diagram treats it as beta.",
+      "refs": [
+        "server"
+      ]
+    },
+    {
+      "id": "UNK-02",
+      "text": "Quack's documentation does not describe MVCC or isolation levels. DuckDB's concurrency documentation describes MVCC and optimistic concurrency control; interpreting that as applying to Quack writes is an inference. Separate server-side transaction state per connection was not verified.",
+      "refs": [
+        "txn"
+      ]
+    },
+    {
+      "id": "UNK-03",
+      "text": "Write throughput figures such as approximately 5,434 tx/s at eight threads come from the announcement and were measured on AWS m8g.2xlarge in one availability zone. The post notes a limit on concurrent inserts into one table. No benchmark results from this deployment were verified.",
+      "refs": [
+        "db"
+      ]
+    },
+    {
+      "id": "UNK-04",
+      "text": "Per-user permissions, audit logs, and server redundancy or replication are not shown. The announcement describes a replication protocol as future work. The other features were not verified in the sources reviewed.",
+      "refs": [
+        "auth"
+      ]
+    }
+  ],
+  "gates": {
+    "maxDrift": 0,
+    "maxHigh": 0
+  },
+  "implementations": [
+    {
+      "id": "self-hosted-quack",
+      "label": "Self-managed Quack server and multiple DuckDB clients",
+      "description": "DuckDB on one Linux server runs quack_serve behind a TLS-terminating reverse proxy. Two other DuckDB instances use ATTACH and write to the same table. This illustrative configuration combines official documentation; it is not a production case.",
+      "sources": [
+        {
+          "title": "Quack Remote Protocol",
+          "url": "https://duckdb.org/docs/2.0/quack/overview.html"
+        },
+        {
+          "title": "Quack Security",
+          "url": "https://duckdb.org/docs/2.0/quack/security.html"
+        },
+        {
+          "title": "Quack Reference",
+          "url": "https://duckdb.org/docs/2.0/quack/reference.html"
+        },
+        {
+          "title": "DuckDB Concurrency",
+          "url": "https://duckdb.org/docs/2.0/connect/concurrency.html"
+        }
+      ],
+      "tiers": [
+        {
+          "id": "clients",
+          "label": "Client",
+          "z": 0,
+          "size": [
+            4,
+            6
+          ]
+        },
+        {
+          "id": "processing",
+          "label": "Server processing and storage",
+          "z": 0,
+          "size": [
+            14,
+            5
+          ]
+        }
+      ],
+      "groups": [
+        {
+          "kind": "datacenter",
+          "label": "User-managed server",
+          "provider": "onprem",
+          "tier": [
+            "processing"
+          ],
+          "nodes": [
+            "qk-host",
+            "qk-proxy",
+            "qk-server",
+            "qk-token",
+            "qk-auth",
+            "qk-db"
+          ]
+        }
+      ],
+      "nodes": {
+        "qk-client-a": {
+          "label": "Analyst's DuckDB",
+          "kind": "client",
+          "tier": "clients",
+          "x": 1,
+          "y": 1.5,
+          "realizes": [
+            "clients"
+          ],
+          "description": "Stores TOKEN with CREATE SECRET and uses ATTACH and CONNECT to direct work to the server.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-duckdb-quack-server.md#§7"
+            }
+          ]
+        },
+        "qk-client-b": {
+          "label": "Ingestion job's DuckDB",
+          "kind": "client",
+          "tier": "clients",
+          "x": 1,
+          "y": 4,
+          "realizes": [
+            "clients"
+          ],
+          "description": "Sends INSERTs to an attached table. Runs on another PC or server.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-duckdb-quack-server.md#§7"
+            }
+          ]
+        },
+        "qk-host": {
+          "label": "Self-hosted Linux server",
+          "kind": "host",
+          "tier": "processing",
+          "x": 3,
+          "y": 0,
+          "description": "The operator manages processes, files, and networking.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-duckdb-quack-server.md#§7"
+            }
+          ]
+        },
+        "qk-proxy": {
+          "label": "Reverse proxy (for example, nginx)",
+          "kind": "service",
+          "tier": "processing",
+          "x": 1,
+          "y": 1.5,
+          "realizes": [
+            "proxy"
+          ],
+          "description": "Terminates TLS and forwards requests to the server. Official nginx and Caddy instructions are available.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-duckdb-quack-server.md#§7"
+            }
+          ]
+        },
+        "qk-server": {
+          "label": "DuckDB server process",
+          "kind": "worker",
+          "tier": "processing",
+          "x": 5,
+          "y": 1.5,
+          "svc": "oss:duckdb",
+          "realizes": [
+            "server",
+            "txn"
+          ],
+          "description": "Loads the quack extension and calls quack_serve to listen on localhost port 9494.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-duckdb-quack-server.md#§7"
+            }
+          ]
+        },
+        "qk-token": {
+          "label": "Server token",
+          "kind": "file",
+          "tier": "processing",
+          "x": 9,
+          "y": 3.5,
+          "realizes": [
+            "token"
+          ],
+          "description": "Set with quack_serve's token argument or a quack secret. Each client keeps the same value in its own secret.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-duckdb-quack-server.md#§7"
+            }
+          ]
+        },
+        "qk-auth": {
+          "label": "SQL macro that looks up quack_tokens",
+          "kind": "service",
+          "tier": "processing",
+          "x": 9,
+          "y": 1,
+          "realizes": [
+            "auth"
+          ],
+          "description": "Sets the macro as quack_authentication_function to check the token against the table. Example from the official documentation.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-duckdb-quack-server.md#§7"
+            }
+          ]
+        },
+        "qk-db": {
+          "label": "Server-side analytics.duckdb",
+          "kind": "db",
+          "tier": "processing",
+          "x": 12,
+          "y": 1.5,
+          "realizes": [
+            "db"
+          ],
+          "description": "Native-format file. Clients do not open it directly; they write through the server.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-duckdb-quack-server.md#§7"
+            }
+          ]
+        }
+      },
+      "links": [
+        {
+          "id": "qk-host-server",
+          "from": "qk-host",
+          "to": "qk-server",
+          "label": "Run the process"
+        }
+      ],
+      "layout2d": {
+        "tiers": [
+          {
+            "id": "diagram",
+            "label": "Implementation architecture",
+            "z": 0,
+            "size": [
+              32,
+              16
+            ]
+          }
+        ],
+        "nodes": {
+          "qk-client-a": {
+            "tier": "diagram",
+            "x": 2,
+            "y": 4
+          },
+          "qk-client-b": {
+            "tier": "diagram",
+            "x": 2,
+            "y": 9
+          },
+          "qk-proxy": {
+            "tier": "diagram",
+            "x": 10,
+            "y": 6.5
+          },
+          "qk-host": {
+            "tier": "diagram",
+            "x": 17,
+            "y": 2
+          },
+          "qk-server": {
+            "tier": "diagram",
+            "x": 17,
+            "y": 6.5
+          },
+          "qk-auth": {
+            "tier": "diagram",
+            "x": 24,
+            "y": 3.5
+          },
+          "qk-token": {
+            "tier": "diagram",
+            "x": 24,
+            "y": 6.5
+          },
+          "qk-db": {
+            "tier": "diagram",
+            "x": 24,
+            "y": 10.5
+          }
+        },
+        "groups": [
+          {
+            "kind": "datacenter",
+            "label": "User-managed server",
+            "provider": "onprem",
+            "tier": [
+              "diagram"
+            ],
+            "x0": 7.5,
+            "y0": 0,
+            "x1": 27,
+            "y1": 13,
+            "nodes": [
+              "qk-host",
+              "qk-proxy",
+              "qk-server",
+              "qk-token",
+              "qk-auth",
+              "qk-db"
+            ]
+          }
+        ]
+      },
+      "layout3d": {
+        "tiers": [
+          {
+            "id": "zone-client",
+            "label": "Client",
+            "z": 0,
+            "origin": [
+              0,
+              0
+            ],
+            "size": [
+              4,
+              8
+            ]
+          },
+          {
+            "id": "zone0",
+            "label": "Self-managed server",
+            "z": 0,
+            "origin": [
+              5,
+              0
+            ],
+            "size": [
+              16,
+              8
+            ]
+          }
+        ],
+        "nodes": {
+          "qk-client-a": {
+            "tier": "zone-client",
+            "x": 2,
+            "y": 2
+          },
+          "qk-client-b": {
+            "tier": "zone-client",
+            "x": 2,
+            "y": 5
+          },
+          "qk-proxy": {
+            "tier": "zone0",
+            "x": 2,
+            "y": 4
+          },
+          "qk-host": {
+            "tier": "zone0",
+            "x": 6,
+            "y": 1
+          },
+          "qk-server": {
+            "tier": "zone0",
+            "x": 6,
+            "y": 4
+          },
+          "qk-auth": {
+            "tier": "zone0",
+            "x": 11,
+            "y": 1.5
+          },
+          "qk-token": {
+            "tier": "zone0",
+            "x": 11,
+            "y": 4
+          },
+          "qk-db": {
+            "tier": "zone0",
+            "x": 11,
+            "y": 6.5
+          }
+        },
+        "groups": [
+          {
+            "kind": "datacenter",
+            "label": "User-managed server",
+            "provider": "onprem",
+            "tier": [
+              "zone0"
+            ],
+            "nodes": [
+              "qk-host",
+              "qk-proxy",
+              "qk-server",
+              "qk-token",
+              "qk-auth",
+              "qk-db"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

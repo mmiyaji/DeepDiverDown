@@ -1,0 +1,1390 @@
+{
+  "name": "Inside a Parquet file: from the footer to the pages",
+  "description": "Drill down into a single Parquet file, from its footer to row groups, column chunks, dictionaries, and data pages, and trace the order of range GET requests.",
+  "parent": {
+    "model": "file-formats",
+    "node": "parquet"
+  },
+  "reference": {
+    "objectives": [
+      "Explain the Parquet byte layout: initial magic bytes, row groups, indexes, footer, footer length, and trailing magic bytes.",
+      "Trace how the reader reads the footer from the tail, then narrows down its reads using statistics, bloom filters, and page indexes.",
+      "Understand the page structure of a column chunk—dictionary pages, data pages, and levels—and how to decompress and decode it.",
+      "Explain how file, row group, and page sizes affect reads."
+    ],
+    "sources": [
+      {
+        "title": "Parquet File Format",
+        "url": "https://parquet.apache.org/docs/file-format/"
+      },
+      {
+        "title": "Parquet Page Index",
+        "url": "https://parquet.apache.org/docs/file-format/pageindex/"
+      },
+      {
+        "title": "Parquet Bloom Filter",
+        "url": "https://parquet.apache.org/docs/file-format/bloomfilter/"
+      },
+      {
+        "title": "Parquet Data Pages",
+        "url": "https://parquet.apache.org/docs/file-format/data-pages/"
+      }
+    ]
+  },
+  "sources": [
+    "docs/reference-parquet-internals.md"
+  ],
+  "evidence": [
+    {
+      "type": "doc",
+      "ref": "docs/reference-parquet-internals.md#§1"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-parquet-internals.md#§6"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-parquet-internals.md#§7"
+    }
+  ],
+  "tiers": [
+    {
+      "id": "reader",
+      "label": "Reader (worker)",
+      "z": 2,
+      "size": [
+        14,
+        3
+      ]
+    },
+    {
+      "id": "file",
+      "label": "File (byte order: start to end)",
+      "z": 1,
+      "size": [
+        14,
+        3
+      ]
+    },
+    {
+      "id": "chunk",
+      "label": "Inside a column chunk (pages)",
+      "z": 0,
+      "size": [
+        14,
+        3
+      ]
+    }
+  ],
+  "groups": [
+    {
+      "kind": "parallel",
+      "label": "Fetch required column chunks in parallel with range GETs",
+      "tier": "file",
+      "nodes": [
+        "rowgroup",
+        "colchunk"
+      ]
+    }
+  ],
+  "nodes": {
+    "reader": {
+      "label": "Column data reader",
+      "kind": "worker",
+      "tier": "reader",
+      "x": 2,
+      "y": 1.5,
+      "slots": 4,
+      "description": "Uses range reads to fetch the footer, indexes, and column chunks in order.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-parquet-internals.md#§4"
+        }
+      ]
+    },
+    "decoder": {
+      "label": "Decompress and decode column data",
+      "kind": "worker",
+      "tier": "reader",
+      "x": 10,
+      "y": 1.5,
+      "description": "Decompresses pages and decodes levels and values (dictionary, RLE, or delta encoding).",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-parquet-internals.md#§5"
+        }
+      ]
+    },
+    "magic": {
+      "label": "Header \"PAR1\"",
+      "kind": "segment",
+      "tier": "file",
+      "x": 0,
+      "y": 1.5,
+      "description": "Only the initial four magic bytes; no metadata describing the file contents.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-parquet-internals.md#§2"
+        }
+      ]
+    },
+    "rowgroup": {
+      "label": "Row Groups",
+      "kind": "segment",
+      "tier": "file",
+      "x": 3,
+      "y": 1.5,
+      "partitions": 4,
+      "description": "A group of rows, serving as a unit of splitting and parallel reading. Each row group contains a chunk for each column.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-parquet-internals.md#§2"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-parquet-internals.md#§7"
+        }
+      ]
+    },
+    "colchunk": {
+      "label": "Column Chunks",
+      "kind": "segment",
+      "tier": "file",
+      "x": 6,
+      "y": 1.5,
+      "partitions": 3,
+      "description": "A byte range holding one column of one row group. Read only the required columns.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-parquet-internals.md#§4"
+        }
+      ]
+    },
+    "indexes": {
+      "label": "Bloom / Column / Offset Index",
+      "kind": "segment",
+      "tier": "file",
+      "x": 9,
+      "y": 0.5,
+      "description": "Optional indexes. Bloom filters prune row groups for equality lookups; page indexes skip pages.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-parquet-internals.md#§4"
+        }
+      ]
+    },
+    "footer": {
+      "label": "Footer (FileMetaData)",
+      "kind": "segment",
+      "tier": "file",
+      "x": 12,
+      "y": 1.5,
+      "description": "Thrift-encoded schema, row group and column chunk locations, statistics, and index locations.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-parquet-internals.md#§3"
+        }
+      ]
+    },
+    "tail": {
+      "label": "Footer length + \"PAR1\"",
+      "kind": "segment",
+      "tier": "file",
+      "x": 14,
+      "y": 1.5,
+      "description": "The last 8 bytes. Read them first to obtain the footer length.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-parquet-internals.md#§2"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-parquet-internals.md#§4"
+        }
+      ]
+    },
+    "dictpage": {
+      "label": "Dictionary Page",
+      "kind": "segment",
+      "tier": "chunk",
+      "x": 3,
+      "y": 1.5,
+      "description": "At most one at the start of the column chunk. Stores the list of values once.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-parquet-internals.md#§5"
+        }
+      ]
+    },
+    "datapage": {
+      "label": "Data Pages",
+      "kind": "segment",
+      "tier": "chunk",
+      "x": 7,
+      "y": 1.5,
+      "partitions": 4,
+      "description": "Page header, repetition levels, definition levels, and values. Compression is per page.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-parquet-internals.md#§5"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-parquet-internals.md#§6"
+        }
+      ]
+    }
+  },
+  "links": [
+    {
+      "id": "read-tail",
+      "from": "reader",
+      "to": "tail",
+      "label": "① Range-read the last 8 bytes",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-parquet-internals.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "read-footer",
+      "from": "reader",
+      "to": "footer",
+      "label": "② Read the footer",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-parquet-internals.md#§3"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-parquet-internals.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "prune-rg",
+      "from": "footer",
+      "to": "rowgroup",
+      "label": "③ Select row groups using statistics",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-parquet-internals.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "read-index",
+      "from": "reader",
+      "to": "indexes",
+      "label": "④ Bloom filters and page indexes",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-parquet-internals.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "select-chunk",
+      "from": "rowgroup",
+      "to": "colchunk",
+      "label": "Only the required columns",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-parquet-internals.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "fetch-chunk",
+      "from": "reader",
+      "to": "colchunk",
+      "label": "⑤ Range-read the column chunks",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-parquet-internals.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "chunk-dict",
+      "from": "colchunk",
+      "to": "dictpage",
+      "label": "Initial dictionary page",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-parquet-internals.md#§5"
+        }
+      ]
+    },
+    {
+      "id": "chunk-data",
+      "from": "colchunk",
+      "to": "datapage",
+      "label": "Subsequent data pages",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-parquet-internals.md#§5"
+        }
+      ]
+    },
+    {
+      "id": "decode",
+      "from": "decoder",
+      "to": "datapage",
+      "label": "⑥ Decompress and decode",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-parquet-internals.md#§5"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-parquet-internals.md#§6"
+        }
+      ]
+    },
+    {
+      "id": "dict-lookup",
+      "from": "decoder",
+      "to": "dictpage",
+      "label": "Convert dictionary IDs to values",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-parquet-internals.md#§5"
+        }
+      ]
+    },
+    {
+      "id": "to-decoder",
+      "from": "reader",
+      "to": "decoder",
+      "label": "Fetched bytes",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-parquet-internals.md#§4"
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "open-file",
+      "label": "Open the file (read the footer)",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-parquet-internals.md#§8"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "read-tail"
+          ],
+          "read": [
+            "tail"
+          ],
+          "note": "Use the file size to fetch the last 8 bytes (footer length and PAR1). Many implementations fetch a larger tail so one round trip suffices."
+        },
+        {
+          "links": [
+            "read-footer"
+          ],
+          "read": [
+            "footer"
+          ],
+          "note": "Decode the Thrift footer to obtain the schema, locations of all row groups and column chunks, and statistics. At this point only 24 KB of 128 MB has been read."
+        }
+      ]
+    },
+    {
+      "id": "prune-and-read",
+      "label": "Prune row groups and pages before reading",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-parquet-internals.md#§4"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "read-tail",
+            "read-footer"
+          ],
+          "read": [
+            "tail",
+            "footer"
+          ],
+          "note": "Retrieve user_id with WHERE event_ts < '06:00' AND event_type = 'purchase'. First read the footer from the end."
+        },
+        {
+          "links": [
+            "prune-rg"
+          ],
+          "note": "The min/max of event_ts lets the reader skip all of row group 1, which contains afternoon data (shown in gray)."
+        },
+        {
+          "links": [
+            "read-index"
+          ],
+          "read": [
+            "colidx",
+            "offidx"
+          ],
+          "note": "This example has a usable Column Index (per-page min/max) and Offset Index (page locations). Identify pages in row group 0 that may contain rows earlier than 06:00."
+        },
+        {
+          "links": [
+            "select-chunk",
+            "fetch-chunk"
+          ],
+          "read": [
+            "rg0-ts-p0",
+            "rg0-type-dict",
+            "rg0-type-p0",
+            "rg0-user-p0"
+          ],
+          "note": "Use range GETs to fetch only the necessary pages of the three required columns. Do not read the payload column at all."
+        },
+        {
+          "links": [
+            "to-decoder",
+            "chunk-dict",
+            "chunk-data",
+            "decode",
+            "dict-lookup"
+          ],
+          "note": "Decompress the selected pages with zstd and use the dictionary page to resolve event_type dictionary IDs to values. Evaluate the time and event-type predicates for each row, and return user_id for rows that satisfy both."
+        }
+      ]
+    },
+    {
+      "id": "point-lookup",
+      "label": "ID equality lookup (bloom filter)",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-parquet-internals.md#§4"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "read-footer",
+            "prune-rg"
+          ],
+          "read": [
+            "tail",
+            "footer"
+          ],
+          "note": "WHERE user_id = 4242. Because 4242 falls within the min/max ranges for both row groups, which contain randomly distributed IDs, statistics alone cannot prune either group."
+        },
+        {
+          "links": [
+            "read-index"
+          ],
+          "read": [
+            "bloom"
+          ],
+          "note": "Read the user_id bloom filter. Row group 0 is a definite miss; row group 1 is a possible match."
+        },
+        {
+          "links": [
+            "fetch-chunk",
+            "decode"
+          ],
+          "read": [
+            "rg1-user"
+          ],
+          "note": "Read only the user_id column of row group 1 and find matching rows. Do not read row group 0."
+        }
+      ]
+    }
+  ],
+  "requirements": [
+    {
+      "id": "PQ-01",
+      "kind": "rule",
+      "title": "Read from the tail",
+      "text": "Read the footer first to obtain offsets and statistics, then fetch column chunks. Do not download the whole file.",
+      "links": [
+        "read-tail",
+        "read-footer",
+        "fetch-chunk"
+      ],
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-parquet-internals.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "PQ-02",
+      "kind": "nfr",
+      "title": "Choosing appropriate unit sizes",
+      "text": "Choose file, row group, and page sizes by balancing parallelism against pruning granularity.",
+      "links": [
+        "prune-rg",
+        "chunk-data"
+      ],
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-parquet-internals.md#§7"
+        }
+      ]
+    }
+  ],
+  "unknowns": [
+    {
+      "id": "UNK-01",
+      "text": "The writer version, presence of page indexes and bloom filters, and row group and page sizes have not been determined.",
+      "refs": [
+        "indexes",
+        "rowgroup",
+        "datapage"
+      ]
+    }
+  ],
+  "gates": {
+    "maxDrift": 0,
+    "maxHigh": 0
+  },
+  "fileLayout": {
+    "file": "events-00000.parquet",
+    "note": "Example: a 128 MB events file with four columns and two row groups. Values are illustrative. Widths are proportional to byte counts, with a minimum display width for small sections.",
+    "segments": [
+      {
+        "id": "magic-head",
+        "label": "\"PAR1\"",
+        "bytes": 4,
+        "kind": "magic",
+        "node": "magic",
+        "description": "The first four magic bytes. They identify the file as Parquet but contain no metadata about its contents.",
+        "sample": "50 41 52 31    |PAR1|\n"
+      },
+      {
+        "id": "rg0",
+        "label": "Row Group 0（00:00〜11:59）",
+        "kind": "rowgroup",
+        "node": "rowgroup",
+        "description": "The first 2,000,000 rows. Column chunks for each of the four columns are laid out in order. This is a unit of splitting and parallel reading.",
+        "children": [
+          {
+            "id": "rg0-ts",
+            "label": "event_ts column",
+            "kind": "chunk",
+            "node": "colchunk",
+            "description": "Timestamp column. The values are sorted in ascending order, so DELTA_BINARY_PACKED is effective.",
+            "children": [
+              {
+                "id": "rg0-ts-p0",
+                "label": "Data Page 0",
+                "bytes": 1048576,
+                "kind": "page",
+                "node": "datapage",
+                "description": "262,144 rows covering 00:00–01:29.",
+                "sample": "PageHeader { type: DATA_PAGE_V2, num_values: 262144,\n  encoding: DELTA_BINARY_PACKED,\n  compressed: 312 KB → uncompressed: 1 MB (zstd) }\nValues: 1793491200000000 (+1250) (+980) (+1410) …\n    ↑ Pack only the initial value and the deltas"
+              },
+              {
+                "id": "rg0-ts-rest",
+                "label": "Data Page 1〜7",
+                "bytes": 7340032,
+                "kind": "page",
+                "node": "datapage",
+                "description": "Remaining pages for 01:30–11:59."
+              }
+            ]
+          },
+          {
+            "id": "rg0-user",
+            "label": "user_id column",
+            "kind": "chunk",
+            "node": "colchunk",
+            "description": "User ID column. Values are scattered, so min/max pruning is less effective; bloom filters help.",
+            "children": [
+              {
+                "id": "rg0-user-p0",
+                "label": "Data Page 0",
+                "bytes": 1048576,
+                "kind": "page",
+                "node": "datapage",
+                "sample": "PageHeader { type: DATA_PAGE_V2, num_values: 131072,\n  encoding: PLAIN, compressed: 640 KB → 1 MB }\nValues: 4242, 18, 9921003, 77, 4242, 501 …"
+              },
+              {
+                "id": "rg0-user-rest",
+                "label": "Data Page 1〜15",
+                "bytes": 15728640,
+                "kind": "page",
+                "node": "datapage"
+              }
+            ]
+          },
+          {
+            "id": "rg0-type",
+            "label": "event_type column",
+            "kind": "chunk",
+            "node": "colchunk",
+            "description": "String column with only four distinct values. Dictionary encoding reduces it to 2 MB in this example.",
+            "children": [
+              {
+                "id": "rg0-type-dict",
+                "label": "Dictionary Page",
+                "bytes": 4096,
+                "kind": "dict",
+                "node": "dictpage",
+                "description": "One dictionary page at the start of the column chunk. Write the list of values once.",
+                "sample": "PageHeader { type: DICTIONARY_PAGE, num_values: 4 }\n0: \"view\"\n1: \"click\"\n2: \"cart\"\n3: \"purchase\""
+              },
+              {
+                "id": "rg0-type-p0",
+                "label": "Data Page 0",
+                "bytes": 1046528,
+                "kind": "page",
+                "node": "datapage",
+                "description": "Pack dictionary IDs instead of values using RLE and bit packing.",
+                "sample": "PageHeader { type: DATA_PAGE_V2, encoding: RLE_DICTIONARY,\n  num_values: 1000000, compressed: 180 KB → 1 MB }\nDefinition levels: omitted because the column is required\nDictionary IDs: 0 0 0 1 0 2 0 0 3 …\nRLE:      [0 ×3] [1] [0] [2] [0 ×2] [3] …"
+              },
+              {
+                "id": "rg0-type-p1",
+                "label": "Data Page 1",
+                "bytes": 1046528,
+                "kind": "page",
+                "node": "datapage"
+              }
+            ]
+          },
+          {
+            "id": "rg0-payload",
+            "label": "payload column",
+            "bytes": 39845888,
+            "kind": "chunk",
+            "node": "colchunk",
+            "description": "Large JSON string column that may contain nulls. It is not read at all if omitted from SELECT in this example. This is where columnar storage makes the largest difference.",
+            "sample": "Definition levels: 1 1 0 1 1 … (0 = null)\nValues: {\"page\":\"/top\",\"ref\":…} …"
+          }
+        ]
+      },
+      {
+        "id": "rg1",
+        "label": "Row Group 1（12:00〜23:59）",
+        "kind": "rowgroup",
+        "node": "rowgroup",
+        "description": "The last 2,000,000 rows. Its structure is the same as row group 0.",
+        "children": [
+          {
+            "id": "rg1-ts",
+            "label": "event_ts column",
+            "bytes": 8388608,
+            "kind": "chunk",
+            "node": "colchunk"
+          },
+          {
+            "id": "rg1-user",
+            "label": "user_id column",
+            "bytes": 16777216,
+            "kind": "chunk",
+            "node": "colchunk",
+            "description": "For equality lookups, read only if the bloom filter reports a possible match."
+          },
+          {
+            "id": "rg1-type",
+            "label": "event_type column",
+            "bytes": 2097152,
+            "kind": "chunk",
+            "node": "colchunk"
+          },
+          {
+            "id": "rg1-payload",
+            "label": "payload column",
+            "bytes": 39845888,
+            "kind": "chunk",
+            "node": "colchunk"
+          }
+        ]
+      },
+      {
+        "id": "bloom",
+        "label": "Bloom Filter（user_id）",
+        "bytes": 262144,
+        "kind": "index",
+        "node": "indexes",
+        "description": "A split-block user_id bloom filter for each row group. It reports either a definite miss or a possible match.",
+        "sample": "RG0: 128 KB / RG1: 128 KB\nTest user_id = 4242:\n  Hash → block 913 → check 8 bits\n  RG0: One bit is 0 → definite miss (skip)\n  RG1: All bits are 1 → possible match (read)\n"
+      },
+      {
+        "id": "colidx",
+        "label": "Column Index",
+        "bytes": 6144,
+        "kind": "index",
+        "node": "indexes",
+        "description": "Min/max values and the presence of nulls for each page. Used for page-level pruning.",
+        "sample": "event_ts（RG0）\n  page 0: [00:00:00, 01:29:58]\n  page 1: [01:29:58, 02:59:41]\n  page 2: [02:59:41, 04:30:02]\n  …\n"
+      },
+      {
+        "id": "offidx",
+        "label": "Offset Index",
+        "bytes": 4096,
+        "kind": "index",
+        "node": "indexes",
+        "description": "Page offset, size, and first row number. These allow the reader to align pages covering the same row range even when page boundaries differ by column.",
+        "sample": "event_ts（RG0）\n  page 0: offset 4,        size 312 KB, first_row 0\n  page 1: offset 319,492,  size 305 KB, first_row 262,144\n  …\n"
+      },
+      {
+        "id": "footer",
+        "label": "Footer（FileMetaData）",
+        "bytes": 24576,
+        "kind": "footer",
+        "node": "footer",
+        "description": "The Thrift Compact-encoded metadata for the whole file. Reading it shows what is stored and where.",
+        "sample": "FileMetaData {\n  version: 2, num_rows: 4,000,000\n  schema: event_ts INT64 (TIMESTAMP μs), user_id INT64,\n          event_type BINARY (STRING), payload BINARY (STRING, optional)\n  row_groups[0]: num_rows 2,000,000, total_byte_size 64 MB\n    event_ts: codec ZSTD, data_page_offset 4\n              stats { min 00:00:00, max 11:59:59 }\n              column_index_offset …, offset_index_offset …\n    user_id:  stats { min 3, max 9,999,812 }, bloom_filter_offset …\n  row_groups[1]: event_ts stats { min 12:00:00, max 23:59:59 } …\n  created_by: \"parquet-java\"\n}\n"
+      },
+      {
+        "id": "tail",
+        "label": "Last 8 bytes",
+        "kind": "magic",
+        "node": "tail",
+        "description": "The reader fetches this first. Once it knows the footer length, it can fetch the footer in the next request.",
+        "children": [
+          {
+            "id": "tail-len",
+            "label": "Footer length",
+            "bytes": 4,
+            "kind": "magic",
+            "node": "tail",
+            "sample": "00 60 00 00 → 24,576 bytes (little-endian)"
+          },
+          {
+            "id": "tail-magic",
+            "label": "\"PAR1\"",
+            "bytes": 4,
+            "kind": "magic",
+            "node": "tail",
+            "sample": "50 41 52 31    |PAR1|"
+          }
+        ]
+      }
+    ]
+  },
+  "implementations": [
+    {
+      "id": "trino-hive",
+      "label": "Reading Parquet from S3 with Trino on EKS",
+      "description": "An example setup that uses Trino on EKS and the Glue Data Catalog to read Parquet files in S3.",
+      "sources": [
+        {
+          "title": "Parquet File Format",
+          "url": "https://parquet.apache.org/docs/file-format/"
+        },
+        {
+          "title": "Parquet Page Index",
+          "url": "https://parquet.apache.org/docs/file-format/pageindex/"
+        },
+        {
+          "title": "Parquet Bloom Filter",
+          "url": "https://parquet.apache.org/docs/file-format/bloomfilter/"
+        },
+        {
+          "title": "Parquet Data Pages",
+          "url": "https://parquet.apache.org/docs/file-format/data-pages/"
+        },
+        {
+          "title": "Trino object storage file formats",
+          "url": "https://trino.io/docs/current/object-storage/file-formats.html"
+        },
+        {
+          "title": "Trino Hive connector",
+          "url": "https://trino.io/docs/current/connector/hive.html"
+        },
+        {
+          "title": "Trino on Kubernetes with Helm",
+          "url": "https://trino.io/docs/current/installation/kubernetes.html"
+        },
+        {
+          "title": "Trino Hive connector",
+          "url": "https://trino.io/docs/current/connector/hive.html"
+        },
+        {
+          "title": "EKS managed node groups",
+          "url": "https://docs.aws.amazon.com/eks/latest/userguide/managed-node-groups.html"
+        }
+      ],
+      "tiers": [
+        {
+          "id": "management",
+          "label": "Cluster and catalog",
+          "z": 2,
+          "size": [
+            16,
+            3
+          ]
+        },
+        {
+          "id": "processing",
+          "label": "Reading on EKS",
+          "z": 1,
+          "size": [
+            16,
+            3
+          ]
+        },
+        {
+          "id": "storage",
+          "label": "Parquet storage",
+          "z": 0,
+          "size": [
+            16,
+            3
+          ]
+        }
+      ],
+      "nodes": {
+        "trino-hive-client": {
+          "label": "SQL user with the Trino CLI",
+          "kind": "client",
+          "tier": "management",
+          "x": 0,
+          "y": 1.5,
+          "description": "Sends SQL to the coordinator and receives the results.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-parquet-internals.md#§9"
+            }
+          ]
+        },
+        "trino-hive-trino": {
+          "label": "Parquet reader in a Trino worker",
+          "kind": "worker",
+          "tier": "processing",
+          "x": 8,
+          "y": 1.5,
+          "realizes": [
+            "reader",
+            "decoder"
+          ],
+          "description": "Identifies the target columns, row groups, and pages where indexes can be used, then decompresses and decodes the fetched data.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-parquet-internals.md#§9"
+            }
+          ],
+          "management": {
+            "type": "customer",
+            "scope": "The user manages the Trino workers and reader settings."
+          }
+        },
+        "trino-hive-file": {
+          "label": "Parquet object in S3",
+          "kind": "file",
+          "tier": "storage",
+          "x": 8,
+          "y": 1.5,
+          "svc": "s3",
+          "realizes": [
+            "magic",
+            "rowgroup",
+            "colchunk",
+            "indexes",
+            "footer",
+            "tail",
+            "dictpage",
+            "datapage"
+          ],
+          "description": "Stores the file tail and its sections in the same object. Dictionaries and indexes are used if present.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-parquet-internals.md#§9"
+            }
+          ],
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the S3 infrastructure, and the user manages files and permissions."
+          }
+        },
+        "trino-hive-catalog": {
+          "label": "Hive catalog reader configuration",
+          "kind": "catalog",
+          "tier": "processing",
+          "x": 2,
+          "y": 1.5,
+          "description": "Check the settings for using Parquet column indexes and bloom filters.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-parquet-internals.md#§9"
+            }
+          ],
+          "management": {
+            "type": "customer",
+            "scope": "The user manages the Hive connector configuration."
+          }
+        },
+        "trino-hive-eks": {
+          "label": "Amazon EKS / Kubernetes API",
+          "svc": "eks",
+          "kind": "service",
+          "tier": "management",
+          "x": 2,
+          "y": 1.5,
+          "description": "Manages the Trino coordinator and worker pods.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-parquet-internals.md#§9"
+            }
+          ],
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the EKS control plane. The operator manages cluster configuration through the Kubernetes API."
+          }
+        },
+        "trino-hive-glue": {
+          "label": "AWS Glue Data Catalog",
+          "svc": "glue",
+          "kind": "catalog",
+          "tier": "management",
+          "x": 8,
+          "y": 1.5,
+          "description": "Provides Hive table metadata and the location of the data.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-parquet-internals.md#§9"
+            }
+          ],
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the Glue infrastructure, and the user manages the catalog and permissions."
+          }
+        },
+        "trino-hive-coordinator": {
+          "label": "Trino Coordinator Pod",
+          "kind": "service",
+          "tier": "processing",
+          "x": 5,
+          "y": 1.5,
+          "description": "Resolves the table through the Hive connector and assigns read work to the workers.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-parquet-internals.md#§9"
+            }
+          ],
+          "management": {
+            "type": "customer",
+            "scope": "The user manages the Trino coordinator."
+          }
+        },
+        "trino-hive-ec2": {
+          "label": "EC2 / EKS nodes",
+          "svc": "ec2",
+          "kind": "host",
+          "tier": "processing",
+          "x": 13,
+          "y": 1.5,
+          "description": "EC2 nodes that run Trino pods.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-parquet-internals.md#§9"
+            }
+          ],
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the EC2 infrastructure, and the user manages the node group."
+          }
+        }
+      },
+      "links": [
+        {
+          "id": "trino-hive-submit",
+          "from": "trino-hive-client",
+          "to": "trino-hive-coordinator",
+          "label": "Submit SQL"
+        },
+        {
+          "id": "trino-hive-result",
+          "from": "trino-hive-coordinator",
+          "to": "trino-hive-client",
+          "label": "Return results"
+        },
+        {
+          "id": "trino-hive-host-coordinator",
+          "from": "trino-hive-ec2",
+          "to": "trino-hive-coordinator",
+          "label": "Run the coordinator pod"
+        },
+        {
+          "id": "trino-hive-catalog-connection",
+          "from": "trino-hive-catalog",
+          "to": "trino-hive-trino",
+          "label": "Apply the reader settings"
+        },
+        {
+          "id": "trino-hive-glue-resolve",
+          "from": "trino-hive-coordinator",
+          "to": "trino-hive-glue",
+          "label": "Get the table location",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-parquet-internals.md#§9"
+            }
+          ]
+        },
+        {
+          "id": "trino-hive-schedule",
+          "from": "trino-hive-eks",
+          "to": "trino-hive-coordinator",
+          "label": "Deploy the coordinator pod",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-parquet-internals.md#§9"
+            }
+          ]
+        },
+        {
+          "id": "trino-hive-task",
+          "from": "trino-hive-coordinator",
+          "to": "trino-hive-trino",
+          "label": "Assign read work",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-parquet-internals.md#§9"
+            }
+          ]
+        },
+        {
+          "id": "trino-hive-host",
+          "from": "trino-hive-ec2",
+          "to": "trino-hive-trino",
+          "label": "Run worker pods",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-parquet-internals.md#§9"
+            }
+          ]
+        }
+      ],
+      "groups": [
+        {
+          "kind": "cloud",
+          "provider": "aws",
+          "label": "AWS account",
+          "tier": [
+            "management",
+            "processing",
+            "storage"
+          ],
+          "nodes": [
+            "trino-hive-trino",
+            "trino-hive-file",
+            "trino-hive-catalog",
+            "trino-hive-eks",
+            "trino-hive-glue",
+            "trino-hive-coordinator",
+            "trino-hive-ec2"
+          ]
+        },
+        {
+          "kind": "cluster",
+          "label": "EKS cluster / Trino",
+          "tier": [
+            "processing"
+          ],
+          "nodes": [
+            "trino-hive-coordinator",
+            "trino-hive-trino",
+            "trino-hive-ec2",
+            "trino-hive-catalog"
+          ]
+        }
+      ],
+      "layout2d": {
+        "tiers": [
+          {
+            "id": "diagram",
+            "label": "Implementation architecture",
+            "z": 0,
+            "size": [
+              33,
+              18
+            ]
+          }
+        ],
+        "nodes": {
+          "trino-hive-client": {
+            "tier": "diagram",
+            "x": 2,
+            "y": 2
+          },
+          "trino-hive-eks": {
+            "tier": "diagram",
+            "x": 8,
+            "y": 2
+          },
+          "trino-hive-ec2": {
+            "tier": "diagram",
+            "x": 14,
+            "y": 2
+          },
+          "trino-hive-coordinator": {
+            "tier": "diagram",
+            "x": 14,
+            "y": 5
+          },
+          "trino-hive-trino": {
+            "tier": "diagram",
+            "x": 14,
+            "y": 8
+          },
+          "trino-hive-catalog": {
+            "tier": "diagram",
+            "x": 14,
+            "y": 11
+          },
+          "trino-hive-glue": {
+            "tier": "diagram",
+            "x": 20,
+            "y": 2
+          },
+          "trino-hive-file": {
+            "tier": "diagram",
+            "x": 20,
+            "y": 5
+          }
+        },
+        "groups": [
+          {
+            "kind": "cloud",
+            "provider": "aws",
+            "label": "Logical ownership in AWS",
+            "tier": [
+              "diagram"
+            ],
+            "nodes": [
+              "trino-hive-eks",
+              "trino-hive-ec2",
+              "trino-hive-coordinator",
+              "trino-hive-trino",
+              "trino-hive-catalog",
+              "trino-hive-glue",
+              "trino-hive-file"
+            ]
+          },
+          {
+            "kind": "vpc",
+            "provider": "aws",
+            "label": "Workers in the user's VPC",
+            "tier": [
+              "diagram"
+            ],
+            "nodes": [
+              "trino-hive-ec2",
+              "trino-hive-coordinator",
+              "trino-hive-trino",
+              "trino-hive-catalog"
+            ]
+          },
+          {
+            "kind": "cluster",
+            "label": "Trino on EKS",
+            "tier": [
+              "diagram"
+            ],
+            "x0": 12,
+            "y0": 0,
+            "x1": 16,
+            "y1": 15,
+            "nodes": [
+              "trino-hive-ec2",
+              "trino-hive-coordinator",
+              "trino-hive-trino",
+              "trino-hive-catalog"
+            ]
+          }
+        ]
+      },
+      "layout3d": {
+        "tiers": [
+          {
+            "id": "zone0",
+            "label": "Trino CLI",
+            "z": 0,
+            "origin": [
+              0,
+              0
+            ],
+            "size": [
+              5,
+              5
+            ]
+          },
+          {
+            "id": "zone1",
+            "label": "EKS control plane",
+            "z": 0,
+            "origin": [
+              7,
+              0
+            ],
+            "size": [
+              5,
+              5
+            ]
+          },
+          {
+            "id": "zone2",
+            "label": "Trino on EKS",
+            "z": 0,
+            "origin": [
+              14,
+              0
+            ],
+            "size": [
+              5,
+              12
+            ]
+          },
+          {
+            "id": "zone3",
+            "label": "Glue and S3",
+            "z": 0,
+            "origin": [
+              21,
+              0
+            ],
+            "size": [
+              5,
+              6
+            ]
+          }
+        ],
+        "nodes": {
+          "trino-hive-client": {
+            "tier": "zone0",
+            "x": 2,
+            "y": 1
+          },
+          "trino-hive-eks": {
+            "tier": "zone1",
+            "x": 2,
+            "y": 1
+          },
+          "trino-hive-ec2": {
+            "tier": "zone2",
+            "x": 2,
+            "y": 1
+          },
+          "trino-hive-coordinator": {
+            "tier": "zone2",
+            "x": 2,
+            "y": 4
+          },
+          "trino-hive-trino": {
+            "tier": "zone2",
+            "x": 2,
+            "y": 7
+          },
+          "trino-hive-catalog": {
+            "tier": "zone2",
+            "x": 2,
+            "y": 10
+          },
+          "trino-hive-glue": {
+            "tier": "zone3",
+            "x": 2,
+            "y": 1
+          },
+          "trino-hive-file": {
+            "tier": "zone3",
+            "x": 2,
+            "y": 4
+          }
+        },
+        "groups": [
+          {
+            "kind": "cloud",
+            "provider": "aws",
+            "label": "Logical ownership in AWS",
+            "tier": [
+              "zone0",
+              "zone1",
+              "zone2",
+              "zone3"
+            ],
+            "nodes": [
+              "trino-hive-eks",
+              "trino-hive-ec2",
+              "trino-hive-coordinator",
+              "trino-hive-trino",
+              "trino-hive-catalog",
+              "trino-hive-glue",
+              "trino-hive-file"
+            ]
+          },
+          {
+            "kind": "vpc",
+            "provider": "aws",
+            "label": "Workers in the user's VPC",
+            "tier": [
+              "zone0",
+              "zone1",
+              "zone2",
+              "zone3"
+            ],
+            "nodes": [
+              "trino-hive-ec2",
+              "trino-hive-coordinator",
+              "trino-hive-trino",
+              "trino-hive-catalog"
+            ]
+          },
+          {
+            "kind": "cluster",
+            "label": "Trino on EKS",
+            "tier": [
+              "zone2"
+            ],
+            "nodes": [
+              "trino-hive-ec2",
+              "trino-hive-coordinator",
+              "trino-hive-trino",
+              "trino-hive-catalog"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

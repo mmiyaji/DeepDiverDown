@@ -1,0 +1,1329 @@
+{
+  "name": "Snowflake: Snowpipe Streaming ingress and ingestion",
+  "description": "Traces data from two paths, direct send and Kafka Connect, through intake, buffering, and serverless jobs until it lands in a table.",
+  "parent": {
+    "model": "snowflake",
+    "node": "load"
+  },
+  "reference": {
+    "objectives": [
+      "Distinguish the roles of intake, buffering, and serverless jobs.",
+      "Explain how the user-configured PIPE relates to ingestion processing.",
+      "Distinguish direct sending from the SDK from sending via Kafka Connect.",
+      "Distinguish ingest-time processing, logging of rejected rows, and post-commit SQL queries."
+    ],
+    "sources": [
+      {
+        "title": "Internals of next-generation Snowpipe Streaming",
+        "url": "https://www.snowflake.com/en/blog/engineering/next-gen-snowpipe-streaming-architecture/"
+      },
+      {
+        "title": "Current Snowpipe Streaming specification",
+        "url": "https://docs.snowflake.com/en/user-guide/snowpipe-streaming/data-load-snowpipe-streaming-overview"
+      },
+      {
+        "title": "Snowflake Connector for Kafka",
+        "url": "https://docs.snowflake.com/en/user-guide/kafka-connector"
+      },
+      {
+        "title": "From Kafka to Iceberg",
+        "url": "https://www.snowflake.com/en/blog/engineering/kafka-topics-iceberg-tables-snowflake/"
+      },
+      {
+        "title": "Ingestion design and performance",
+        "url": "https://www.snowflake.com/en/blog/engineering/efficient-snowflake-ingestion-query-ready/"
+      }
+    ]
+  },
+  "sources": [
+    "docs/reference-snowflake-snowpipe-streaming-internals.md"
+  ],
+  "evidence": [
+    {
+      "type": "doc",
+      "ref": "docs/reference-snowflake-snowpipe-streaming-internals.md#§1"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-snowflake-snowpipe-streaming-internals.md#§4"
+    }
+  ],
+  "tiers": [
+    {
+      "id": "input",
+      "label": "Sources (direct send / via Kafka)",
+      "z": 3,
+      "size": [
+        23,
+        4
+      ]
+    },
+    {
+      "id": "process",
+      "label": "Ingress and routing",
+      "z": 2,
+      "size": [
+        23,
+        4
+      ]
+    },
+    {
+      "id": "compute",
+      "label": "Ingestion execution",
+      "z": 1,
+      "size": [
+        23,
+        4
+      ]
+    },
+    {
+      "id": "data",
+      "label": "Tables and queries",
+      "z": 0,
+      "size": [
+        23,
+        4
+      ]
+    }
+  ],
+  "nodes": {
+    "producer": {
+      "label": "Event-producing application",
+      "kind": "client",
+      "tier": "input",
+      "x": 0,
+      "y": 1.5,
+      "description": "Sends rows directly via the SDK or REST, or publishes events to a Kafka topic.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-snowpipe-streaming-internals.md#§2"
+        }
+      ]
+    },
+    "ingress": {
+      "label": "Authentication and routing",
+      "kind": "service",
+      "tier": "process",
+      "x": 0,
+      "y": 1.5,
+      "description": "Ingress accepts authenticated requests and routes them to the Buffering Tier according to the Assigner's routing.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-snowpipe-streaming-internals.md#§2"
+        }
+      ]
+    },
+    "assign": {
+      "label": "Load-based assignment",
+      "kind": "service",
+      "tier": "process",
+      "x": 5.2,
+      "y": 1.5,
+      "description": "The Assigner adjusts assignments based on load information from the Buffering Tier.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-snowpipe-streaming-internals.md#§2"
+        }
+      ]
+    },
+    "buffer": {
+      "label": "Temporary buffer",
+      "kind": "queue",
+      "tier": "process",
+      "x": 10.4,
+      "y": 1.5,
+      "description": "The Buffering Service holds encrypted rows or blob references and provides load information.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-snowpipe-streaming-internals.md#§2"
+        }
+      ]
+    },
+    "pipe": {
+      "label": "Ingestion definition",
+      "kind": "file",
+      "tier": "process",
+      "x": 15.6,
+      "y": 1.5,
+      "description": "The PIPE specifies the target table and ingest-time processing.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-snowpipe-streaming-internals.md#§2"
+        }
+      ]
+    },
+    "job": {
+      "label": "Ingestion job",
+      "kind": "worker",
+      "tier": "compute",
+      "x": 0,
+      "y": 1.5,
+      "description": "Snowpipe schedules serverless jobs and distributes work according to channel throughput.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-snowpipe-streaming-internals.md#§2"
+        }
+      ]
+    },
+    "cluster": {
+      "label": "Ingest-time clustering",
+      "kind": "worker",
+      "tier": "compute",
+      "x": 5.2,
+      "y": 1.5,
+      "description": "When configured, forms mini-batches and arranges data according to the clustering key before writing.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-snowpipe-streaming-internals.md#§2"
+        }
+      ]
+    },
+    "table": {
+      "label": "Analytical table",
+      "kind": "db",
+      "tier": "data",
+      "x": 0,
+      "y": 1.5,
+      "description": "Writes to a Snowflake table or a Snowflake-managed Iceberg table and makes the data queryable.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-snowpipe-streaming-internals.md#§2"
+        }
+      ]
+    },
+    "query": {
+      "label": "Read",
+      "kind": "client",
+      "tier": "data",
+      "x": 5.2,
+      "y": 1.5,
+      "description": "Reads table rows with SQL after ingestion.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-snowpipe-streaming-internals.md#§2"
+        }
+      ]
+    },
+    "topic": {
+      "label": "Kafka topic",
+      "kind": "queue",
+      "tier": "input",
+      "x": 5.2,
+      "y": 1.5,
+      "description": "On the Kafka path, holds events in a topic.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-snowpipe-streaming-internals.md#§2"
+        }
+      ]
+    },
+    "connect": {
+      "label": "Kafka Connect and Connector",
+      "kind": "worker",
+      "tier": "input",
+      "x": 10.4,
+      "y": 1.5,
+      "description": "Subscribes to the topic and sends rows using Snowpipe Streaming Named Channels.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-snowpipe-streaming-internals.md#§2"
+        }
+      ]
+    },
+    "errors": {
+      "label": "Row error logging",
+      "kind": "db",
+      "tier": "data",
+      "x": 10.4,
+      "y": 1.5,
+      "description": "If error logging is enabled in advance on the target table, records supported rejected-row payloads and error details.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-snowpipe-streaming-internals.md#§2"
+        }
+      ]
+    }
+  },
+  "links": [
+    {
+      "id": "send",
+      "from": "producer",
+      "to": "ingress",
+      "label": "Send rows",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-snowpipe-streaming-internals.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "produce",
+      "from": "producer",
+      "to": "topic",
+      "label": "Publish events",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-snowpipe-streaming-internals.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "subscribe",
+      "from": "topic",
+      "to": "connect",
+      "label": "Subscribe to topic",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-snowpipe-streaming-internals.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "forward",
+      "from": "connect",
+      "to": "ingress",
+      "label": "Send rows via Named Channel",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-snowpipe-streaming-internals.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "route",
+      "from": "ingress",
+      "to": "buffer",
+      "label": "Authenticate and route to buffer",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-snowpipe-streaming-internals.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "load",
+      "from": "buffer",
+      "to": "assign",
+      "label": "Report load information",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-snowpipe-streaming-internals.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "routing",
+      "from": "assign",
+      "to": "ingress",
+      "label": "Provide routing targets",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-snowpipe-streaming-internals.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "definition",
+      "from": "pipe",
+      "to": "job",
+      "label": "Apply ingestion settings",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-snowpipe-streaming-internals.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "fetch",
+      "from": "buffer",
+      "to": "job",
+      "label": "Read from buffer",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-snowpipe-streaming-internals.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "prepare",
+      "from": "job",
+      "to": "cluster",
+      "label": "Organize mini-batches when configured",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-snowpipe-streaming-internals.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "write",
+      "from": "cluster",
+      "to": "table",
+      "label": "Write to table after arrangement",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-snowpipe-streaming-internals.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "direct",
+      "from": "job",
+      "to": "table",
+      "label": "Write to table without pre-arrangement",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-snowpipe-streaming-internals.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "read",
+      "from": "table",
+      "to": "query",
+      "label": "Query loaded data",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-snowpipe-streaming-internals.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "reject",
+      "from": "job",
+      "to": "errors",
+      "label": "Log rejected rows",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-snowpipe-streaming-internals.md#§2"
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "flow",
+      "label": "Direct and Kafka-based ingestion and querying",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-snowpipe-streaming-internals.md#§3"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "send",
+            "route"
+          ],
+          "note": "Receives rows from the SDK or REST, authenticates the requests, and routes the rows to the buffer."
+        },
+        {
+          "links": [
+            "produce",
+            "subscribe",
+            "forward"
+          ],
+          "note": "On the Kafka path, the connector subscribes to the topic and sends to the same ingress endpoint."
+        },
+        {
+          "links": [
+            "load",
+            "routing"
+          ],
+          "note": "Load is observed, and the Assigner adjusts the routing targets."
+        },
+        {
+          "links": [
+            "definition",
+            "fetch"
+          ],
+          "note": "Based on the PIPE definition, serverless jobs fetch data from the buffer."
+        },
+        {
+          "links": [
+            "prepare",
+            "write"
+          ],
+          "note": "When ingest-time clustering is enabled, mini-batches are organized before being written to the table."
+        },
+        {
+          "links": [
+            "direct",
+            "reject",
+            "read"
+          ],
+          "note": "Loads accepted rows and, if error logging was enabled in advance, records supported rejected rows. Query loaded rows with SQL."
+        }
+      ]
+    }
+  ],
+  "unknowns": [
+    {
+      "id": "internal-deployment",
+      "text": "Internal hosts, clusters, placement, scheduling thresholds, and the buffer durability mechanism are not confirmed in public documentation.",
+      "refs": [
+        "ingress",
+        "assign",
+        "buffer",
+        "job"
+      ]
+    },
+    {
+      "id": "example-validation",
+      "text": "The actual behavior of this combination, and the behavior of ingest-time clustering in the selected account, are unconfirmed.",
+      "refs": [
+        "producer",
+        "pipe",
+        "cluster",
+        "table"
+      ]
+    },
+    {
+      "id": "connect-versions",
+      "text": "The combination of Connector and Kafka versions, key management, and network paths have not been verified.",
+      "refs": [
+        "connect"
+      ]
+    }
+  ],
+  "implementations": [
+    {
+      "id": "snowflake",
+      "label": "Ingest order events with Kafka and Connector v4, and read them with SQL",
+      "description": "Example configuration in which Kafka and Kafka Connect in the user's data center send to Snowpipe Streaming Named Channels, data is written to a Snowflake-managed Iceberg table, and it is read through a Warehouse. It combines official documentation for illustrative purposes; it is not a customer deployment or a tested configuration.",
+      "sources": [
+        {
+          "title": "Snowpipe Streaming engineering architecture",
+          "url": "https://www.snowflake.com/en/blog/engineering/next-gen-snowpipe-streaming-architecture/"
+        },
+        {
+          "title": "The PIPE object",
+          "url": "https://docs.snowflake.com/en/user-guide/snowpipe-streaming/snowpipe-streaming-pipe-object"
+        },
+        {
+          "title": "CREATE PIPE",
+          "url": "https://docs.snowflake.com/en/sql-reference/sql/create-pipe"
+        },
+        {
+          "title": "Snowpipe Streaming access control",
+          "url": "https://docs.snowflake.com/en/user-guide/snowpipe-streaming/snowpipe-streaming-access-control"
+        },
+        {
+          "title": "Snowpipe Streaming configuration",
+          "url": "https://docs.snowflake.com/en/user-guide/snowpipe-streaming/snowpipe-streaming-high-performance-configurations"
+        },
+        {
+          "title": "Snowpipe Streaming with Iceberg tables",
+          "url": "https://docs.snowflake.com/en/user-guide/snowpipe-streaming/snowpipe-streaming-high-performance-iceberg"
+        },
+        {
+          "title": "Named Channels and exactly-once delivery",
+          "url": "https://docs.snowflake.com/en/user-guide/snowpipe-streaming/snowpipe-streaming-channels"
+        },
+        {
+          "title": "Overview of warehouses",
+          "url": "https://docs.snowflake.com/en/user-guide/warehouses-overview"
+        },
+        {
+          "title": "Snowflake Connector for Kafka",
+          "url": "https://docs.snowflake.com/en/user-guide/kafka-connector"
+        },
+        {
+          "title": "Iceberg ingestion with the Kafka Connector",
+          "url": "https://docs.snowflake.com/en/user-guide/kafka-connector/iceberg"
+        },
+        {
+          "title": "Kafka Connector setup and authentication",
+          "url": "https://docs.snowflake.com/en/user-guide/kafka-connector/setup-kafka"
+        }
+      ],
+      "tiers": [
+        {
+          "id": "kafka",
+          "label": "User-managed Kafka environment",
+          "z": 0,
+          "origin": [
+            -14,
+            0
+          ],
+          "size": [
+            7,
+            7
+          ],
+          "kind": "origin"
+        },
+        {
+          "id": "producer",
+          "label": "Source",
+          "z": 0,
+          "origin": [
+            -6,
+            0
+          ],
+          "size": [
+            3,
+            7
+          ],
+          "kind": "origin"
+        },
+        {
+          "id": "ingest",
+          "label": "Snowflake-operated ingestion",
+          "z": 0,
+          "origin": [
+            0,
+            0
+          ],
+          "size": [
+            22,
+            8
+          ]
+        },
+        {
+          "id": "account",
+          "label": "User-configured objects and SQL execution",
+          "z": 0,
+          "origin": [
+            0,
+            10
+          ],
+          "size": [
+            22,
+            8
+          ]
+        },
+        {
+          "id": "query",
+          "label": "Query source",
+          "z": 0,
+          "origin": [
+            -6,
+            10
+          ],
+          "size": [
+            3,
+            8
+          ],
+          "kind": "origin"
+        }
+      ],
+      "nodes": {
+        "ex-producer": {
+          "label": "Order event producer app",
+          "kind": "client",
+          "tier": "producer",
+          "x": 1.5,
+          "y": 4,
+          "realizes": [
+            "producer"
+          ],
+          "description": "User-operated app. Publishes order events containing order_id and event_ts to a Kafka topic.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-snowflake-snowpipe-streaming-internals.md#§5"
+            }
+          ]
+        },
+        "ex-ingress": {
+          "label": "Snowpipe Streaming ingest service",
+          "kind": "service",
+          "svc": "snowflake:streaming",
+          "tier": "ingest",
+          "x": 3,
+          "y": 4,
+          "realizes": [
+            "ingress"
+          ],
+          "description": "The Snowpipe Streaming ingest service the SDK connects to. Internally, Ingress validates tokens and uses information from the Assigner to route incoming rows to the buffer.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-snowflake-snowpipe-streaming-internals.md#§5"
+            }
+          ]
+        },
+        "ex-assign": {
+          "label": "Assigner (routing targets)",
+          "kind": "service",
+          "provider": "snowflake",
+          "tier": "ingest",
+          "x": 7,
+          "y": 2,
+          "realizes": [
+            "assign"
+          ],
+          "description": "Uses Buffering Tier load information to adjust Ingress routing targets. Snowflake operates the service internals.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-snowflake-snowpipe-streaming-internals.md#§5"
+            }
+          ]
+        },
+        "ex-buffer": {
+          "label": "Buffering Tier",
+          "kind": "queue",
+          "provider": "snowflake",
+          "tier": "ingest",
+          "x": 10,
+          "y": 4,
+          "realizes": [
+            "buffer"
+          ],
+          "description": "Temporarily holds encrypted rows or references to blobs on an internal stage. Snowflake operates the service internals.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-snowflake-snowpipe-streaming-internals.md#§5"
+            }
+          ]
+        },
+        "ex-job": {
+          "label": "Serverless ingestion job",
+          "kind": "worker",
+          "provider": "snowflake",
+          "tier": "ingest",
+          "x": 15.5,
+          "y": 4,
+          "realizes": [
+            "job"
+          ],
+          "description": "Following the PIPE's COPY definition, Snowflake fetches data from the buffer and loads it. Snowflake manages the execution infrastructure and job assignment.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-snowflake-snowpipe-streaming-internals.md#§5"
+            }
+          ]
+        },
+        "ex-cluster": {
+          "label": "Ingest-time clustering",
+          "kind": "worker",
+          "provider": "snowflake",
+          "tier": "ingest",
+          "x": 19.5,
+          "y": 2,
+          "realizes": [
+            "cluster"
+          ],
+          "description": "Optional processing applied when the target table has a clustering key and CLUSTER_AT_INGEST_TIME is enabled on the PIPE. Snowflake operates the service internals.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-snowflake-snowpipe-streaming-internals.md#§5"
+            }
+          ]
+        },
+        "ex-pipe": {
+          "label": "Named PIPE (COPY definition)",
+          "kind": "file",
+          "provider": "snowflake",
+          "tier": "account",
+          "x": 15.5,
+          "y": 2,
+          "realizes": [
+            "pipe"
+          ],
+          "description": "The user specifies column mappings and the write target with CREATE PIPE. Snowflake manages the automatically created default PIPE.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-snowflake-snowpipe-streaming-internals.md#§5"
+            }
+          ]
+        },
+        "ex-rbac": {
+          "label": "Sending user and role",
+          "kind": "policy",
+          "provider": "snowflake",
+          "tier": "account",
+          "x": 3,
+          "y": 2,
+          "description": "The user registers a public key for the sending user and grants the role USAGE on the database and schema, INSERT on the target table, and OPERATE on the named PIPE.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-snowflake-snowpipe-streaming-internals.md#§5"
+            }
+          ]
+        },
+        "ex-table": {
+          "label": "Order events (managed Iceberg)",
+          "kind": "table",
+          "provider": "snowflake",
+          "tier": "account",
+          "x": 15.5,
+          "y": 6,
+          "realizes": [
+            "table"
+          ],
+          "description": "Iceberg v3 example. CATALOG is SNOWFLAKE and EXTERNAL_VOLUME is SNOWFLAKE_MANAGED. Snowflake stores the data files and metadata.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-snowflake-snowpipe-streaming-internals.md#§5"
+            }
+          ]
+        },
+        "ex-warehouse": {
+          "label": "Query Virtual Warehouse",
+          "kind": "service",
+          "svc": "snowflake:warehouse",
+          "tier": "account",
+          "x": 8.5,
+          "y": 6,
+          "description": "Executes SELECT statements from query sessions. The user configures size, suspend/resume, and usage privileges. Ingestion and ingest-time transformations run on Snowflake-operated serverless jobs.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-snowflake-snowpipe-streaming-internals.md#§5"
+            }
+          ]
+        },
+        "ex-query": {
+          "label": "Query SQL client",
+          "kind": "client",
+          "tier": "query",
+          "x": 1.5,
+          "y": 6,
+          "realizes": [
+            "query"
+          ],
+          "description": "Connects with a read role, selects a Warehouse, and runs SELECT on order events already loaded into the table.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-snowflake-snowpipe-streaming-internals.md#§5"
+            }
+          ]
+        },
+        "ex-topic": {
+          "label": "Kafka topic",
+          "kind": "queue",
+          "tier": "kafka",
+          "x": 1.5,
+          "y": 2.5,
+          "realizes": [
+            "topic"
+          ],
+          "description": "The user-operated Kafka holds order events.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-snowflake-snowpipe-streaming-internals.md#§5"
+            }
+          ]
+        },
+        "ex-connect": {
+          "label": "Kafka Connect and Snowflake Connector v4",
+          "kind": "worker",
+          "tier": "kafka",
+          "x": 1.5,
+          "y": 5,
+          "realizes": [
+            "connect"
+          ],
+          "description": "Subscribes to the topic and sends to Snowpipe Streaming Named Channels using TLS and key-pair authentication.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-snowflake-snowpipe-streaming-internals.md#§5"
+            }
+          ]
+        },
+        "ex-errors": {
+          "label": "Error table",
+          "kind": "db",
+          "provider": "snowflake",
+          "tier": "account",
+          "x": 3,
+          "y": 6,
+          "realizes": [
+            "errors"
+          ],
+          "description": "With ERROR_LOGGING enabled in advance on the target table, records eligible row payloads rejected by server-side validation and their error details.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-snowflake-snowpipe-streaming-internals.md#§5"
+            }
+          ]
+        }
+      },
+      "links": [
+        {
+          "id": "ex-role",
+          "from": "ex-rbac",
+          "to": "ex-ingress",
+          "label": "Apply sending role privileges",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-snowflake-snowpipe-streaming-internals.md#§5"
+            }
+          ]
+        },
+        {
+          "id": "ex-submit-query",
+          "from": "ex-query",
+          "to": "ex-warehouse",
+          "label": "Submit SELECT in SQL session",
+          "realizes": [
+            "read"
+          ],
+          "replace": true,
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-snowflake-snowpipe-streaming-internals.md#§5"
+            }
+          ]
+        },
+        {
+          "id": "ex-read-table",
+          "from": "ex-table",
+          "to": "ex-warehouse",
+          "label": "Read loaded order events",
+          "realizes": [
+            "read"
+          ],
+          "replace": true,
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-snowflake-snowpipe-streaming-internals.md#§5"
+            }
+          ]
+        },
+        {
+          "id": "ex-query-result",
+          "from": "ex-warehouse",
+          "to": "ex-query",
+          "label": "Return query results",
+          "realizes": [
+            "read"
+          ],
+          "replace": true,
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-snowflake-snowpipe-streaming-internals.md#§5"
+            }
+          ]
+        },
+        {
+          "id": "ex-produce",
+          "from": "ex-producer",
+          "to": "ex-topic",
+          "label": "Publish order events",
+          "realizes": [
+            "produce"
+          ],
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-snowflake-snowpipe-streaming-internals.md#§5"
+            }
+          ]
+        },
+        {
+          "id": "ex-subscribe",
+          "from": "ex-topic",
+          "to": "ex-connect",
+          "label": "Subscribe to topic",
+          "realizes": [
+            "subscribe"
+          ],
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-snowflake-snowpipe-streaming-internals.md#§5"
+            }
+          ]
+        },
+        {
+          "id": "ex-forward",
+          "from": "ex-connect",
+          "to": "ex-ingress",
+          "label": "Send rows via Named Channel",
+          "realizes": [
+            "forward"
+          ],
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-snowflake-snowpipe-streaming-internals.md#§5"
+            }
+          ]
+        }
+      ],
+      "groups": [
+        {
+          "kind": "datacenter",
+          "provider": "onprem",
+          "label": "User-managed Kafka and Connect environment (example)",
+          "tier": [
+            "kafka"
+          ],
+          "nodes": [
+            "ex-topic",
+            "ex-connect"
+          ]
+        },
+        {
+          "kind": "cloud",
+          "provider": "snowflake",
+          "label": "Snowflake account (logical scope)",
+          "tier": [
+            "ingest",
+            "account"
+          ],
+          "nodes": [
+            "ex-ingress",
+            "ex-assign",
+            "ex-buffer",
+            "ex-job",
+            "ex-cluster",
+            "ex-pipe",
+            "ex-rbac",
+            "ex-table",
+            "ex-warehouse",
+            "ex-errors"
+          ]
+        }
+      ],
+      "layout2d": {
+        "tiers": [
+          {
+            "id": "diagram",
+            "label": "Order event ingestion and querying",
+            "z": 0,
+            "size": [
+              42,
+              16
+            ]
+          }
+        ],
+        "nodes": {
+          "ex-producer": {
+            "tier": "diagram",
+            "x": 1,
+            "y": 5
+          },
+          "ex-ingress": {
+            "tier": "diagram",
+            "x": 20,
+            "y": 5
+          },
+          "ex-assign": {
+            "tier": "diagram",
+            "x": 23.2,
+            "y": 2
+          },
+          "ex-buffer": {
+            "tier": "diagram",
+            "x": 26.6,
+            "y": 5
+          },
+          "ex-job": {
+            "tier": "diagram",
+            "x": 33,
+            "y": 5
+          },
+          "ex-cluster": {
+            "tier": "diagram",
+            "x": 37.3,
+            "y": 8
+          },
+          "ex-pipe": {
+            "tier": "diagram",
+            "x": 33,
+            "y": 2
+          },
+          "ex-rbac": {
+            "tier": "diagram",
+            "x": 20,
+            "y": 8.6
+          },
+          "ex-table": {
+            "tier": "diagram",
+            "x": 33,
+            "y": 12.4
+          },
+          "ex-warehouse": {
+            "tier": "diagram",
+            "x": 24.7,
+            "y": 12.4
+          },
+          "ex-query": {
+            "tier": "diagram",
+            "x": 13,
+            "y": 12.4
+          },
+          "ex-topic": {
+            "tier": "diagram",
+            "x": 6,
+            "y": 5
+          },
+          "ex-connect": {
+            "tier": "diagram",
+            "x": 11,
+            "y": 5
+          },
+          "ex-errors": {
+            "tier": "diagram",
+            "x": 28.5,
+            "y": 8.6
+          }
+        },
+        "groups": [
+          {
+            "kind": "datacenter",
+            "provider": "onprem",
+            "label": "User-managed Kafka and Connect environment (example)",
+            "tier": "diagram",
+            "nodes": [
+              "ex-topic",
+              "ex-connect"
+            ],
+            "x0": 4.5,
+            "y0": 2.8,
+            "x1": 13.5,
+            "y1": 8
+          },
+          {
+            "kind": "cloud",
+            "provider": "snowflake",
+            "label": "Snowflake account (logical scope)",
+            "tier": [
+              "diagram"
+            ],
+            "x0": 16.1,
+            "y0": 0.15,
+            "x1": 41,
+            "y1": 14.9,
+            "nodes": [
+              "ex-ingress",
+              "ex-assign",
+              "ex-buffer",
+              "ex-job",
+              "ex-cluster",
+              "ex-pipe",
+              "ex-rbac",
+              "ex-table",
+              "ex-warehouse",
+              "ex-errors"
+            ]
+          }
+        ]
+      },
+      "layout3d": {
+        "tiers": [
+          {
+            "id": "kafka",
+            "label": "User-managed Kafka environment",
+            "z": 0,
+            "origin": [
+              -14,
+              0
+            ],
+            "size": [
+              7,
+              7
+            ],
+            "kind": "origin"
+          },
+          {
+            "id": "producer",
+            "label": "Source",
+            "z": 0,
+            "origin": [
+              -6,
+              0
+            ],
+            "size": [
+              3,
+              7
+            ],
+            "kind": "origin"
+          },
+          {
+            "id": "ingest",
+            "label": "Snowflake-operated ingestion",
+            "z": 0,
+            "origin": [
+              0,
+              0
+            ],
+            "size": [
+              22,
+              8
+            ]
+          },
+          {
+            "id": "account",
+            "label": "User-configured objects and SQL execution",
+            "z": 0,
+            "origin": [
+              0,
+              10
+            ],
+            "size": [
+              22,
+              8
+            ]
+          },
+          {
+            "id": "query",
+            "label": "Query source",
+            "z": 0,
+            "origin": [
+              -6,
+              10
+            ],
+            "size": [
+              3,
+              8
+            ],
+            "kind": "origin"
+          }
+        ],
+        "nodes": {
+          "ex-producer": {
+            "tier": "producer",
+            "x": 1.5,
+            "y": 4
+          },
+          "ex-ingress": {
+            "tier": "ingest",
+            "x": 3,
+            "y": 4
+          },
+          "ex-assign": {
+            "tier": "ingest",
+            "x": 7,
+            "y": 2
+          },
+          "ex-buffer": {
+            "tier": "ingest",
+            "x": 10,
+            "y": 4
+          },
+          "ex-job": {
+            "tier": "ingest",
+            "x": 15.5,
+            "y": 4
+          },
+          "ex-cluster": {
+            "tier": "ingest",
+            "x": 19.5,
+            "y": 2
+          },
+          "ex-pipe": {
+            "tier": "account",
+            "x": 15.5,
+            "y": 2
+          },
+          "ex-rbac": {
+            "tier": "account",
+            "x": 3,
+            "y": 2
+          },
+          "ex-table": {
+            "tier": "account",
+            "x": 15.5,
+            "y": 6
+          },
+          "ex-warehouse": {
+            "tier": "account",
+            "x": 8.5,
+            "y": 6
+          },
+          "ex-query": {
+            "tier": "query",
+            "x": 1.5,
+            "y": 6
+          },
+          "ex-topic": {
+            "tier": "kafka",
+            "x": 1.5,
+            "y": 2.5
+          },
+          "ex-connect": {
+            "tier": "kafka",
+            "x": 1.5,
+            "y": 5
+          },
+          "ex-errors": {
+            "tier": "account",
+            "x": 3,
+            "y": 6
+          }
+        },
+        "groups": [
+          {
+            "kind": "datacenter",
+            "provider": "onprem",
+            "label": "User-managed Kafka and Connect environment (example)",
+            "tier": [
+              "kafka"
+            ],
+            "nodes": [
+              "ex-topic",
+              "ex-connect"
+            ]
+          },
+          {
+            "kind": "cloud",
+            "provider": "snowflake",
+            "label": "Snowflake account (logical scope)",
+            "tier": [
+              "ingest",
+              "account"
+            ],
+            "nodes": [
+              "ex-ingress",
+              "ex-assign",
+              "ex-buffer",
+              "ex-job",
+              "ex-cluster",
+              "ex-pipe",
+              "ex-rbac",
+              "ex-table",
+              "ex-warehouse",
+              "ex-errors"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

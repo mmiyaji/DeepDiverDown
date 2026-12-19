@@ -1,0 +1,914 @@
+{
+  "name": "Trino: Memory Management and Spill",
+  "description": "Trace how operator memory is counted, when queries are terminated, and how spill moves intermediate data to disk.",
+  "reference": {
+    "objectives": [
+      "Distinguish cluster-wide and per-node user-memory limits from heap headroom.",
+      "Explain how revocable memory becomes eligible for spilling.",
+      "Explain which operators spill and why spill does not guarantee completion."
+    ],
+    "sources": [
+      {
+        "title": "Trino · Resource management properties",
+        "url": "https://trino.io/docs/current/admin/properties-resource-management.html"
+      },
+      {
+        "title": "Trino · Spilling to disk",
+        "url": "https://trino.io/docs/current/admin/spill.html"
+      },
+      {
+        "title": "Trino · Spilling properties",
+        "url": "https://trino.io/docs/current/admin/properties-spilling.html"
+      },
+      {
+        "title": "Trino · Query management properties",
+        "url": "https://trino.io/docs/current/admin/properties-query-management.html"
+      },
+      {
+        "title": "Trino 484 · FeaturesConfig: memory revocation defaults",
+        "url": "https://github.com/trinodb/trino/blob/484/core/trino-main/src/main/java/io/trino/FeaturesConfig.java"
+      }
+    ]
+  },
+  "sources": [
+    "docs/reference-trino-memory-spill.md"
+  ],
+  "evidence": [
+    {
+      "type": "doc",
+      "ref": "docs/reference-trino-memory-spill.md#§1"
+    }
+  ],
+  "tiers": [
+    {
+      "id": "flow",
+      "label": "From Memory Allocation to Termination or Spill",
+      "z": 0,
+      "size": [
+        24,
+        7
+      ]
+    }
+  ],
+  "nodes": {
+    "op": {
+      "label": "Operators (Join, Aggregation, Sort, and Window)",
+      "kind": "worker",
+      "tier": "flow",
+      "x": 0,
+      "y": 1.5,
+      "parallel": "N",
+      "description": "Worker tasks hold intermediate results in memory during execution.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-trino-memory-spill.md#§1"
+        }
+      ]
+    },
+    "usermem": {
+      "label": "User Memory (Tracked)",
+      "kind": "cache",
+      "tier": "flow",
+      "x": 6,
+      "y": 1.5,
+      "replicas": 2,
+      "description": "Query memory tracked by Trino across the cluster and per node.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-trino-memory-spill.md#§2"
+        }
+      ]
+    },
+    "limits": {
+      "label": "Memory Limits",
+      "kind": "policy",
+      "tier": "flow",
+      "x": 12,
+      "y": 1.5,
+      "replicas": 2,
+      "description": "query.max-memory, query.max-memory-per-node, and query.max-total-memory are query limits without task-level retries. Heap headroom is for untracked allocations; it is not a query limit.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-trino-memory-spill.md#§2"
+        }
+      ]
+    },
+    "killer": {
+      "label": "Low-Memory Query Termination",
+      "kind": "policy",
+      "tier": "flow",
+      "x": 18,
+      "y": 1.5,
+      "replicas": 1,
+      "description": "Without task-level retries, query.low-memory-killer.policy selects queries to terminate. TASK retry mode uses a separate task-level policy.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-trino-memory-spill.md#§5"
+        }
+      ]
+    },
+    "revocable": {
+      "label": "Revocable Memory",
+      "kind": "cache",
+      "tier": "flow",
+      "x": 6,
+      "y": 5,
+      "replicas": 2,
+      "description": "Memory for spillable intermediates. If the memory manager revokes it, the operator writes data to disk.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-trino-memory-spill.md#§3"
+        }
+      ]
+    },
+    "spill": {
+      "label": "Spill Location (Local Disk)",
+      "kind": "file",
+      "tier": "flow",
+      "x": 12,
+      "y": 5,
+      "replicas": 2,
+      "description": "Directory configured by spiller-spill-path. Avoid the system drive and configure multiple disks if needed.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-trino-memory-spill.md#§4"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-trino-memory-spill.md#§6"
+        }
+      ]
+    }
+  },
+  "links": [
+    {
+      "id": "alloc",
+      "from": "op",
+      "to": "usermem",
+      "label": "Allocate Memory",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-trino-memory-spill.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "alloc-revocable",
+      "from": "op",
+      "to": "revocable",
+      "label": "Allocate Spillable Memory",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-trino-memory-spill.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "check-user",
+      "from": "usermem",
+      "to": "limits",
+      "label": "Check Against Limit",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-trino-memory-spill.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "check-total",
+      "from": "revocable",
+      "to": "limits",
+      "label": "Check Total",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-trino-memory-spill.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "kill",
+      "from": "limits",
+      "to": "killer",
+      "label": "Terminate on Limit Breach or Low Memory",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-trino-memory-spill.md#§5"
+        }
+      ]
+    },
+    {
+      "id": "spill-write",
+      "from": "revocable",
+      "to": "spill",
+      "label": "Spill on Revocation",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-trino-memory-spill.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "unspill",
+      "from": "spill",
+      "to": "op",
+      "label": "Read Back and Continue",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-trino-memory-spill.md#§4"
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "memory-pressure",
+      "label": "Query Approaching a Memory Limit",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-trino-memory-spill.md#§3"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "alloc",
+            "alloc-revocable"
+          ],
+          "note": "Operators allocate memory for intermediate results. Spillable portions use revocable memory."
+        },
+        {
+          "links": [
+            "check-user",
+            "check-total"
+          ],
+          "note": "Check tracked memory against applicable limits."
+        },
+        {
+          "links": [
+            "spill-write"
+          ],
+          "note": "With spill enabled, write intermediates to local disk when memory is revoked."
+        },
+        {
+          "links": [
+            "unspill"
+          ],
+          "note": "Read the spilled data back and continue. Joins read one partition at a time."
+        },
+        {
+          "links": [
+            "kill"
+          ],
+          "note": "If a limit is breached or memory runs low, the query can be terminated under the configured policy."
+        }
+      ]
+    }
+  ],
+  "unknowns": [
+    {
+      "id": "UNK-01",
+      "text": "Trino 484 defaults: memory-revoking-threshold (0.9) governs when to revoke; memory-revoking-target (0.5) is the desired pool usage afterward. Not measured here.",
+      "refs": [
+        "revocable"
+      ]
+    },
+    {
+      "id": "UNK-02",
+      "text": "How revocable memory is counted against limits other than query.max-total-memory has not been verified.",
+      "refs": [
+        "limits"
+      ]
+    }
+  ],
+  "gates": {
+    "maxDrift": 0,
+    "maxHigh": 1
+  },
+  "implementations": [
+    {
+      "id": "trino-iceberg",
+      "label": "Trino on EKS with Glue Catalog and S3",
+      "description": "Example configuration that runs the Trino Coordinator and Workers on EC2 nodes in EKS and reads Iceberg tables stored in S3 via the Glue Data Catalog.",
+      "sources": [
+        {
+          "title": "Trino · Concepts",
+          "url": "https://trino.io/docs/current/overview/concepts.html"
+        },
+        {
+          "title": "Trino · Iceberg connector",
+          "url": "https://trino.io/docs/current/connector/iceberg.html"
+        },
+        {
+          "title": "Trino file system support",
+          "url": "https://trino.io/docs/current/object-storage/file-system-s3.html"
+        },
+        {
+          "title": "Trino on Kubernetes with Helm",
+          "url": "https://trino.io/docs/current/installation/kubernetes.html"
+        },
+        {
+          "title": "Amazon EKS managed node groups",
+          "url": "https://docs.aws.amazon.com/eks/latest/userguide/managed-node-groups.html"
+        },
+        {
+          "title": "IAM roles for service accounts",
+          "url": "https://docs.aws.amazon.com/eks/latest/userguide/iam-roles-for-service-accounts.html"
+        }
+      ],
+      "tiers": [
+        {
+          "id": "entry",
+          "label": "Users",
+          "kind": "origin",
+          "z": 2,
+          "size": [
+            18,
+            3
+          ]
+        },
+        {
+          "id": "control-plane",
+          "label": "AWS management and authentication",
+          "z": 1,
+          "size": [
+            18,
+            3
+          ]
+        },
+        {
+          "id": "processing",
+          "label": "Trino runtime on EKS",
+          "z": 0,
+          "size": [
+            18,
+            3
+          ]
+        },
+        {
+          "id": "storage",
+          "label": "Table storage",
+          "z": -1,
+          "size": [
+            18,
+            3
+          ]
+        }
+      ],
+      "nodes": {
+        "trino-iceberg-client": {
+          "label": "Trino CLI",
+          "kind": "client",
+          "tier": "entry",
+          "x": 1,
+          "y": 1.5,
+          "description": "Sends SQL and retrieves results.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-trino-memory-spill.md#§7"
+            }
+          ]
+        },
+        "trino-iceberg-coordinator": {
+          "label": "Trino Coordinator Pod",
+          "kind": "service",
+          "tier": "processing",
+          "x": 3,
+          "y": 1.5,
+          "realizes": [
+            "killer",
+            "limits"
+          ],
+          "description": "The Coordinator uses the Iceberg connector and catalog configuration to query Glue and plan distributed queries.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-trino-memory-spill.md#§7"
+            }
+          ],
+          "management": {
+            "type": "customer",
+            "scope": "The customer manages Trino, the catalog configuration, and SQL access."
+          }
+        },
+        "trino-iceberg-workers": {
+          "label": "Trino Worker Pods",
+          "kind": "worker",
+          "tier": "processing",
+          "x": 9,
+          "y": 1.5,
+          "realizes": [
+            "op",
+            "usermem",
+            "revocable",
+            "limits"
+          ],
+          "description": "Worker pods on EC2 nodes read S3 files in parallel and aggregate the data.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-trino-memory-spill.md#§7"
+            }
+          ],
+          "management": {
+            "type": "customer",
+            "scope": "The customer manages Trino deployment, capacity, and upgrades."
+          }
+        },
+        "trino-iceberg-data": {
+          "label": "S3 / Iceberg tables",
+          "kind": "db",
+          "tier": "storage",
+          "x": 9,
+          "y": 1.5,
+          "svc": "s3",
+          "description": "Stores the physical files referenced by snapshots.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-trino-memory-spill.md#§7"
+            }
+          ],
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the S3 infrastructure; the user manages data and permissions."
+          }
+        },
+        "trino-iceberg-glue": {
+          "label": "AWS Glue Data Catalog",
+          "kind": "catalog",
+          "tier": "control-plane",
+          "x": 3,
+          "y": 1.5,
+          "description": "Provides the location of table metadata.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-trino-memory-spill.md#§7"
+            }
+          ],
+          "svc": "glue",
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the Glue infrastructure, and the user manages the catalog and permissions."
+          }
+        },
+        "trino-iceberg-eks": {
+          "label": "Amazon EKS / Kubernetes API",
+          "svc": "eks",
+          "kind": "service",
+          "tier": "control-plane",
+          "x": 9,
+          "y": 1.5,
+          "description": "The Kubernetes control plane manages placement of Trino Pods.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-trino-memory-spill.md#§7"
+            }
+          ],
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the control plane; the customer uses the Kubernetes API and manages cluster configuration."
+          }
+        },
+        "trino-iceberg-ec2": {
+          "label": "EC2 / EKS node group",
+          "svc": "ec2",
+          "kind": "host",
+          "tier": "processing",
+          "x": 15,
+          "y": 1.5,
+          "description": "EC2 instances in a managed node group run the Coordinator and Worker Pods.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-trino-memory-spill.md#§7"
+            }
+          ],
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the EC2 infrastructure; the customer manages node groups and updates."
+          },
+          "realizes": [
+            "spill"
+          ]
+        },
+        "trino-iceberg-iam": {
+          "label": "IAM / Pod roles",
+          "svc": "iam",
+          "kind": "policy",
+          "tier": "control-plane",
+          "x": 15,
+          "y": 1.5,
+          "description": "Grants access to Glue and S3 through IAM roles mapped to service accounts.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-trino-memory-spill.md#§7"
+            }
+          ],
+          "management": {
+            "type": "customer",
+            "scope": "The customer configures service accounts and IAM roles and policies."
+          }
+        }
+      },
+      "links": [
+        {
+          "id": "trino-host-coordinator",
+          "from": "trino-iceberg-ec2",
+          "to": "trino-iceberg-coordinator",
+          "label": "Run the coordinator pod"
+        },
+        {
+          "id": "trino-glue",
+          "from": "trino-iceberg-coordinator",
+          "to": "trino-iceberg-glue",
+          "label": "Fetch table metadata",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-trino-memory-spill.md#§7"
+            }
+          ]
+        },
+        {
+          "id": "trino-eks-schedule",
+          "from": "trino-iceberg-eks",
+          "to": "trino-iceberg-workers",
+          "label": "Schedule Worker Pods",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-trino-memory-spill.md#§7"
+            }
+          ]
+        },
+        {
+          "id": "trino-ec2-runtime",
+          "from": "trino-iceberg-ec2",
+          "to": "trino-iceberg-workers",
+          "label": "Run Pod",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-trino-memory-spill.md#§7"
+            }
+          ]
+        },
+        {
+          "id": "trino-iam-role",
+          "from": "trino-iceberg-iam",
+          "to": "trino-iceberg-coordinator",
+          "label": "Grant AWS access",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-trino-memory-spill.md#§7"
+            }
+          ]
+        },
+        {
+          "id": "trino-iam-workers",
+          "from": "trino-iceberg-iam",
+          "to": "trino-iceberg-workers",
+          "label": "Grant S3 read permissions",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-trino-memory-spill.md#§7"
+            }
+          ]
+        }
+      ],
+      "groups": [
+        {
+          "kind": "cloud",
+          "label": "AWS account",
+          "provider": "aws",
+          "tier": [
+            "control-plane",
+            "processing",
+            "storage"
+          ],
+          "nodes": [
+            "trino-iceberg-glue",
+            "trino-iceberg-eks",
+            "trino-iceberg-iam",
+            "trino-iceberg-coordinator",
+            "trino-iceberg-workers",
+            "trino-iceberg-ec2",
+            "trino-iceberg-data"
+          ]
+        },
+        {
+          "kind": "cluster",
+          "label": "EKS cluster / Trino",
+          "tier": [
+            "processing"
+          ],
+          "nodes": [
+            "trino-iceberg-coordinator",
+            "trino-iceberg-workers",
+            "trino-iceberg-ec2"
+          ]
+        }
+      ],
+      "layout2d": {
+        "tiers": [
+          {
+            "id": "diagram",
+            "label": "Trino on AWS",
+            "z": 0,
+            "size": [
+              25,
+              13
+            ]
+          }
+        ],
+        "nodes": {
+          "trino-iceberg-client": {
+            "tier": "diagram",
+            "x": 1,
+            "y": 2
+          },
+          "trino-iceberg-eks": {
+            "tier": "diagram",
+            "x": 4.5,
+            "y": 2
+          },
+          "trino-iceberg-ec2": {
+            "tier": "diagram",
+            "x": 11,
+            "y": 2
+          },
+          "trino-iceberg-coordinator": {
+            "tier": "diagram",
+            "x": 9,
+            "y": 6
+          },
+          "trino-iceberg-workers": {
+            "tier": "diagram",
+            "x": 13,
+            "y": 6
+          },
+          "trino-iceberg-iam": {
+            "tier": "diagram",
+            "x": 7,
+            "y": 10
+          },
+          "trino-iceberg-glue": {
+            "tier": "diagram",
+            "x": 19,
+            "y": 3
+          },
+          "trino-iceberg-data": {
+            "tier": "diagram",
+            "x": 19,
+            "y": 8
+          }
+        },
+        "groups": [
+          {
+            "kind": "cloud",
+            "label": "AWS account",
+            "provider": "aws",
+            "tier": [
+              "diagram"
+            ],
+            "x0": 2.8,
+            "y0": -0.3,
+            "x1": 22,
+            "y1": 12,
+            "nodes": [
+              "trino-iceberg-eks",
+              "trino-iceberg-ec2",
+              "trino-iceberg-coordinator",
+              "trino-iceberg-workers",
+              "trino-iceberg-iam",
+              "trino-iceberg-glue",
+              "trino-iceberg-data"
+            ]
+          },
+          {
+            "kind": "vpc",
+            "label": "Customer VPC for EKS workers",
+            "provider": "aws",
+            "tier": [
+              "diagram"
+            ],
+            "x0": 6.8,
+            "y0": 0.7,
+            "x1": 15.5,
+            "y1": 8.5,
+            "nodes": [
+              "trino-iceberg-ec2",
+              "trino-iceberg-coordinator",
+              "trino-iceberg-workers"
+            ]
+          },
+          {
+            "kind": "cluster",
+            "label": "EKS cluster (worker side)",
+            "provider": "k8s",
+            "tier": [
+              "diagram"
+            ],
+            "x0": 6.8,
+            "y0": 0.7,
+            "x1": 15.5,
+            "y1": 8.5,
+            "nodes": [
+              "trino-iceberg-ec2",
+              "trino-iceberg-coordinator",
+              "trino-iceberg-workers"
+            ]
+          },
+          {
+            "kind": "namespace",
+            "label": "Trino namespace",
+            "provider": "k8s",
+            "tier": [
+              "diagram"
+            ],
+            "x0": 6.8,
+            "y0": 4.2,
+            "x1": 15.5,
+            "y1": 8.5,
+            "nodes": [
+              "trino-iceberg-coordinator",
+              "trino-iceberg-workers"
+            ]
+          }
+        ]
+      },
+      "layout3d": {
+        "tiers": [
+          {
+            "id": "client",
+            "label": "Trino CLI",
+            "kind": "origin",
+            "z": 0,
+            "origin": [
+              -5,
+              0
+            ],
+            "size": [
+              3,
+              5
+            ]
+          },
+          {
+            "id": "platform",
+            "label": "EKS compute nodes",
+            "z": 0,
+            "size": [
+              10,
+              5
+            ]
+          },
+          {
+            "id": "pods",
+            "label": "Trino Pods",
+            "z": 1,
+            "size": [
+              10,
+              5
+            ]
+          },
+          {
+            "id": "services",
+            "label": "AWS managed services",
+            "z": 0,
+            "origin": [
+              14,
+              0
+            ],
+            "size": [
+              16,
+              5
+            ]
+          }
+        ],
+        "nodes": {
+          "trino-iceberg-client": {
+            "tier": "client",
+            "x": 1,
+            "y": 2
+          },
+          "trino-iceberg-ec2": {
+            "tier": "platform",
+            "x": 5,
+            "y": 2
+          },
+          "trino-iceberg-coordinator": {
+            "tier": "pods",
+            "x": 2,
+            "y": 2
+          },
+          "trino-iceberg-workers": {
+            "tier": "pods",
+            "x": 7,
+            "y": 2
+          },
+          "trino-iceberg-eks": {
+            "tier": "services",
+            "x": 2,
+            "y": 2
+          },
+          "trino-iceberg-iam": {
+            "tier": "services",
+            "x": 6,
+            "y": 2
+          },
+          "trino-iceberg-glue": {
+            "tier": "services",
+            "x": 10,
+            "y": 2
+          },
+          "trino-iceberg-data": {
+            "tier": "services",
+            "x": 14,
+            "y": 2
+          }
+        },
+        "groups": [
+          {
+            "kind": "cloud",
+            "label": "AWS account",
+            "provider": "aws",
+            "tier": [
+              "platform",
+              "pods",
+              "services"
+            ],
+            "nodes": [
+              "trino-iceberg-eks",
+              "trino-iceberg-ec2",
+              "trino-iceberg-coordinator",
+              "trino-iceberg-workers",
+              "trino-iceberg-iam",
+              "trino-iceberg-glue",
+              "trino-iceberg-data"
+            ]
+          },
+          {
+            "kind": "vpc",
+            "label": "Customer VPC for EKS workers",
+            "provider": "aws",
+            "tier": [
+              "platform",
+              "pods"
+            ],
+            "nodes": [
+              "trino-iceberg-ec2",
+              "trino-iceberg-coordinator",
+              "trino-iceberg-workers"
+            ]
+          },
+          {
+            "kind": "cluster",
+            "label": "EKS cluster (worker side)",
+            "provider": "k8s",
+            "tier": [
+              "platform",
+              "pods"
+            ],
+            "nodes": [
+              "trino-iceberg-ec2",
+              "trino-iceberg-coordinator",
+              "trino-iceberg-workers"
+            ]
+          },
+          {
+            "kind": "namespace",
+            "label": "Trino namespace",
+            "provider": "k8s",
+            "tier": [
+              "pods"
+            ],
+            "nodes": [
+              "trino-iceberg-coordinator",
+              "trino-iceberg-workers"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,1890 @@
+{
+  "name": "Apache Paimon primary-key tables: Flink updates and changelogs",
+  "description": "Traces how order updates arriving from Flink are merged by primary key, and compares snapshots with changelogs for downstream consumers.",
+  "reference": {
+    "objectives": [
+      "Trace how primary-key updates appear in sorted runs and snapshots.",
+      "Explain the roles played by merge-engine and changelog-producer.",
+      "Compare the storage units of Paimon's LSM with those of Hudi's CoW and MoR."
+    ],
+    "sources": [
+      {
+        "title": "Paimon 2.1 Primary-Key Table",
+        "url": "https://paimon.apache.org/docs/2.1/primary-key-table/"
+      },
+      {
+        "title": "Paimon 2.1 Merge Engines",
+        "url": "https://paimon.apache.org/docs/2.1/primary-key-table/merge-engine/"
+      },
+      {
+        "title": "Paimon 2.1 Changelog Producer",
+        "url": "https://paimon.apache.org/docs/2.1/primary-key-table/changelog-producer/"
+      },
+      {
+        "title": "Paimon 2.1 Compaction",
+        "url": "https://paimon.apache.org/docs/2.1/primary-key-table/compaction/"
+      },
+      {
+        "title": "Apache Hudi Concepts",
+        "url": "https://hudi.apache.org/docs/concepts/"
+      },
+      {
+        "title": "Paimon 2.1 Table Mode",
+        "url": "https://paimon.apache.org/docs/2.1/primary-key-table/table-mode/"
+      }
+    ]
+  },
+  "sources": [
+    "docs/reference-apache-paimon.md"
+  ],
+  "evidence": [
+    {
+      "type": "doc",
+      "ref": "docs/reference-apache-paimon.md#§1"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-apache-paimon.md#§2"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-apache-paimon.md#§3"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-apache-paimon.md#§4"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-apache-paimon.md#§5"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-apache-paimon.md#§6"
+    }
+  ],
+  "tiers": [
+    {
+      "id": "processing",
+      "label": "Table reads/writes and downstream",
+      "z": 1,
+      "origin": [
+        0,
+        0
+      ],
+      "size": [
+        16,
+        3
+      ]
+    },
+    {
+      "id": "lake",
+      "label": "Paimon primary-key table",
+      "z": 0,
+      "origin": [
+        2,
+        0
+      ],
+      "size": [
+        14,
+        3
+      ]
+    }
+  ],
+  "nodes": {
+    "source": {
+      "label": "Upstream order updates",
+      "kind": "external",
+      "tier": "processing",
+      "x": 0,
+      "y": 1.5,
+      "description": "Sends complete update rows for order_id=42.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apache-paimon.md#§1"
+        }
+      ]
+    },
+    "writer": {
+      "label": "Primary-key table writes",
+      "kind": "worker",
+      "tier": "processing",
+      "x": 4,
+      "y": 1.5,
+      "description": "Writes the same primary key to the same partition and bucket.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apache-paimon.md#§2"
+        }
+      ]
+    },
+    "reader": {
+      "label": "Snapshot read",
+      "kind": "service",
+      "tier": "processing",
+      "x": 10,
+      "y": 0.5,
+      "description": "Retrieves the logical rows of the selected snapshot.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apache-paimon.md#§2"
+        }
+      ]
+    },
+    "consumer": {
+      "label": "Stream consumer",
+      "kind": "external",
+      "tier": "processing",
+      "x": 15,
+      "y": 2.5,
+      "description": "Receives primary-key upserts or before/after changes.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apache-paimon.md#§4"
+        }
+      ]
+    },
+    "runs": {
+      "label": "Sorted runs in buckets",
+      "kind": "db",
+      "tier": "lake",
+      "x": 3,
+      "y": 1.5,
+      "description": "LSM storage unit whose sorted files may hold multiple versions.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apache-paimon.md#§2"
+        }
+      ]
+    },
+    "compact": {
+      "label": "LSM compaction",
+      "kind": "worker",
+      "tier": "lake",
+      "x": 7,
+      "y": 1.5,
+      "description": "Merges runs and combines rows with the same key using the merge-engine.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apache-paimon.md#§3"
+        }
+      ]
+    },
+    "snapshots": {
+      "label": "Committed snapshot",
+      "kind": "db",
+      "tier": "lake",
+      "x": 10,
+      "y": 0.3,
+      "description": "Fixes the set of files to be read.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apache-paimon.md#§2"
+        }
+      ]
+    },
+    "changelog": {
+      "label": "Changelog Producer",
+      "kind": "service",
+      "tier": "lake",
+      "x": 12,
+      "y": 2.4,
+      "description": "Determines which changes downstream can read, depending on the selected mode.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apache-paimon.md#§4"
+        }
+      ]
+    }
+  },
+  "links": [
+    {
+      "id": "ingest",
+      "from": "source",
+      "to": "writer",
+      "label": "Pass update rows with primary keys",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apache-paimon.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "flush",
+      "from": "writer",
+      "to": "runs",
+      "label": "Write sorted files",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apache-paimon.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "commit",
+      "from": "runs",
+      "to": "snapshots",
+      "label": "Commit file set",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apache-paimon.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "read-state",
+      "from": "snapshots",
+      "to": "reader",
+      "label": "Read logical rows",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apache-paimon.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "pick-runs",
+      "from": "runs",
+      "to": "compact",
+      "label": "Select overlapping runs",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apache-paimon.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "publish-compact",
+      "from": "compact",
+      "to": "snapshots",
+      "label": "Commit new file set",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apache-paimon.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "upsert",
+      "from": "snapshots",
+      "to": "consumer",
+      "label": "Read incremental upserts",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apache-paimon.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "lookup",
+      "from": "compact",
+      "to": "changelog",
+      "label": "Look up old values to generate before/after",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apache-paimon.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "deliver",
+      "from": "changelog",
+      "to": "consumer",
+      "label": "Read committed changes",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apache-paimon.md#§4"
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "state",
+      "label": "Update the snapshot for order 42",
+      "visual": "lsm",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apache-paimon.md#§2"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "commit",
+            "read-state"
+          ],
+          "note": "In the existing snapshot, order 42's status is open.",
+          "highlight": [
+            "v1"
+          ]
+        },
+        {
+          "links": [
+            "ingest",
+            "flush",
+            "commit"
+          ],
+          "note": "Store paid for the same key in a new run and commit it.",
+          "blocks": {
+            "previous": [
+              {
+                "id": "v1",
+                "label": "#42 · open",
+                "k": 0
+              }
+            ],
+            "incoming": [
+              {
+                "id": "v2",
+                "label": "#42 · paid",
+                "k": 1
+              }
+            ],
+            "output": []
+          },
+          "highlight": [
+            "v2"
+          ]
+        },
+        {
+          "links": [
+            "read-state"
+          ],
+          "note": "deduplicate returns paid, the latest row for key 42. Even while both input runs remain, there is only one logical row.",
+          "highlight": [
+            "v1",
+            "v2"
+          ]
+        },
+        {
+          "links": [
+            "pick-runs",
+            "publish-compact"
+          ],
+          "note": "Compaction merges the runs, and the new snapshot references the resulting files.",
+          "blocks": {
+            "previous": [],
+            "incoming": [],
+            "output": [
+              {
+                "id": "v3",
+                "label": "#42 · paid",
+                "k": 2,
+                "from": [
+                  "v1",
+                  "v2"
+                ]
+              }
+            ]
+          },
+          "highlight": [
+            "v3"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "changes",
+      "label": "Deliver the update to paid downstream",
+      "visual": "changes",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apache-paimon.md#§4"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "ingest",
+            "flush"
+          ],
+          "note": "The input is only the updated paid row. The existing open row is on the table side.",
+          "highlight": [
+            "after"
+          ]
+        },
+        {
+          "links": [
+            "commit",
+            "upsert"
+          ],
+          "note": "With none, the reader gets the paid upsert from an incremental snapshot, and downstream can replace the state for key 42. This does not provide a history of every input or complete before images.",
+          "blocks": {
+            "input": [
+              {
+                "id": "after",
+                "label": "+U paid",
+                "k": 1
+              }
+            ],
+            "none": [
+              {
+                "id": "upsert-only",
+                "label": "+U paid",
+                "k": 1,
+                "from": [
+                  "after"
+                ]
+              }
+            ],
+            "lookup": []
+          },
+          "highlight": [
+            "upsert-only"
+          ]
+        },
+        {
+          "links": [
+            "pick-runs",
+            "lookup",
+            "deliver"
+          ],
+          "note": "In the illustrated lookup configuration, lookup compaction reads the old value open and generates −U open and +U paid. The changes become readable after commit. The diagram does not enable the option that omits UPDATE_BEFORE.",
+          "blocks": {
+            "input": [
+              {
+                "id": "after",
+                "label": "+U paid",
+                "k": 1
+              }
+            ],
+            "none": [
+              {
+                "id": "upsert-only",
+                "label": "+U paid",
+                "k": 1
+              }
+            ],
+            "lookup": [
+              {
+                "id": "before",
+                "label": "−U open",
+                "k": 0
+              },
+              {
+                "id": "after-lookup",
+                "label": "+U paid",
+                "k": 1,
+                "from": [
+                  "after"
+                ]
+              }
+            ]
+          },
+          "highlight": [
+            "before",
+            "after-lookup"
+          ]
+        }
+      ]
+    }
+  ],
+  "requirements": [
+    {
+      "id": "BR-01",
+      "kind": "rule",
+      "title": "Get current state per key",
+      "text": "The latest complete order row can be read per key.",
+      "links": [
+        "commit",
+        "read-state"
+      ],
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apache-paimon.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "BR-02",
+      "kind": "usecase",
+      "title": "Choose downstream update format",
+      "text": "Choose which changes to provide depending on whether downstream can handle overwrites alone or needs retractions of old values.",
+      "links": [
+        "upsert",
+        "lookup",
+        "deliver"
+      ],
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apache-paimon.md#§4"
+        }
+      ]
+    }
+  ],
+  "unknowns": [
+    {
+      "id": "UNK-01",
+      "text": "Actual arrival order vs. business order, storage mode, downstream update requirements, and compaction timing in the real environment are unverified.",
+      "refs": [
+        "writer",
+        "compact",
+        "consumer"
+      ]
+    }
+  ],
+  "implementations": [
+    {
+      "id": "flink-paimon",
+      "label": "Flink SQL / Paimon filesystem catalog",
+      "description": "An example that creates a Paimon primary-key table on a local Flink SQL cluster and exercises updates, batch reads, and streaming reads.",
+      "sources": [
+        {
+          "title": "Paimon 2.1 Primary-Key Table",
+          "url": "https://paimon.apache.org/docs/2.1/primary-key-table/"
+        },
+        {
+          "title": "Paimon 2.1 Changelog Producer",
+          "url": "https://paimon.apache.org/docs/2.1/primary-key-table/changelog-producer/"
+        },
+        {
+          "title": "Paimon 2.1 Compaction",
+          "url": "https://paimon.apache.org/docs/2.1/primary-key-table/compaction/"
+        },
+        {
+          "title": "Flink Quick Start",
+          "url": "https://paimon.apache.org/docs/2.1/flink/quick-start/"
+        },
+        {
+          "title": "Understand Files",
+          "url": "https://paimon.apache.org/docs/2.1/learn-paimon/understand-files/"
+        }
+      ],
+      "nodes": {
+        "flink-paimon-host": {
+          "label": "Local machine",
+          "kind": "host",
+          "tier": "processing",
+          "x": 2,
+          "y": 0,
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apache-paimon.md#§7"
+            }
+          ]
+        },
+        "flink-paimon-jobmanager": {
+          "label": "Flink JobManager",
+          "kind": "scheduler",
+          "tier": "processing",
+          "x": 2,
+          "y": 0,
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apache-paimon.md#§7"
+            }
+          ]
+        },
+        "flink-paimon-taskmanager": {
+          "label": "Flink TaskManager",
+          "kind": "host",
+          "tier": "processing",
+          "x": 2,
+          "y": 0,
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apache-paimon.md#§7"
+            }
+          ]
+        },
+        "flink-paimon-warehouse": {
+          "label": "Local filesystem warehouse",
+          "kind": "service",
+          "tier": "processing",
+          "x": 2,
+          "y": 0,
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apache-paimon.md#§7"
+            }
+          ]
+        },
+        "flink-paimon-source": {
+          "label": "Test INSERTs from Flink SQL Client",
+          "kind": "external",
+          "tier": "processing",
+          "x": 0,
+          "y": 1.5,
+          "description": "Inputs multiple updates for the same order key.",
+          "realizes": [
+            "source"
+          ],
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apache-paimon.md#§7"
+            }
+          ]
+        },
+        "flink-paimon-sink": {
+          "label": "Flink SQL・Paimon Sink",
+          "kind": "worker",
+          "tier": "processing",
+          "x": 4,
+          "y": 1.5,
+          "description": "Writes to partitions and buckets using the Paimon connector.",
+          "realizes": [
+            "writer"
+          ],
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apache-paimon.md#§7"
+            }
+          ]
+        },
+        "flink-paimon-reader": {
+          "label": "Flink batch read",
+          "kind": "service",
+          "tier": "processing",
+          "x": 10,
+          "y": 0.5,
+          "description": "Checks the logical rows of the selected snapshot.",
+          "realizes": [
+            "reader"
+          ],
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apache-paimon.md#§7"
+            }
+          ]
+        },
+        "flink-paimon-consumer": {
+          "label": "Flink streaming SELECT",
+          "kind": "external",
+          "tier": "processing",
+          "x": 15,
+          "y": 2.5,
+          "description": "Receives generated updates incrementally.",
+          "realizes": [
+            "consumer"
+          ],
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apache-paimon.md#§7"
+            }
+          ]
+        },
+        "flink-paimon-runs": {
+          "label": "Bucket files in the warehouse",
+          "kind": "file",
+          "tier": "lake",
+          "x": 3,
+          "y": 1.5,
+          "description": "Holds the table's sorted runs.",
+          "realizes": [
+            "runs"
+          ],
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apache-paimon.md#§7"
+            }
+          ]
+        },
+        "flink-paimon-compact": {
+          "label": "Paimon compaction",
+          "kind": "worker",
+          "tier": "lake",
+          "x": 7,
+          "y": 1.5,
+          "description": "Consolidates updates for the same key.",
+          "realizes": [
+            "compact"
+          ],
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apache-paimon.md#§7"
+            }
+          ]
+        },
+        "flink-paimon-snapshot": {
+          "label": "Snapshot metadata in the warehouse",
+          "kind": "file",
+          "tier": "lake",
+          "x": 10,
+          "y": 0.3,
+          "description": "Records the committed set of files.",
+          "realizes": [
+            "snapshots"
+          ],
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apache-paimon.md#§7"
+            }
+          ]
+        },
+        "flink-paimon-changes": {
+          "label": "Paimon lookup changelog",
+          "kind": "service",
+          "tier": "lake",
+          "x": 12,
+          "y": 2.4,
+          "description": "The illustrated `lookup` configuration uses the old value to emit before and after changes. The changelog becomes readable after lookup compaction commits.",
+          "realizes": [
+            "changelog"
+          ],
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apache-paimon.md#§7"
+            }
+          ]
+        },
+        "flink-paimon-config": {
+          "label": "Paimon filesystem catalog configuration",
+          "kind": "catalog",
+          "tier": "processing",
+          "x": 7,
+          "y": 2.5,
+          "description": "Specifies the warehouse with `CREATE CATALOG`.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apache-paimon.md#§7"
+            }
+          ]
+        }
+      },
+      "links": [
+        {
+          "id": "flink-paimon-schedule",
+          "from": "flink-paimon-jobmanager",
+          "to": "flink-paimon-taskmanager",
+          "label": "Schedule tasks",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apache-paimon.md#§7"
+            }
+          ]
+        },
+        {
+          "id": "flink-paimon-run-sink",
+          "from": "flink-paimon-taskmanager",
+          "to": "flink-paimon-sink",
+          "label": "Run sink",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apache-paimon.md#§7"
+            }
+          ]
+        },
+        {
+          "id": "flink-paimon-run-read",
+          "from": "flink-paimon-taskmanager",
+          "to": "flink-paimon-reader",
+          "label": "Run batch reader",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apache-paimon.md#§7"
+            }
+          ]
+        },
+        {
+          "id": "flink-paimon-run-stream",
+          "from": "flink-paimon-taskmanager",
+          "to": "flink-paimon-consumer",
+          "label": "Run streaming reader",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apache-paimon.md#§7"
+            }
+          ]
+        },
+        {
+          "id": "flink-paimon-warehouse-write",
+          "from": "flink-paimon-sink",
+          "to": "flink-paimon-warehouse",
+          "label": "Write warehouse",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apache-paimon.md#§7"
+            }
+          ]
+        },
+        {
+          "id": "flink-paimon-warehouse-read",
+          "from": "flink-paimon-reader",
+          "to": "flink-paimon-warehouse",
+          "label": "Read warehouse",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apache-paimon.md#§7"
+            }
+          ]
+        },
+        {
+          "id": "flink-paimon-select-warehouse",
+          "from": "flink-paimon-config",
+          "to": "flink-paimon-sink",
+          "label": "Select catalog and storage location",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apache-paimon.md#§7"
+            }
+          ]
+        },
+        {
+          "id": "flink-paimon-select-reader",
+          "from": "flink-paimon-config",
+          "to": "flink-paimon-reader",
+          "label": "Resolve the same table",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apache-paimon.md#§7"
+            }
+          ]
+        }
+      ],
+      "groups": [
+        {
+          "kind": "datacenter",
+          "label": "Local machine",
+          "provider": "onprem",
+          "tier": [
+            "processes",
+            "host"
+          ],
+          "nodes": [
+            "flink-paimon-host",
+            "flink-paimon-jobmanager",
+            "flink-paimon-taskmanager",
+            "flink-paimon-warehouse",
+            "flink-paimon-sink",
+            "flink-paimon-reader",
+            "flink-paimon-runs",
+            "flink-paimon-compact",
+            "flink-paimon-snapshot",
+            "flink-paimon-changes",
+            "flink-paimon-config"
+          ]
+        }
+      ],
+      "layout2d": {
+        "tiers": [
+          {
+            "id": "local",
+            "label": "Local execution",
+            "z": 0,
+            "size": [
+              24,
+              14
+            ]
+          }
+        ],
+        "nodes": {
+          "flink-paimon-host": {
+            "tier": "local",
+            "x": 2,
+            "y": 1
+          },
+          "flink-paimon-jobmanager": {
+            "tier": "local",
+            "x": 6,
+            "y": 1
+          },
+          "flink-paimon-taskmanager": {
+            "tier": "local",
+            "x": 10,
+            "y": 1
+          },
+          "flink-paimon-warehouse": {
+            "tier": "local",
+            "x": 14,
+            "y": 1
+          },
+          "flink-paimon-source": {
+            "tier": "local",
+            "x": 18,
+            "y": 1
+          },
+          "flink-paimon-sink": {
+            "tier": "local",
+            "x": 2,
+            "y": 5
+          },
+          "flink-paimon-reader": {
+            "tier": "local",
+            "x": 6,
+            "y": 5
+          },
+          "flink-paimon-consumer": {
+            "tier": "local",
+            "x": 10,
+            "y": 5
+          },
+          "flink-paimon-runs": {
+            "tier": "local",
+            "x": 14,
+            "y": 5
+          },
+          "flink-paimon-compact": {
+            "tier": "local",
+            "x": 18,
+            "y": 5
+          },
+          "flink-paimon-snapshot": {
+            "tier": "local",
+            "x": 2,
+            "y": 9
+          },
+          "flink-paimon-changes": {
+            "tier": "local",
+            "x": 6,
+            "y": 9
+          },
+          "flink-paimon-config": {
+            "tier": "local",
+            "x": 10,
+            "y": 9
+          }
+        },
+        "groups": [
+          {
+            "kind": "datacenter",
+            "label": "Local host",
+            "tier": "local",
+            "nodes": [
+              "flink-paimon-host",
+              "flink-paimon-jobmanager",
+              "flink-paimon-taskmanager",
+              "flink-paimon-warehouse",
+              "flink-paimon-source",
+              "flink-paimon-sink",
+              "flink-paimon-reader",
+              "flink-paimon-consumer",
+              "flink-paimon-runs",
+              "flink-paimon-compact",
+              "flink-paimon-snapshot",
+              "flink-paimon-changes",
+              "flink-paimon-config"
+            ]
+          }
+        ]
+      },
+      "layout3d": {
+        "tiers": [
+          {
+            "id": "processes",
+            "label": "Processes and jobs",
+            "z": 1,
+            "size": [
+              24,
+              6
+            ]
+          },
+          {
+            "id": "host",
+            "label": "Local host and files",
+            "z": 0,
+            "size": [
+              24,
+              6
+            ]
+          }
+        ],
+        "nodes": {
+          "flink-paimon-host": {
+            "tier": "host",
+            "x": 2,
+            "y": 1
+          },
+          "flink-paimon-jobmanager": {
+            "tier": "processes",
+            "x": 6,
+            "y": 1
+          },
+          "flink-paimon-taskmanager": {
+            "tier": "processes",
+            "x": 10,
+            "y": 1
+          },
+          "flink-paimon-warehouse": {
+            "tier": "host",
+            "x": 14,
+            "y": 1
+          },
+          "flink-paimon-source": {
+            "tier": "processes",
+            "x": 18,
+            "y": 1
+          },
+          "flink-paimon-sink": {
+            "tier": "processes",
+            "x": 2,
+            "y": 4
+          },
+          "flink-paimon-reader": {
+            "tier": "processes",
+            "x": 6,
+            "y": 4
+          },
+          "flink-paimon-consumer": {
+            "tier": "processes",
+            "x": 10,
+            "y": 4
+          },
+          "flink-paimon-runs": {
+            "tier": "host",
+            "x": 14,
+            "y": 4
+          },
+          "flink-paimon-compact": {
+            "tier": "processes",
+            "x": 18,
+            "y": 4
+          },
+          "flink-paimon-snapshot": {
+            "tier": "host",
+            "x": 2,
+            "y": 7
+          },
+          "flink-paimon-changes": {
+            "tier": "processes",
+            "x": 6,
+            "y": 7
+          },
+          "flink-paimon-config": {
+            "tier": "processes",
+            "x": 10,
+            "y": 7
+          }
+        },
+        "groups": [
+          {
+            "kind": "datacenter",
+            "label": "Local host",
+            "tier": [
+              "processes",
+              "host"
+            ],
+            "nodes": [
+              "flink-paimon-host",
+              "flink-paimon-jobmanager",
+              "flink-paimon-taskmanager",
+              "flink-paimon-warehouse",
+              "flink-paimon-source",
+              "flink-paimon-sink",
+              "flink-paimon-reader",
+              "flink-paimon-consumer",
+              "flink-paimon-runs",
+              "flink-paimon-compact",
+              "flink-paimon-snapshot",
+              "flink-paimon-changes",
+              "flink-paimon-config"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "aws-emr-ec2",
+      "label": "AWS：EMR on EC2 / Flink・Paimon",
+      "description": "An example of adding the Paimon connector to Flink on YARN in EMR on EC2, and operating a primary-key table with a filesystem catalog using an S3 warehouse.",
+      "sources": [
+        {
+          "title": "Apache Flink on Amazon EMR",
+          "url": "https://docs.aws.amazon.com/emr/latest/ReleaseGuide/emr-flink.html"
+        },
+        {
+          "title": "Working with Flink jobs in Amazon EMR",
+          "url": "https://docs.aws.amazon.com/emr/latest/ReleaseGuide/flink-jobs.html"
+        },
+        {
+          "title": "Paimon 2.1 Flink Installation",
+          "url": "https://paimon.apache.org/docs/2.1/flink/installation/"
+        },
+        {
+          "title": "Paimon 2.1 Filesystems",
+          "url": "https://paimon.apache.org/docs/2.1/maintenance/filesystems/"
+        },
+        {
+          "title": "Paimon 2.1 Compaction",
+          "url": "https://paimon.apache.org/docs/2.1/primary-key-table/compaction/"
+        },
+        {
+          "title": "Flink 1.20 Amazon S3",
+          "url": "https://nightlies.apache.org/flink/flink-docs-release-1.20/docs/deployment/filesystems/s3/"
+        },
+        {
+          "title": "AWS shared responsibility",
+          "url": "https://docs.aws.amazon.com/wellarchitected/latest/security-pillar/shared-responsibility.html"
+        }
+      ],
+      "tiers": [
+        {
+          "id": "management",
+          "label": "Cluster management and table registration",
+          "z": 2,
+          "size": [
+            20,
+            4
+          ]
+        },
+        {
+          "id": "compute",
+          "label": "Job execution",
+          "z": 1,
+          "size": [
+            20,
+            4
+          ]
+        },
+        {
+          "id": "storage",
+          "label": "Persistent table storage",
+          "z": 0,
+          "size": [
+            20,
+            4
+          ]
+        }
+      ],
+      "groups": [
+        {
+          "kind": "cloud",
+          "label": "AWS account",
+          "provider": "aws",
+          "tier": [
+            "management",
+            "compute",
+            "storage"
+          ],
+          "nodes": [
+            "aws-emr-control",
+            "aws-emr-host",
+            "aws-emr-jobmanager",
+            "aws-emr-writer",
+            "aws-emr-reader",
+            "aws-emr-warehouse",
+            "aws-emr-runs",
+            "aws-emr-snapshot",
+            "aws-emr-changes",
+            "aws-emr-checkpoint"
+          ]
+        },
+        {
+          "kind": "cluster",
+          "label": "EMR on EC2 cluster",
+          "tier": "compute",
+          "nodes": [
+            "aws-emr-host",
+            "aws-emr-jobmanager",
+            "aws-emr-writer",
+            "aws-emr-reader"
+          ]
+        }
+      ],
+      "nodes": {
+        "aws-emr-control": {
+          "label": "Amazon EMR",
+          "svc": "emr",
+          "kind": "service",
+          "tier": "management",
+          "x": 2,
+          "y": 1.5,
+          "description": "Creates and manages EC2 clusters and accepts steps for job submission.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the EMR service; the customer configures clusters and steps."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apache-paimon.md#§8"
+            }
+          ]
+        },
+        "aws-emr-host": {
+          "label": "Amazon EC2 / YARN",
+          "svc": "ec2",
+          "kind": "host",
+          "tier": "compute",
+          "x": 17,
+          "y": 1.5,
+          "description": "On EMR's EC2 nodes, YARN allocates execution resources to applications.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the EC2 infrastructure; the customer manages the cluster, guest OS, and software."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apache-paimon.md#§8"
+            }
+          ]
+        },
+        "aws-emr-source": {
+          "label": "Test input of order updates",
+          "kind": "external",
+          "tier": "management",
+          "x": 13,
+          "y": 1.5,
+          "realizes": [
+            "source"
+          ],
+          "description": "Test input from upstream containing order keys and update rows.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apache-paimon.md#§8"
+            }
+          ]
+        },
+        "aws-emr-jobmanager": {
+          "label": "Flink JobManager",
+          "kind": "scheduler",
+          "tier": "compute",
+          "x": 3,
+          "y": 1.5,
+          "description": "Coordinates Flink jobs on YARN and assigns tasks to TaskManagers.",
+          "management": {
+            "type": "customer",
+            "scope": "The customer manages jobs and Flink runtime configuration."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apache-paimon.md#§8"
+            }
+          ]
+        },
+        "aws-emr-writer": {
+          "label": "Flink / Paimon Sink",
+          "kind": "worker",
+          "tier": "compute",
+          "x": 8,
+          "y": 1,
+          "realizes": [
+            "writer",
+            "compact"
+          ],
+          "description": "Writes by primary key on TaskManagers and merges sorted runs in the sink's compaction process.",
+          "management": {
+            "type": "customer",
+            "scope": "The customer manages jobs and Paimon connector configuration."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apache-paimon.md#§8"
+            }
+          ]
+        },
+        "aws-emr-reader": {
+          "label": "Flink / Paimon Source",
+          "kind": "worker",
+          "tier": "compute",
+          "x": 13,
+          "y": 1,
+          "realizes": [
+            "reader",
+            "consumer"
+          ],
+          "description": "Runs batch snapshot reads and streaming incremental reads, each separately, on TaskManagers.",
+          "management": {
+            "type": "customer",
+            "scope": "The customer manages jobs and Paimon connector configuration."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apache-paimon.md#§8"
+            }
+          ]
+        },
+        "aws-emr-warehouse": {
+          "label": "Amazon S3 / warehouse",
+          "svc": "s3",
+          "kind": "db",
+          "tier": "storage",
+          "x": 2,
+          "y": 1.5,
+          "description": "Shared storage for the Paimon filesystem catalog and tables.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the S3 infrastructure; the customer manages data and access permissions."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apache-paimon.md#§8"
+            }
+          ]
+        },
+        "aws-emr-runs": {
+          "label": "Sorted runs in buckets",
+          "kind": "file",
+          "tier": "storage",
+          "x": 6,
+          "y": 1.5,
+          "realizes": [
+            "runs"
+          ],
+          "description": "Holds key-sorted files within the table on S3.",
+          "management": {
+            "type": "customer",
+            "scope": "The customer manages table data and retention policy."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apache-paimon.md#§8"
+            }
+          ]
+        },
+        "aws-emr-snapshot": {
+          "label": "Paimon Snapshot",
+          "kind": "file",
+          "tier": "storage",
+          "x": 10,
+          "y": 1.5,
+          "realizes": [
+            "snapshots"
+          ],
+          "description": "Stores on S3 the metadata indicating committed Manifests and file sets.",
+          "management": {
+            "type": "customer",
+            "scope": "The customer manages metadata and retention policy."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apache-paimon.md#§8"
+            }
+          ]
+        },
+        "aws-emr-changes": {
+          "label": "lookup Changelog",
+          "kind": "file",
+          "tier": "storage",
+          "x": 14,
+          "y": 1.5,
+          "realizes": [
+            "changelog"
+          ],
+          "description": "Stores on S3 the change files produced by the sink's lookup compaction.",
+          "management": {
+            "type": "customer",
+            "scope": "The customer manages change files and retention policy."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apache-paimon.md#§8"
+            }
+          ]
+        },
+        "aws-emr-checkpoint": {
+          "label": "Amazon S3 / Flink checkpoints",
+          "svc": "s3",
+          "kind": "db",
+          "tier": "storage",
+          "x": 19,
+          "y": 1.5,
+          "description": "Flink job-state checkpoints are stored in an S3 prefix separate from the Paimon warehouse.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the S3 infrastructure; the customer manages checkpoints and access permissions."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apache-paimon.md#§8"
+            }
+          ]
+        }
+      },
+      "links": [
+        {
+          "id": "aws-emr-provision",
+          "from": "aws-emr-control",
+          "to": "aws-emr-host",
+          "label": "Create and manage cluster",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apache-paimon.md#§8"
+            }
+          ]
+        },
+        {
+          "id": "aws-emr-start-yarn",
+          "from": "aws-emr-control",
+          "to": "aws-emr-jobmanager",
+          "label": "Start Flink YARN session",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apache-paimon.md#§8"
+            }
+          ]
+        },
+        {
+          "id": "aws-emr-assign-writer",
+          "from": "aws-emr-jobmanager",
+          "to": "aws-emr-writer",
+          "label": "Assign sink tasks",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apache-paimon.md#§8"
+            }
+          ]
+        },
+        {
+          "id": "aws-emr-assign-reader",
+          "from": "aws-emr-jobmanager",
+          "to": "aws-emr-reader",
+          "label": "Assign source tasks",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apache-paimon.md#§8"
+            }
+          ]
+        },
+        {
+          "id": "aws-emr-read-catalog",
+          "from": "aws-emr-reader",
+          "to": "aws-emr-warehouse",
+          "label": "Resolve table via filesystem catalog",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apache-paimon.md#§8"
+            }
+          ]
+        },
+        {
+          "id": "aws-emr-write-catalog",
+          "from": "aws-emr-writer",
+          "to": "aws-emr-warehouse",
+          "label": "Reference filesystem catalog warehouse",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apache-paimon.md#§8"
+            }
+          ]
+        },
+        {
+          "id": "aws-emr-save-state",
+          "from": "aws-emr-jobmanager",
+          "to": "aws-emr-checkpoint",
+          "label": "Coordinate and complete checkpoints",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apache-paimon.md#§8"
+            }
+          ]
+        },
+        {
+          "id": "aws-emr-write-snapshot",
+          "from": "aws-emr-writer",
+          "to": "aws-emr-snapshot",
+          "label": "Commit version corresponding to checkpoint",
+          "realizes": [
+            "commit"
+          ],
+          "replace": true,
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apache-paimon.md#§8"
+            }
+          ]
+        },
+        {
+          "id": "aws-emr-lookup",
+          "from": "aws-emr-writer",
+          "to": "aws-emr-changes",
+          "label": "Look up old values and write change files",
+          "realizes": [
+            "lookup"
+          ],
+          "replace": true,
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apache-paimon.md#§8"
+            }
+          ]
+        }
+      ],
+      "layout3d": {
+        "tiers": [
+          {
+            "id": "apps",
+            "label": "Running jobs",
+            "z": 1,
+            "size": [
+              12,
+              3
+            ]
+          },
+          {
+            "id": "cluster",
+            "label": "EMR EC2 / YARN",
+            "z": 0,
+            "size": [
+              12,
+              3
+            ]
+          },
+          {
+            "id": "services",
+            "label": "AWS managed services and data",
+            "z": 0,
+            "origin": [
+              15,
+              0
+            ],
+            "size": [
+              24,
+              3
+            ]
+          },
+          {
+            "id": "outside",
+            "label": "External",
+            "kind": "origin",
+            "z": 0,
+            "origin": [
+              -5,
+              0
+            ],
+            "size": [
+              2,
+              3
+            ]
+          }
+        ],
+        "nodes": {
+          "aws-emr-host": {
+            "tier": "cluster",
+            "x": 5,
+            "y": 1.5
+          },
+          "aws-emr-jobmanager": {
+            "tier": "apps",
+            "x": 1,
+            "y": 1.5
+          },
+          "aws-emr-writer": {
+            "tier": "apps",
+            "x": 5,
+            "y": 1.5
+          },
+          "aws-emr-reader": {
+            "tier": "apps",
+            "x": 9,
+            "y": 1.5
+          },
+          "aws-emr-control": {
+            "tier": "services",
+            "x": 2,
+            "y": 1.5
+          },
+          "aws-emr-warehouse": {
+            "tier": "services",
+            "x": 6,
+            "y": 1.5
+          },
+          "aws-emr-runs": {
+            "tier": "services",
+            "x": 10,
+            "y": 1.5
+          },
+          "aws-emr-snapshot": {
+            "tier": "services",
+            "x": 14,
+            "y": 1.5
+          },
+          "aws-emr-changes": {
+            "tier": "services",
+            "x": 18,
+            "y": 1.5
+          },
+          "aws-emr-checkpoint": {
+            "tier": "services",
+            "x": 22,
+            "y": 1.5
+          },
+          "aws-emr-source": {
+            "tier": "outside",
+            "x": 0,
+            "y": 1.5
+          }
+        },
+        "groups": [
+          {
+            "kind": "cloud",
+            "label": "AWS account",
+            "provider": "aws",
+            "tier": [
+              "apps",
+              "cluster",
+              "services"
+            ],
+            "nodes": [
+              "aws-emr-host",
+              "aws-emr-jobmanager",
+              "aws-emr-writer",
+              "aws-emr-reader",
+              "aws-emr-control",
+              "aws-emr-warehouse",
+              "aws-emr-runs",
+              "aws-emr-snapshot",
+              "aws-emr-changes",
+              "aws-emr-checkpoint"
+            ]
+          },
+          {
+            "kind": "cluster",
+            "label": "EMR on EC2 cluster",
+            "tier": [
+              "apps",
+              "cluster"
+            ],
+            "nodes": [
+              "aws-emr-host",
+              "aws-emr-jobmanager",
+              "aws-emr-writer",
+              "aws-emr-reader"
+            ]
+          }
+        ]
+      },
+      "layout2d": {
+        "tiers": [
+          {
+            "id": "diagram",
+            "label": "Implementation architecture",
+            "z": 0,
+            "size": [
+              27,
+              14
+            ]
+          }
+        ],
+        "nodes": {
+          "aws-emr-host": {
+            "tier": "diagram",
+            "x": 7,
+            "y": 4
+          },
+          "aws-emr-jobmanager": {
+            "tier": "diagram",
+            "x": 3,
+            "y": 7
+          },
+          "aws-emr-writer": {
+            "tier": "diagram",
+            "x": 7,
+            "y": 7
+          },
+          "aws-emr-reader": {
+            "tier": "diagram",
+            "x": 11,
+            "y": 7
+          },
+          "aws-emr-control": {
+            "tier": "diagram",
+            "x": 16,
+            "y": 1
+          },
+          "aws-emr-warehouse": {
+            "tier": "diagram",
+            "x": 20,
+            "y": 1
+          },
+          "aws-emr-runs": {
+            "tier": "diagram",
+            "x": 24,
+            "y": 1
+          },
+          "aws-emr-snapshot": {
+            "tier": "diagram",
+            "x": 16,
+            "y": 5
+          },
+          "aws-emr-changes": {
+            "tier": "diagram",
+            "x": 20,
+            "y": 5
+          },
+          "aws-emr-checkpoint": {
+            "tier": "diagram",
+            "x": 24,
+            "y": 5
+          },
+          "aws-emr-source": {
+            "tier": "diagram",
+            "x": -1,
+            "y": 7
+          }
+        },
+        "groups": [
+          {
+            "kind": "cloud",
+            "label": "AWS account",
+            "provider": "aws",
+            "tier": "diagram",
+            "x0": 1,
+            "y0": -1,
+            "x1": 26,
+            "y1": 11,
+            "nodes": [
+              "aws-emr-host",
+              "aws-emr-jobmanager",
+              "aws-emr-writer",
+              "aws-emr-reader",
+              "aws-emr-control",
+              "aws-emr-warehouse",
+              "aws-emr-runs",
+              "aws-emr-snapshot",
+              "aws-emr-changes",
+              "aws-emr-checkpoint"
+            ]
+          },
+          {
+            "kind": "cluster",
+            "label": "EMR on EC2 cluster",
+            "tier": "diagram",
+            "x0": 1.4,
+            "y0": 3,
+            "x1": 13,
+            "y1": 9,
+            "nodes": [
+              "aws-emr-host",
+              "aws-emr-jobmanager",
+              "aws-emr-writer",
+              "aws-emr-reader"
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "gates": {
+    "maxDrift": 0,
+    "maxHigh": 0
+  },
+  "blocks": [
+    {
+      "id": "lsm",
+      "title": "Sorted runs and merge for order 42",
+      "note": "Shows the files visible from the current snapshot.",
+      "legend": {
+        "0": "Previous version",
+        "1": "New version",
+        "2": "Merged output"
+      },
+      "lanes": [
+        {
+          "id": "previous",
+          "label": "Existing run",
+          "node": "runs"
+        },
+        {
+          "id": "incoming",
+          "label": "New run",
+          "node": "runs"
+        },
+        {
+          "id": "output",
+          "label": "Compaction output",
+          "node": "compact"
+        }
+      ],
+      "items": {
+        "previous": [
+          {
+            "id": "v1",
+            "label": "#42 · open",
+            "k": 0
+          }
+        ],
+        "incoming": [],
+        "output": []
+      }
+    },
+    {
+      "id": "changes",
+      "title": "Read the same change with none and lookup",
+      "note": "Compares the two settings side by side.",
+      "legend": {
+        "0": "Before the update",
+        "1": "After the update"
+      },
+      "lanes": [
+        {
+          "id": "input",
+          "label": "Input",
+          "node": "source"
+        },
+        {
+          "id": "none",
+          "label": "none",
+          "node": "snapshots"
+        },
+        {
+          "id": "lookup",
+          "label": "lookup",
+          "node": "changelog"
+        }
+      ],
+      "items": {
+        "input": [
+          {
+            "id": "after",
+            "label": "+U paid",
+            "k": 1
+          }
+        ],
+        "none": [],
+        "lookup": []
+      }
+    }
+  ]
+}

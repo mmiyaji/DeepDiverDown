@@ -1,0 +1,996 @@
+{
+  "name": "Flink: Operations on Kubernetes",
+  "description": "Traces native Kubernetes Application mode, the Flink Kubernetes Operator, Kubernetes HA, and resuming from checkpoints end to end.",
+  "reference": {
+    "objectives": [
+      "Explain how the JobManager Deployment and TaskManager Pods are created.",
+      "Distinguish the Operator's role of keeping the Flink cluster in its declared state from Flink's own ResourceManager.",
+      "Connect the HA ConfigMap and storage directory with recovery from checkpoints."
+    ],
+    "sources": [
+      {
+        "title": "Flink · Native Kubernetes",
+        "url": "https://nightlies.apache.org/flink/flink-docs-stable/docs/deployment/resource-providers/native_kubernetes/"
+      },
+      {
+        "title": "Flink Kubernetes Operator · Overview",
+        "url": "https://nightlies.apache.org/flink/flink-kubernetes-operator-docs-stable/docs/concepts/overview/"
+      },
+      {
+        "title": "Flink Kubernetes Operator 1.16 · Job Management",
+        "url": "https://nightlies.apache.org/flink/flink-kubernetes-operator-docs-release-1.16/docs/managing/job-management/"
+      },
+      {
+        "title": "Flink · Kubernetes HA Services",
+        "url": "https://nightlies.apache.org/flink/flink-docs-stable/docs/deployment/ha/kubernetes_ha/"
+      },
+      {
+        "title": "Flink · Checkpointing",
+        "url": "https://nightlies.apache.org/flink/flink-docs-stable/docs/dev/datastream/fault-tolerance/checkpointing/"
+      },
+      {
+        "title": "Amazon EKS managed node groups",
+        "url": "https://docs.aws.amazon.com/eks/latest/userguide/managed-node-groups.html"
+      },
+      {
+        "title": "IAM roles for service accounts",
+        "url": "https://docs.aws.amazon.com/eks/latest/userguide/iam-roles-for-service-accounts.html"
+      }
+    ]
+  },
+  "sources": [
+    "docs/reference-flink-kubernetes-operations.md"
+  ],
+  "evidence": [
+    {
+      "type": "doc",
+      "ref": "docs/reference-flink-kubernetes-operations.md#§1"
+    }
+  ],
+  "tiers": [
+    {
+      "id": "control",
+      "label": "Declaration and control",
+      "z": 1,
+      "size": [
+        28,
+        3
+      ]
+    },
+    {
+      "id": "run",
+      "label": "Flink cluster and recovery data",
+      "z": 0,
+      "size": [
+        28,
+        6
+      ]
+    }
+  ],
+  "nodes": {
+    "client": {
+      "label": "kubectl・Helm",
+      "kind": "client",
+      "tier": "control",
+      "x": 0,
+      "y": 1.5,
+      "replicas": 2,
+      "description": "Used to install the Operator and apply Flink custom resources.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-flink-kubernetes-operations.md#§4"
+        }
+      ]
+    },
+    "api": {
+      "label": "Kubernetes API",
+      "kind": "service",
+      "tier": "control",
+      "x": 7,
+      "y": 1.5,
+      "replicas": 2,
+      "description": "The interface through which Flink and the Operator create and watch Deployments, Pods, ConfigMaps, and Services.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-flink-kubernetes-operations.md#§2"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-flink-kubernetes-operations.md#§4"
+        }
+      ]
+    },
+    "operator": {
+      "label": "Flink Kubernetes Operator",
+      "kind": "scheduler",
+      "tier": "control",
+      "x": 15,
+      "y": 1.5,
+      "replicas": 2,
+      "description": "Continuously reconciles the actual cluster with the declared applications. Manages startup, shutdown, upgrades, and automatic restart and recovery.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-flink-kubernetes-operations.md#§4"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-flink-kubernetes-operations.md#§6"
+        }
+      ]
+    },
+    "jm": {
+      "label": "JobManager（Deployment）",
+      "kind": "service",
+      "tier": "run",
+      "x": 2,
+      "y": 1.5,
+      "replicas": 2,
+      "description": "A Deployment named by `kubernetes.cluster-id`, with restart policy `Always`. In application mode, this is where main() runs.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-flink-kubernetes-operations.md#§2"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-flink-kubernetes-operations.md#§3"
+        }
+      ]
+    },
+    "tm": {
+      "label": "TaskManager Pod",
+      "kind": "worker",
+      "tier": "run",
+      "x": 10,
+      "y": 1.5,
+      "parallel": "N",
+      "description": "Requested by the ResourceManager through the Kubernetes API, with restart policy `Never`. Idle Pods are released according to resourcemanager.taskmanager-timeout.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-flink-kubernetes-operations.md#§2"
+        }
+      ]
+    },
+    "haconfig": {
+      "label": "HA ConfigMap",
+      "kind": "catalog",
+      "tier": "run",
+      "x": 18,
+      "y": 1.5,
+      "replicas": 2,
+      "description": "Holds pointers to recovery metadata. It has no owner reference, so it remains even after the Deployment is deleted.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-flink-kubernetes-operations.md#§5"
+        }
+      ]
+    },
+    "hastore": {
+      "label": "HA storage (high-availability.storageDir)",
+      "kind": "db",
+      "tier": "run",
+      "x": 25,
+      "y": 1.5,
+      "replicas": 2,
+      "description": "The actual metadata needed to recover the JobManager. Specify an s3:// or hdfs:// path.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-flink-kubernetes-operations.md#§5"
+        }
+      ]
+    },
+    "snap": {
+      "label": "Checkpoints and savepoints",
+      "kind": "db",
+      "tier": "run",
+      "x": 25,
+      "y": 4.5,
+      "replicas": 2,
+      "description": "State used for recovery. externalized-checkpoint-retention applies to externalized checkpoints, not to savepoints.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-flink-kubernetes-operations.md#§6"
+        }
+      ]
+    }
+  },
+  "links": [
+    {
+      "id": "apply",
+      "from": "client",
+      "to": "api",
+      "label": "Applies resources",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-flink-kubernetes-operations.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "watch",
+      "from": "api",
+      "to": "operator",
+      "label": "Notifies of changes",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-flink-kubernetes-operations.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "create",
+      "from": "operator",
+      "to": "jm",
+      "label": "Creates Application cluster",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-flink-kubernetes-operations.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "pod-request",
+      "from": "jm",
+      "to": "api",
+      "label": "Request TaskManager Pods",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-flink-kubernetes-operations.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "pod-create",
+      "from": "api",
+      "to": "tm",
+      "label": "Create Pod",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-flink-kubernetes-operations.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "assign",
+      "from": "jm",
+      "to": "tm",
+      "label": "Assigns Tasks",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-flink-kubernetes-operations.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "leader",
+      "from": "jm",
+      "to": "haconfig",
+      "label": "Records leader and pointers",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-flink-kubernetes-operations.md#§5"
+        }
+      ]
+    },
+    {
+      "id": "persist",
+      "from": "jm",
+      "to": "hastore",
+      "label": "Saves recovery metadata",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-flink-kubernetes-operations.md#§5"
+        }
+      ]
+    },
+    {
+      "id": "checkpoint",
+      "from": "tm",
+      "to": "snap",
+      "label": "Saves state",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-flink-kubernetes-operations.md#§6"
+        }
+      ]
+    },
+    {
+      "id": "recover",
+      "from": "snap",
+      "to": "jm",
+      "label": "Resume from the latest completed checkpoint",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-flink-kubernetes-operations.md#§6"
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "deploy-recover",
+      "label": "From applying the resource to recovery",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-flink-kubernetes-operations.md#§7"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "apply",
+            "watch"
+          ],
+          "note": "When a custom resource is applied, the Operator detects it."
+        },
+        {
+          "links": [
+            "create",
+            "pod-request",
+            "pod-create"
+          ],
+          "note": "The Operator creates the Application cluster, and the JobManager requests TaskManager Pods."
+        },
+        {
+          "links": [
+            "assign",
+            "leader",
+            "persist"
+          ],
+          "note": "Tasks are assigned, and HA information is kept in the ConfigMap and the storage directory."
+        },
+        {
+          "links": [
+            "checkpoint",
+            "recover"
+          ],
+          "note": "After losing the JobManager, recovery is possible if the HA metadata and a valid completed checkpoint are still accessible."
+        }
+      ]
+    }
+  ],
+  "unknowns": [
+    {
+      "id": "UNK-01",
+      "text": "The Operator 1.16 documentation defines the requirements and behavior of stateless, last-state, and savepoint. Mode behavior in this example and compatibility of the Flink and Operator versions have not been tested.",
+      "refs": [
+        "operator"
+      ]
+    },
+    {
+      "id": "UNK-02",
+      "text": "The permissions (RBAC) used by the Operator itself and the Helm values have not been checked.",
+      "refs": [
+        "operator"
+      ]
+    },
+    {
+      "id": "UNK-03",
+      "text": "The Kubernetes HA leader election mechanism is not described in the sources reviewed.",
+      "refs": [
+        "haconfig"
+      ]
+    },
+    {
+      "id": "UNK-04",
+      "text": "The image location (container registry), node count, and node size for the implementation example are not specified in the sources.",
+      "refs": [
+        "jm",
+        "tm"
+      ]
+    }
+  ],
+  "gates": {
+    "maxDrift": 0,
+    "maxHigh": 0
+  },
+  "implementations": [
+    {
+      "id": "eks-operator",
+      "label": "Flink Kubernetes Operator and S3 on EKS",
+      "description": "An example setup in which the Operator manages the Application cluster on EKS nodes, with HA storage and checkpoints stored in S3.",
+      "sources": [
+        {
+          "title": "Flink Kubernetes Operator · Overview",
+          "url": "https://nightlies.apache.org/flink/flink-kubernetes-operator-docs-stable/docs/concepts/overview/"
+        },
+        {
+          "title": "Flink · Native Kubernetes",
+          "url": "https://nightlies.apache.org/flink/flink-docs-stable/docs/deployment/resource-providers/native_kubernetes/"
+        },
+        {
+          "title": "Flink · Kubernetes HA Services",
+          "url": "https://nightlies.apache.org/flink/flink-docs-stable/docs/deployment/ha/kubernetes_ha/"
+        },
+        {
+          "title": "Amazon EKS managed node groups",
+          "url": "https://docs.aws.amazon.com/eks/latest/userguide/managed-node-groups.html"
+        },
+        {
+          "title": "IAM roles for service accounts",
+          "url": "https://docs.aws.amazon.com/eks/latest/userguide/iam-roles-for-service-accounts.html"
+        }
+      ],
+      "tiers": [
+        {
+          "id": "entry",
+          "label": "Users",
+          "kind": "origin",
+          "z": 2,
+          "size": [
+            20,
+            3
+          ]
+        },
+        {
+          "id": "ctl",
+          "label": "EKS management and authentication",
+          "z": 1,
+          "size": [
+            20,
+            3
+          ]
+        },
+        {
+          "id": "pods",
+          "label": "Flink and Operator Pods",
+          "z": 0,
+          "size": [
+            20,
+            4
+          ]
+        },
+        {
+          "id": "data",
+          "label": "Recovery data",
+          "z": -1,
+          "size": [
+            20,
+            3
+          ]
+        }
+      ],
+      "nodes": {
+        "eks-operator-kubectl": {
+          "label": "kubectl・Helm",
+          "kind": "client",
+          "tier": "entry",
+          "x": 1,
+          "y": 1.5,
+          "realizes": [
+            "client"
+          ],
+          "description": "Installs the Operator and applies resources.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-flink-kubernetes-operations.md#§8"
+            }
+          ]
+        },
+        "eks-operator-api": {
+          "label": "EKS Kubernetes API (including HA ConfigMap)",
+          "kind": "service",
+          "tier": "ctl",
+          "x": 3,
+          "y": 1.5,
+          "svc": "eks",
+          "realizes": [
+            "api",
+            "haconfig"
+          ],
+          "description": "Receives resources; the HA ConfigMap is also created here.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-flink-kubernetes-operations.md#§8"
+            }
+          ],
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the EKS control plane; the customer uses the Kubernetes API and manages the cluster configuration."
+          }
+        },
+        "eks-operator-ec2": {
+          "label": "EKS nodes (EC2)",
+          "kind": "host",
+          "tier": "ctl",
+          "x": 10,
+          "y": 1.5,
+          "svc": "ec2",
+          "description": "Runs the Operator, JobManager, and TaskManager Pods.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-flink-kubernetes-operations.md#§8"
+            }
+          ],
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the EC2 infrastructure; the customer manages node groups and updates."
+          }
+        },
+        "eks-operator-iam": {
+          "label": "IAM / Pod roles",
+          "kind": "policy",
+          "tier": "ctl",
+          "x": 16,
+          "y": 1.5,
+          "svc": "iam",
+          "description": "Grants Pods access to S3.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-flink-kubernetes-operations.md#§8"
+            }
+          ],
+          "management": {
+            "type": "customer",
+            "scope": "The customer configures the role and policies."
+          }
+        },
+        "eks-operator-operator": {
+          "label": "Flink Kubernetes Operator Pod",
+          "kind": "scheduler",
+          "tier": "pods",
+          "x": 2,
+          "y": 1.5,
+          "realizes": [
+            "operator"
+          ],
+          "description": "Watches custom resources.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-flink-kubernetes-operations.md#§8"
+            }
+          ],
+          "management": {
+            "type": "customer",
+            "scope": "The customer manages Flink configuration, jobs, parallelism, and updates."
+          }
+        },
+        "eks-operator-jm": {
+          "label": "JobManager Pod",
+          "kind": "service",
+          "tier": "pods",
+          "x": 8,
+          "y": 1.5,
+          "realizes": [
+            "jm"
+          ],
+          "description": "To add standbys, set kubernetes.jobmanager.replicas to greater than 1 and enable HA.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-flink-kubernetes-operations.md#§8"
+            }
+          ],
+          "management": {
+            "type": "customer",
+            "scope": "The customer manages Flink configuration, jobs, parallelism, and updates."
+          }
+        },
+        "eks-operator-tm": {
+          "label": "TaskManager Pods",
+          "kind": "worker",
+          "tier": "pods",
+          "x": 14,
+          "y": 1.5,
+          "parallel": "N",
+          "realizes": [
+            "tm"
+          ],
+          "description": "Runs tasks in parallel.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-flink-kubernetes-operations.md#§8"
+            }
+          ],
+          "management": {
+            "type": "customer",
+            "scope": "The customer manages Flink configuration, jobs, parallelism, and updates."
+          }
+        },
+        "eks-operator-s3-ha": {
+          "label": "S3 HA storage",
+          "kind": "db",
+          "tier": "data",
+          "x": 3,
+          "y": 1.5,
+          "svc": "s3",
+          "realizes": [
+            "hastore"
+          ],
+          "description": "Specify the path in high-availability.storageDir.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-flink-kubernetes-operations.md#§8"
+            }
+          ],
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the S3 infrastructure; the customer manages buckets, data, and permissions."
+          }
+        },
+        "eks-operator-s3-snap": {
+          "label": "S3 checkpoints and savepoints",
+          "kind": "db",
+          "tier": "data",
+          "x": 12,
+          "y": 1.5,
+          "svc": "s3",
+          "realizes": [
+            "snap"
+          ],
+          "description": "execution.checkpointing.dir is the checkpoint location. The savepoint location is configured separately.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-flink-kubernetes-operations.md#§8"
+            }
+          ],
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the S3 infrastructure; the customer manages buckets, data, and permissions."
+          }
+        }
+      },
+      "links": [
+        {
+          "id": "eks-operator-run-op",
+          "from": "eks-operator-ec2",
+          "to": "eks-operator-operator",
+          "label": "Run Pod",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-flink-kubernetes-operations.md#§8"
+            }
+          ]
+        },
+        {
+          "id": "eks-operator-run-jm",
+          "from": "eks-operator-ec2",
+          "to": "eks-operator-jm",
+          "label": "Run Pod",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-flink-kubernetes-operations.md#§8"
+            }
+          ]
+        },
+        {
+          "id": "eks-operator-run-tm",
+          "from": "eks-operator-ec2",
+          "to": "eks-operator-tm",
+          "label": "Run Pod",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-flink-kubernetes-operations.md#§8"
+            }
+          ]
+        },
+        {
+          "id": "eks-operator-grant",
+          "from": "eks-operator-iam",
+          "to": "eks-operator-jm",
+          "label": "Grants S3 access",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-flink-kubernetes-operations.md#§8"
+            }
+          ]
+        },
+        {
+          "id": "eks-operator-grant-tm",
+          "from": "eks-operator-iam",
+          "to": "eks-operator-tm",
+          "label": "Grants S3 access",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-flink-kubernetes-operations.md#§8"
+            }
+          ]
+        }
+      ],
+      "groups": [
+        {
+          "kind": "cloud",
+          "label": "AWS account",
+          "provider": "aws",
+          "tier": [
+            "ctl",
+            "pods",
+            "data"
+          ],
+          "nodes": [
+            "eks-operator-api",
+            "eks-operator-ec2",
+            "eks-operator-iam",
+            "eks-operator-operator",
+            "eks-operator-jm",
+            "eks-operator-tm",
+            "eks-operator-s3-ha",
+            "eks-operator-s3-snap"
+          ]
+        },
+        {
+          "kind": "cluster",
+          "label": "EKS cluster",
+          "provider": "k8s",
+          "tier": [
+            "ctl",
+            "pods"
+          ],
+          "nodes": [
+            "eks-operator-api",
+            "eks-operator-ec2",
+            "eks-operator-operator",
+            "eks-operator-jm",
+            "eks-operator-tm"
+          ]
+        }
+      ],
+      "layout2d": {
+        "tiers": [
+          {
+            "id": "diagram",
+            "label": "Flink on EKS",
+            "z": 0,
+            "size": [
+              28,
+              14
+            ]
+          }
+        ],
+        "nodes": {
+          "eks-operator-kubectl": {
+            "tier": "diagram",
+            "x": 1.5,
+            "y": 2.5
+          },
+          "eks-operator-api": {
+            "tier": "diagram",
+            "x": 7,
+            "y": 2.5
+          },
+          "eks-operator-ec2": {
+            "tier": "diagram",
+            "x": 15,
+            "y": 5.2
+          },
+          "eks-operator-iam": {
+            "tier": "diagram",
+            "x": 23,
+            "y": 2.5
+          },
+          "eks-operator-operator": {
+            "tier": "diagram",
+            "x": 8,
+            "y": 8
+          },
+          "eks-operator-jm": {
+            "tier": "diagram",
+            "x": 13,
+            "y": 8
+          },
+          "eks-operator-tm": {
+            "tier": "diagram",
+            "x": 18,
+            "y": 8
+          },
+          "eks-operator-s3-ha": {
+            "tier": "diagram",
+            "x": 24,
+            "y": 7
+          },
+          "eks-operator-s3-snap": {
+            "tier": "diagram",
+            "x": 24,
+            "y": 11
+          }
+        },
+        "groups": [
+          {
+            "kind": "cloud",
+            "label": "AWS account",
+            "provider": "aws",
+            "tier": [
+              "diagram"
+            ],
+            "x0": 4.4,
+            "y0": 0.5,
+            "x1": 27.2,
+            "y1": 13,
+            "nodes": [
+              "eks-operator-api",
+              "eks-operator-ec2",
+              "eks-operator-iam",
+              "eks-operator-operator",
+              "eks-operator-jm",
+              "eks-operator-tm",
+              "eks-operator-s3-ha",
+              "eks-operator-s3-snap"
+            ]
+          },
+          {
+            "kind": "cluster",
+            "label": "EKS cluster (worker side)",
+            "provider": "k8s",
+            "tier": [
+              "diagram"
+            ],
+            "x0": 5.7,
+            "y0": 4.15,
+            "x1": 20.4,
+            "y1": 10.5,
+            "nodes": [
+              "eks-operator-ec2",
+              "eks-operator-operator",
+              "eks-operator-jm",
+              "eks-operator-tm"
+            ]
+          }
+        ]
+      },
+      "layout3d": {
+        "tiers": [
+          {
+            "id": "entry",
+            "label": "Users",
+            "kind": "origin",
+            "z": 0,
+            "origin": [
+              -5,
+              0
+            ],
+            "size": [
+              3,
+              7
+            ]
+          },
+          {
+            "id": "workers",
+            "label": "EKS worker nodes",
+            "z": 0,
+            "size": [
+              15,
+              7
+            ]
+          },
+          {
+            "id": "pods",
+            "label": "Flink and Operator Pods",
+            "z": 1,
+            "size": [
+              15,
+              7
+            ]
+          },
+          {
+            "id": "services",
+            "label": "AWS management and storage",
+            "z": 0,
+            "origin": [
+              18,
+              0
+            ],
+            "size": [
+              13,
+              7
+            ]
+          }
+        ],
+        "nodes": {
+          "eks-operator-kubectl": {
+            "tier": "entry",
+            "x": 1,
+            "y": 3
+          },
+          "eks-operator-api": {
+            "tier": "services",
+            "x": 3,
+            "y": 1.5
+          },
+          "eks-operator-ec2": {
+            "tier": "workers",
+            "x": 8,
+            "y": 3.5
+          },
+          "eks-operator-iam": {
+            "tier": "services",
+            "x": 10,
+            "y": 1.5
+          },
+          "eks-operator-operator": {
+            "tier": "pods",
+            "x": 3,
+            "y": 2.5
+          },
+          "eks-operator-jm": {
+            "tier": "pods",
+            "x": 7.5,
+            "y": 5
+          },
+          "eks-operator-tm": {
+            "tier": "pods",
+            "x": 12,
+            "y": 2.5
+          },
+          "eks-operator-s3-ha": {
+            "tier": "services",
+            "x": 3,
+            "y": 5.5
+          },
+          "eks-operator-s3-snap": {
+            "tier": "services",
+            "x": 10,
+            "y": 5.5
+          }
+        },
+        "groups": [
+          {
+            "kind": "cloud",
+            "label": "AWS account",
+            "provider": "aws",
+            "tier": [
+              "workers",
+              "pods",
+              "services"
+            ],
+            "nodes": [
+              "eks-operator-api",
+              "eks-operator-ec2",
+              "eks-operator-iam",
+              "eks-operator-operator",
+              "eks-operator-jm",
+              "eks-operator-tm",
+              "eks-operator-s3-ha",
+              "eks-operator-s3-snap"
+            ]
+          },
+          {
+            "kind": "cluster",
+            "label": "EKS cluster (worker side)",
+            "provider": "k8s",
+            "tier": [
+              "workers",
+              "pods"
+            ],
+            "nodes": [
+              "eks-operator-ec2",
+              "eks-operator-operator",
+              "eks-operator-jm",
+              "eks-operator-tm"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

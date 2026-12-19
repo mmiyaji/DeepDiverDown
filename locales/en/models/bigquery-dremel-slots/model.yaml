@@ -1,0 +1,678 @@
+{
+  "name": "BigQuery: Query execution and slots",
+  "description": "Traces how slots process query stages in parallel while reservations and the scheduler allocate them.",
+  "parent": {
+    "model": "bigquery",
+    "node": "engine"
+  },
+  "reference": {
+    "objectives": [
+      "Distinguish the roles of stages, slots, and shuffle.",
+      "Explain how the source of slot allocation differs between on-demand and capacity-based (reservation) pricing.",
+      "Trace the priority order under contention and the order of fair scheduling."
+    ],
+    "sources": [
+      {
+        "title": "Understand slots",
+        "url": "https://docs.cloud.google.com/bigquery/docs/slots"
+      },
+      {
+        "title": "Query plan and timeline",
+        "url": "https://docs.cloud.google.com/bigquery/docs/query-plan-explanation"
+      }
+    ]
+  },
+  "sources": [
+    "docs/reference-bigquery-dremel-slots.md"
+  ],
+  "evidence": [
+    {
+      "type": "doc",
+      "ref": "docs/reference-bigquery-dremel-slots.md#§1"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-bigquery-dremel-slots.md#§7"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-bigquery-dremel-slots.md#§9"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-bigquery-dremel-slots.md#§10"
+    }
+  ],
+  "tiers": [
+    {
+      "id": "submit",
+      "label": "Jobs and planning",
+      "z": 2,
+      "size": [
+        12,
+        3
+      ]
+    },
+    {
+      "id": "capacity",
+      "label": "Slot allocation",
+      "z": 1,
+      "size": [
+        12,
+        3
+      ]
+    },
+    {
+      "id": "run",
+      "label": "Execution and data",
+      "z": 0,
+      "size": [
+        12,
+        3
+      ]
+    }
+  ],
+  "nodes": {
+    "client": {
+      "label": "User submitting jobs",
+      "kind": "external",
+      "tier": "submit",
+      "x": 0,
+      "y": 1.5,
+      "description": "Submits query jobs from the console, CLI, or API.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-bigquery-dremel-slots.md#§2"
+        }
+      ]
+    },
+    "planner": {
+      "label": "Query plan (stages)",
+      "kind": "worker",
+      "tier": "submit",
+      "x": 6,
+      "y": 1.5,
+      "description": "Converts SQL into an execution graph of stages. The plan can change during execution, with REPARTITION or COALESCE steps appearing when needed.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-bigquery-dremel-slots.md#§2"
+        }
+      ]
+    },
+    "reservation": {
+      "label": "Reservations and assignments",
+      "kind": "policy",
+      "tier": "capacity",
+      "x": 1,
+      "y": 1.5,
+      "description": "Project jobs share reservation capacity according to their assignments. Baseline and added autoscaling capacity are billed per reservation, not reserved for individual queries. On-demand processing uses the default shared pool.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-bigquery-dremel-slots.md#§4"
+        }
+      ]
+    },
+    "scheduler": {
+      "label": "Slot allocation (fair scheduling)",
+      "kind": "scheduler",
+      "tier": "capacity",
+      "x": 7,
+      "y": 1.5,
+      "description": "Within a reservation, slots are distributed across projects with running queries and then across jobs in each project, with fairness achieved over time. This differs from idle-slot sharing across reservations.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-bigquery-dremel-slots.md#§5"
+        }
+      ]
+    },
+    "slots": {
+      "label": "Slots (parallel execution)",
+      "kind": "worker",
+      "tier": "run",
+      "x": 2,
+      "y": 1.5,
+      "slots": 8,
+      "description": "Virtual compute units that process a stage's work units in parallel. Users cannot directly specify the number of slots for a single query.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-bigquery-dremel-slots.md#§3"
+        }
+      ]
+    },
+    "storage": {
+      "label": "Managed storage",
+      "kind": "db",
+      "tier": "run",
+      "x": 6,
+      "y": 0.5,
+      "description": "Columnar table data.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-bigquery-dremel-slots.md#§2"
+        }
+      ]
+    },
+    "shuffle": {
+      "label": "Shuffle (distributed memory)",
+      "kind": "queue",
+      "tier": "run",
+      "x": 6,
+      "y": 2.5,
+      "description": "Passes intermediate data between stages. The amount spilled out of memory appears in shuffleOutputBytesSpilled.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-bigquery-dremel-slots.md#§6"
+        }
+      ]
+    },
+    "result": {
+      "label": "Result recipient",
+      "kind": "actor",
+      "tier": "run",
+      "x": 10,
+      "y": 1.5,
+      "description": "BI users and applications.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-bigquery-dremel-slots.md#§2"
+        }
+      ]
+    }
+  },
+  "links": [
+    {
+      "id": "submit",
+      "from": "client",
+      "to": "planner",
+      "label": "Submit query job",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-bigquery-dremel-slots.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "assign",
+      "from": "planner",
+      "to": "reservation",
+      "label": "Look up project assignment",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-bigquery-dremel-slots.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "provide",
+      "from": "reservation",
+      "to": "scheduler",
+      "label": "Provide slot capacity",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-bigquery-dremel-slots.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "work",
+      "from": "planner",
+      "to": "scheduler",
+      "label": "Pass stage work units",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-bigquery-dremel-slots.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "allocate",
+      "from": "scheduler",
+      "to": "slots",
+      "label": "Allocate slots",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-bigquery-dremel-slots.md#§5"
+        }
+      ]
+    },
+    {
+      "id": "read",
+      "from": "slots",
+      "to": "storage",
+      "label": "Read required columns",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-bigquery-dremel-slots.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "spill",
+      "from": "slots",
+      "to": "shuffle",
+      "label": "Write intermediate data",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-bigquery-dremel-slots.md#§6"
+        }
+      ]
+    },
+    {
+      "id": "next",
+      "from": "shuffle",
+      "to": "slots",
+      "label": "Next stage reads",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-bigquery-dremel-slots.md#§6"
+        }
+      ]
+    },
+    {
+      "id": "reply",
+      "from": "slots",
+      "to": "result",
+      "label": "Return results",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-bigquery-dremel-slots.md#§2"
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "run-query",
+      "label": "Run a query with reservation slots",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-bigquery-dremel-slots.md#§7"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "submit",
+            "assign",
+            "provide"
+          ],
+          "note": "Accepts the job and determines the source of slot capacity based on the assignment."
+        },
+        {
+          "links": [
+            "work",
+            "allocate"
+          ],
+          "note": "Assigns slots to stage work units through fair scheduling."
+        },
+        {
+          "links": [
+            "read",
+            "spill",
+            "next"
+          ],
+          "note": "Slots read columns and pass intermediate data between stages through shuffle."
+        },
+        {
+          "links": [
+            "reply"
+          ],
+          "note": "Returns the results of the final stage."
+        }
+      ]
+    }
+  ],
+  "unknowns": [
+    {
+      "id": "unverified",
+      "text": "Execution time at different slot counts, autoscaling response time, and shuffle capacity limits are unverified.",
+      "refs": [
+        "slots",
+        "shuffle"
+      ]
+    },
+    {
+      "id": "dremel",
+      "text": "Google's architecture article names Dremel, but the exact distributed tree topology of today's implementation is unverified.",
+      "refs": [
+        "planner"
+      ]
+    }
+  ],
+  "implementations": [
+    {
+      "id": "gcp-reservation",
+      "label": "BigQuery Enterprise reservations and autoscaling",
+      "description": "Example that assigns an Enterprise edition reservation to an analytics project and runs queries with baseline and autoscaling slots.",
+      "sources": [
+        {
+          "title": "Understand slots",
+          "url": "https://docs.cloud.google.com/bigquery/docs/slots"
+        },
+        {
+          "title": "Query plan and timeline",
+          "url": "https://docs.cloud.google.com/bigquery/docs/query-plan-explanation"
+        },
+        {
+          "title": "BigQuery workload management",
+          "url": "https://docs.cloud.google.com/bigquery/docs/reservations-intro"
+        }
+      ],
+      "tiers": [
+        {
+          "id": "diagram",
+          "label": "BigQuery query execution",
+          "z": 0,
+          "size": [
+            24,
+            12
+          ]
+        }
+      ],
+      "nodes": {
+        "bq-client": {
+          "label": "Submission terminal using the bq CLI",
+          "kind": "external",
+          "tier": "diagram",
+          "x": 1,
+          "y": 5,
+          "realizes": [
+            "client"
+          ],
+          "description": "Submits query jobs.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-bigquery-dremel-slots.md#§8"
+            }
+          ]
+        },
+        "bq-plan": {
+          "label": "BigQuery job and query plan",
+          "svc": "gcp:bigquery",
+          "kind": "worker",
+          "tier": "diagram",
+          "x": 7,
+          "y": 5,
+          "realizes": [
+            "planner"
+          ],
+          "description": "Creates stages. Check plan details in INFORMATION_SCHEMA and the query plan.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-bigquery-dremel-slots.md#§8"
+            }
+          ]
+        },
+        "bq-reservation": {
+          "label": "Enterprise edition reservation (baseline + autoscaling)",
+          "svc": "gcp:bigquery",
+          "kind": "policy",
+          "tier": "diagram",
+          "x": 7,
+          "y": 1,
+          "realizes": [
+            "reservation"
+          ],
+          "description": "The user creates the reservation and assigns it to a project. Autoscaling uses multiples of 50 slots, with per-second billing subject to a one-minute minimum under standard autoscaling and no minimum when fluid scaling is enabled.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-bigquery-dremel-slots.md#§8"
+            }
+          ]
+        },
+        "bq-scheduler": {
+          "label": "BigQuery slot allocation",
+          "svc": "gcp:bigquery",
+          "kind": "scheduler",
+          "tier": "diagram",
+          "x": 13,
+          "y": 1,
+          "realizes": [
+            "scheduler"
+          ],
+          "description": "Operated by Google. Users influence it through reservations and assignments.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-bigquery-dremel-slots.md#§8"
+            }
+          ]
+        },
+        "bq-slots": {
+          "label": "BigQuery slots",
+          "svc": "gcp:bigquery",
+          "kind": "worker",
+          "tier": "diagram",
+          "x": 13,
+          "y": 5,
+          "realizes": [
+            "slots"
+          ],
+          "description": "Execution infrastructure operated by Google. Workers cannot be accessed directly.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-bigquery-dremel-slots.md#§8"
+            }
+          ]
+        },
+        "bq-shuffle": {
+          "label": "BigQuery shuffle layer",
+          "svc": "gcp:bigquery",
+          "kind": "queue",
+          "tier": "diagram",
+          "x": 18,
+          "y": 8.5,
+          "realizes": [
+            "shuffle"
+          ],
+          "description": "Holds intermediate data between stages.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-bigquery-dremel-slots.md#§8"
+            }
+          ]
+        },
+        "bq-storage": {
+          "label": "BigQuery managed storage",
+          "svc": "gcp:bigquery",
+          "kind": "db",
+          "tier": "diagram",
+          "x": 18,
+          "y": 2,
+          "realizes": [
+            "storage"
+          ],
+          "description": "Holds table data.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-bigquery-dremel-slots.md#§8"
+            }
+          ]
+        },
+        "bq-analyst": {
+          "label": "BigQuery Studio analyst",
+          "kind": "actor",
+          "tier": "diagram",
+          "x": 1,
+          "y": 9.5,
+          "realizes": [
+            "result"
+          ],
+          "description": "Receives results.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-bigquery-dremel-slots.md#§8"
+            }
+          ]
+        }
+      },
+      "links": [],
+      "groups": [
+        {
+          "kind": "cloud",
+          "label": "Google Cloud analytics project",
+          "provider": "gcp",
+          "tier": "diagram",
+          "x0": 4.5,
+          "y0": -0.5,
+          "x1": 22.5,
+          "y1": 11.5,
+          "nodes": [
+            "bq-plan",
+            "bq-reservation",
+            "bq-scheduler",
+            "bq-slots",
+            "bq-shuffle",
+            "bq-storage"
+          ]
+        }
+      ],
+      "layout2d": {
+        "tiers": [
+          {
+            "id": "diagram",
+            "label": "BigQuery query execution",
+            "z": 0,
+            "size": [
+              24,
+              12
+            ]
+          }
+        ],
+        "nodes": {},
+        "groups": [
+          {
+            "kind": "cloud",
+            "label": "Google Cloud analytics project",
+            "provider": "gcp",
+            "tier": "diagram",
+            "x0": 4.5,
+            "y0": -0.5,
+            "x1": 22.5,
+            "y1": 11.5,
+            "nodes": [
+              "bq-plan",
+              "bq-reservation",
+              "bq-scheduler",
+              "bq-slots",
+              "bq-shuffle",
+              "bq-storage"
+            ]
+          }
+        ]
+      },
+      "layout3d": {
+        "tiers": [
+          {
+            "id": "users",
+            "label": "Users",
+            "kind": "origin",
+            "z": 0,
+            "origin": [
+              -5,
+              0
+            ],
+            "size": [
+              3,
+              7
+            ]
+          },
+          {
+            "id": "bq",
+            "label": "BigQuery",
+            "z": 0,
+            "size": [
+              17,
+              7
+            ]
+          }
+        ],
+        "nodes": {
+          "bq-client": {
+            "tier": "users",
+            "x": 1,
+            "y": 1.5
+          },
+          "bq-analyst": {
+            "tier": "users",
+            "x": 1,
+            "y": 5
+          },
+          "bq-plan": {
+            "tier": "bq",
+            "x": 2,
+            "y": 3.5
+          },
+          "bq-reservation": {
+            "tier": "bq",
+            "x": 2,
+            "y": 1
+          },
+          "bq-scheduler": {
+            "tier": "bq",
+            "x": 7,
+            "y": 1
+          },
+          "bq-slots": {
+            "tier": "bq",
+            "x": 7,
+            "y": 3.5
+          },
+          "bq-shuffle": {
+            "tier": "bq",
+            "x": 13,
+            "y": 5
+          },
+          "bq-storage": {
+            "tier": "bq",
+            "x": 13,
+            "y": 1.5
+          }
+        },
+        "groups": [
+          {
+            "kind": "cloud",
+            "label": "Google Cloud analytics project",
+            "provider": "gcp",
+            "tier": [
+              "bq"
+            ],
+            "nodes": [
+              "bq-plan",
+              "bq-reservation",
+              "bq-scheduler",
+              "bq-slots",
+              "bq-shuffle",
+              "bq-storage"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

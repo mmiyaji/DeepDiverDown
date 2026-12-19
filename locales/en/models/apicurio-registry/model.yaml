@@ -1,0 +1,1001 @@
+{
+  "name": "Apicurio Registry basic architecture",
+  "description": "The REST API, web console, rules, groups, artifacts, versions, storage, and SerDes clients, and how schemas are registered and retrieved.",
+  "reference": {
+    "objectives": [
+      "Distinguish the REST API, web console, Confluent-compatible API, and SerDes client entry points.",
+      "Explain the relationships among groups, artifacts, versions, content, and IDs.",
+      "Explain checks before version acceptance and the H2, PostgreSQL, and KafkaSQL storage choices."
+    ],
+    "sources": [
+      {
+        "title": "Introduction to Apicurio Registry",
+        "url": "https://www.apicur.io/registry/docs/apicurio-registry/3.4.x/getting-started/assembly-intro-to-the-registry.html"
+      },
+      {
+        "title": "Apicurio Registry concepts and glossary",
+        "url": "https://www.apicur.io/registry/docs/apicurio-registry/3.4.x/getting-started/assembly-registry-concepts-glossary.html"
+      },
+      {
+        "title": "Apicurio Registry content rules",
+        "url": "https://www.apicur.io/registry/docs/apicurio-registry/3.4.x/getting-started/assembly-intro-to-registry-rules.html"
+      },
+      {
+        "title": "Installing Apicurio Registry storage on OpenShift",
+        "url": "https://www.apicur.io/registry/docs/apicurio-registry/3.4.x/getting-started/assembly-installing-registry-storage-openshift.html"
+      },
+      {
+        "title": "Deploying Apicurio Registry for high availability",
+        "url": "https://www.apicur.io/registry/docs/apicurio-registry/3.4.x/getting-started/assembly-registry-high-availability.html"
+      }
+    ]
+  },
+  "sources": [
+    "docs/reference-apicurio-registry.md"
+  ],
+  "evidence": [
+    {
+      "type": "doc",
+      "ref": "docs/reference-apicurio-registry.md#§1"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-apicurio-registry.md#§2"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-apicurio-registry.md#§3"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-apicurio-registry.md#§4"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-apicurio-registry.md#§5"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-apicurio-registry.md#§6"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-apicurio-registry.md#§7"
+    }
+  ],
+  "tiers": [
+    {
+      "id": "flow",
+      "label": "Registering and retrieving schemas",
+      "z": 0,
+      "size": [
+        24,
+        7
+      ]
+    }
+  ],
+  "nodes": {
+    "admin": {
+      "label": "Registrar",
+      "kind": "actor",
+      "tier": "flow",
+      "x": 0,
+      "y": 0.8,
+      "description": "Registers schemas and API definitions using the web console, CLI, REST API, or Maven plugin, and configures registry rules.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apicurio-registry.md#§2"
+        }
+      ]
+    },
+    "clients": {
+      "label": "Kafka clients (SerDes)",
+      "kind": "client",
+      "tier": "flow",
+      "x": 0,
+      "y": 4.5,
+      "replicas": 2,
+      "description": "SerDes call the registry API from producers and consumers to fetch schemas by ID.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apicurio-registry.md#§2"
+        }
+      ]
+    },
+    "ui": {
+      "label": "Web console",
+      "kind": "service",
+      "tier": "flow",
+      "x": 5,
+      "y": 0,
+      "replicas": 2,
+      "description": "Browse, search, and add schemas and configure rules. Separate from the backend.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apicurio-registry.md#§2"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-apicurio-registry.md#§6"
+        }
+      ]
+    },
+    "api": {
+      "label": "Core Registry API v3（/apis/registry/v3）",
+      "kind": "service",
+      "tier": "flow",
+      "x": 5,
+      "y": 2.4,
+      "replicas": 2,
+      "description": "REST API for groups, artifacts, versions, rules, search, and administration. It is stateless and scales horizontally.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apicurio-registry.md#§2"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-apicurio-registry.md#§6"
+        }
+      ]
+    },
+    "ccompat": {
+      "label": "Confluent-compatible API (/apis/ccompat/v7)",
+      "kind": "service",
+      "tier": "flow",
+      "x": 5,
+      "y": 4.8,
+      "replicas": 2,
+      "description": "Without a group specification, the subject maps to an artifact in the default group. The compatibility API uses contentId by default and globalId in legacy mode. Confluent clients can connect for supported operations.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apicurio-registry.md#§2"
+        }
+      ]
+    },
+    "rules": {
+      "label": "Rules (global, group, artifact)",
+      "kind": "policy",
+      "tier": "flow",
+      "x": 11,
+      "y": 1,
+      "replicas": 2,
+      "description": "Checks VALIDITY, COMPATIBILITY, INTEGRITY, and GOVERNANCE before accepting a new version.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apicurio-registry.md#§4"
+        }
+      ]
+    },
+    "model": {
+      "label": "Groups, artifacts, and versions",
+      "kind": "catalog",
+      "tier": "flow",
+      "x": 11,
+      "y": 3.8,
+      "replicas": 2,
+      "description": "Manages artifacts identified by groupId and artifactId, immutable versions, contentId, and globalId.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apicurio-registry.md#§3"
+        }
+      ]
+    },
+    "storage": {
+      "label": "Storage (PostgreSQL, KafkaSQL, and others)",
+      "kind": "db",
+      "tier": "flow",
+      "x": 17,
+      "y": 3.8,
+      "replicas": 2,
+      "description": "Persists versions, content, and rules. Set apicurio.storage.kind to select a backend. Embedded H2 is for development and testing.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apicurio-registry.md#§5"
+        }
+      ]
+    }
+  },
+  "links": [
+    {
+      "id": "register",
+      "from": "admin",
+      "to": "api",
+      "label": "Register a schema",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apicurio-registry.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "console",
+      "from": "ui",
+      "to": "api",
+      "label": "Call the same API",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apicurio-registry.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "fetch",
+      "from": "clients",
+      "to": "api",
+      "label": "Fetch the schema by ID",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apicurio-registry.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "check",
+      "from": "api",
+      "to": "rules",
+      "label": "Check the new version",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apicurio-registry.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "write",
+      "from": "api",
+      "to": "model",
+      "label": "Read and write versions",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apicurio-registry.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "map-subject",
+      "from": "ccompat",
+      "to": "model",
+      "label": "Map the subject to an artifact",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apicurio-registry.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "persist",
+      "from": "model",
+      "to": "storage",
+      "label": "Persist",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apicurio-registry.md#§5"
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "register-version",
+      "label": "Register a new version",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apicurio-registry.md#§4"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "register"
+          ],
+          "note": "The registrar submits a new version via REST API, web console, CLI, or Maven plugin."
+        },
+        {
+          "links": [
+            "check"
+          ],
+          "note": "Precedence is artifact, group, then global. Rule violations are rejected with HTTP 400."
+        },
+        {
+          "links": [
+            "write",
+            "persist"
+          ],
+          "note": "A version that passes the rules is added and stored. Existing versions do not change."
+        }
+      ]
+    },
+    {
+      "id": "resolve-schema",
+      "label": "A consumer fetches a schema by ID",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apicurio-registry.md#§2"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "fetch"
+          ],
+          "note": "SerDes call the API with the contentId (or globalId) attached to the Kafka record."
+        },
+        {
+          "links": [
+            "write",
+            "persist"
+          ],
+          "note": "The registry reads the content for the ID from storage and returns it."
+        }
+      ]
+    }
+  ],
+  "requirements": [
+    {
+      "id": "BR-01",
+      "kind": "rule",
+      "title": "Validate rules before registration",
+      "text": "Adds a new version only if it passes the configured rules. Existing versions are not revalidated.",
+      "links": [
+        "register",
+        "check"
+      ],
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apicurio-registry.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "BR-02",
+      "kind": "rule",
+      "title": "Version content is immutable",
+      "text": "Versions with the same immutable content share a contentId. A change is represented as a new version.",
+      "links": [
+        "write",
+        "persist"
+      ],
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apicurio-registry.md#§3"
+        }
+      ]
+    }
+  ],
+  "unknowns": [
+    {
+      "id": "UNK-01",
+      "text": "The reviewed official documentation does not describe how rules are represented in tables or topics. The diagram shows them as retained in storage.",
+      "refs": [
+        "rules",
+        "storage"
+      ]
+    },
+    {
+      "id": "UNK-02",
+      "text": "The sources do not specify replica counts, node sizes, network paths, where PostgreSQL runs, or the operator and registry version combination.",
+      "refs": [
+        "api",
+        "storage"
+      ]
+    }
+  ],
+  "gates": {
+    "maxDrift": 0,
+    "maxHigh": 0
+  },
+  "implementations": [
+    {
+      "id": "apicurio-k8s-postgres",
+      "label": "On-premises Kubernetes, Operator, and PostgreSQL",
+      "description": "Example configuration deploying Apicurio Registry Operator in the customer's data center, running app and UI workloads on Kubernetes and using PostgreSQL for storage.",
+      "sources": [
+        {
+          "title": "Deploying Apicurio Registry using the Operator",
+          "url": "https://www.apicur.io/registry/docs/apicurio-registry/3.4.x/getting-started/assembly-deploying-registry-operator.html"
+        },
+        {
+          "title": "Deploying Apicurio Registry for high availability",
+          "url": "https://www.apicur.io/registry/docs/apicurio-registry/3.4.x/getting-started/assembly-registry-high-availability.html"
+        },
+        {
+          "title": "Installing Apicurio Registry storage on OpenShift",
+          "url": "https://www.apicur.io/registry/docs/apicurio-registry/3.4.x/getting-started/assembly-installing-registry-storage-openshift.html"
+        },
+        {
+          "title": "Introduction to Apicurio Registry",
+          "url": "https://www.apicur.io/registry/docs/apicurio-registry/3.4.x/getting-started/assembly-intro-to-the-registry.html"
+        }
+      ],
+      "tiers": [
+        {
+          "id": "entry",
+          "label": "Users",
+          "kind": "origin",
+          "z": 2,
+          "size": [
+            20,
+            4
+          ]
+        },
+        {
+          "id": "cluster",
+          "label": "Kubernetes cluster",
+          "z": 1,
+          "size": [
+            20,
+            8
+          ]
+        },
+        {
+          "id": "data",
+          "label": "Data store",
+          "z": 0,
+          "size": [
+            20,
+            4
+          ]
+        }
+      ],
+      "nodes": {
+        "apicurio-k8s-admin": {
+          "label": "Registrar (external client)",
+          "kind": "actor",
+          "tier": "entry",
+          "x": 2,
+          "y": 1.5,
+          "realizes": [
+            "admin"
+          ],
+          "description": "Registers schemas through the web UI, CLI, REST API, or Maven plugin.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apicurio-registry.md#§7"
+            }
+          ]
+        },
+        "apicurio-k8s-clients": {
+          "label": "Kafka client (application outside the cluster)",
+          "kind": "client",
+          "tier": "entry",
+          "x": 8,
+          "y": 1.5,
+          "realizes": [
+            "clients"
+          ],
+          "description": "Producer or consumer with SerDes configured using apicurio.registry.url.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apicurio-registry.md#§7"
+            }
+          ]
+        },
+        "apicurio-k8s-ingress": {
+          "label": "Ingress (app and UI hostnames)",
+          "kind": "gateway",
+          "tier": "cluster",
+          "x": 2,
+          "y": 4,
+          "svc": "k8s:ingress",
+          "description": "The operator creates HTTP Ingress from ingress.host. The customer provides TLS separately.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apicurio-registry.md#§7"
+            }
+          ],
+          "management": {
+            "type": "customer",
+            "scope": "The customer operates the ingress controller and TLS."
+          }
+        },
+        "apicurio-k8s-cr": {
+          "label": "ApicurioRegistry3 resource",
+          "kind": "file",
+          "tier": "cluster",
+          "x": 2,
+          "y": 1,
+          "description": "Configure replicas, ingress, and storage (type: postgresql and sql.dataSource) in spec.app and spec.ui.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apicurio-registry.md#§7"
+            }
+          ],
+          "management": {
+            "type": "customer",
+            "scope": "The customer manages the custom resource."
+          }
+        },
+        "apicurio-k8s-operator": {
+          "label": "Apicurio Registry Operator",
+          "kind": "scheduler",
+          "tier": "cluster",
+          "x": 6,
+          "y": 1,
+          "svc": "k8s:deployment",
+          "description": "Creates app and UI Deployments, Ingress, NetworkPolicy, PodDisruptionBudget, and related resources from the custom resource.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apicurio-registry.md#§7"
+            }
+          ],
+          "management": {
+            "type": "customer",
+            "scope": "The customer installs and upgrades the operator."
+          }
+        },
+        "apicurio-k8s-app": {
+          "label": "Registry app Pods",
+          "kind": "service",
+          "tier": "cluster",
+          "x": 8,
+          "y": 4,
+          "svc": "k8s:deployment",
+          "replicas": 3,
+          "realizes": [
+            "api",
+            "ccompat",
+            "rules",
+            "model"
+          ],
+          "description": "Provides REST API, Confluent-compatible API, rule evaluation, and version management. app.replicas sets the count.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apicurio-registry.md#§7"
+            }
+          ],
+          "management": {
+            "type": "customer",
+            "scope": "The customer manages replica count, rules, and authentication."
+          }
+        },
+        "apicurio-k8s-ui": {
+          "label": "Registry ui Pods",
+          "kind": "service",
+          "tier": "cluster",
+          "x": 12,
+          "y": 1,
+          "svc": "k8s:deployment",
+          "replicas": 2,
+          "realizes": [
+            "ui"
+          ],
+          "description": "The web console runs in a separate Deployment from the app; ui.replicas sets its size.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apicurio-registry.md#§7"
+            }
+          ],
+          "management": {
+            "type": "customer",
+            "scope": "The customer manages the replica count."
+          }
+        },
+        "apicurio-k8s-secret": {
+          "label": "Secret (database password)",
+          "kind": "file",
+          "tier": "cluster",
+          "x": 12,
+          "y": 4,
+          "description": "Referenced by name and key from sql.dataSource.password.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apicurio-registry.md#§7"
+            }
+          ],
+          "management": {
+            "type": "customer",
+            "scope": "The customer creates and protects the Secret."
+          }
+        },
+        "apicurio-k8s-postgres": {
+          "label": "Customer-provided PostgreSQL",
+          "kind": "db",
+          "tier": "data",
+          "x": 8,
+          "y": 1.5,
+          "svc": "onprem:db",
+          "replicas": 2,
+          "realizes": [
+            "storage"
+          ],
+          "description": "Stores versions, content, and rules. The database needs replication and failover for multiple app replicas.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apicurio-registry.md#§7"
+            }
+          ],
+          "management": {
+            "type": "customer",
+            "scope": "The customer manages database operations, backup, and failover."
+          }
+        }
+      },
+      "links": [
+        {
+          "id": "apicurio-k8s-admin-ingress",
+          "from": "apicurio-k8s-admin",
+          "to": "apicurio-k8s-ingress",
+          "label": "Submit registration",
+          "realizes": [
+            "register"
+          ],
+          "replace": true
+        },
+        {
+          "id": "apicurio-k8s-clients-ingress",
+          "from": "apicurio-k8s-clients",
+          "to": "apicurio-k8s-ingress",
+          "label": "Request the schema by ID",
+          "realizes": [
+            "fetch"
+          ],
+          "replace": true
+        },
+        {
+          "id": "apicurio-k8s-ingress-app",
+          "from": "apicurio-k8s-ingress",
+          "to": "apicurio-k8s-app",
+          "label": "Forward HTTP",
+          "realizes": [
+            "register",
+            "fetch"
+          ],
+          "replace": true
+        },
+        {
+          "id": "apicurio-k8s-cr-operator",
+          "from": "apicurio-k8s-cr",
+          "to": "apicurio-k8s-operator",
+          "label": "Provide desired configuration",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apicurio-registry.md#§7"
+            }
+          ]
+        },
+        {
+          "id": "apicurio-k8s-operator-app",
+          "from": "apicurio-k8s-operator",
+          "to": "apicurio-k8s-app",
+          "label": "Create and manage Deployments",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apicurio-registry.md#§7"
+            }
+          ]
+        },
+        {
+          "id": "apicurio-k8s-operator-ui",
+          "from": "apicurio-k8s-operator",
+          "to": "apicurio-k8s-ui",
+          "label": "Create and manage Deployments",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apicurio-registry.md#§7"
+            }
+          ]
+        },
+        {
+          "id": "apicurio-k8s-secret-app",
+          "from": "apicurio-k8s-secret",
+          "to": "apicurio-k8s-app",
+          "label": "Provide the database password",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apicurio-registry.md#§7"
+            }
+          ]
+        }
+      ],
+      "groups": [
+        {
+          "kind": "datacenter",
+          "label": "Customer data center",
+          "provider": "onprem",
+          "tier": [
+            "cluster",
+            "data"
+          ],
+          "nodes": [
+            "apicurio-k8s-ingress",
+            "apicurio-k8s-cr",
+            "apicurio-k8s-operator",
+            "apicurio-k8s-app",
+            "apicurio-k8s-ui",
+            "apicurio-k8s-secret",
+            "apicurio-k8s-postgres"
+          ]
+        },
+        {
+          "kind": "cluster",
+          "label": "Kubernetes cluster",
+          "provider": "k8s",
+          "tier": [
+            "cluster"
+          ],
+          "nodes": [
+            "apicurio-k8s-ingress",
+            "apicurio-k8s-cr",
+            "apicurio-k8s-operator",
+            "apicurio-k8s-app",
+            "apicurio-k8s-ui",
+            "apicurio-k8s-secret"
+          ]
+        }
+      ],
+      "layout2d": {
+        "tiers": [
+          {
+            "id": "diagram",
+            "label": "On-premises Apicurio Registry",
+            "z": 0,
+            "size": [
+              28,
+              13
+            ]
+          }
+        ],
+        "nodes": {
+          "apicurio-k8s-admin": {
+            "tier": "diagram",
+            "x": 1,
+            "y": 3
+          },
+          "apicurio-k8s-clients": {
+            "tier": "diagram",
+            "x": 1,
+            "y": 8
+          },
+          "apicurio-k8s-ingress": {
+            "tier": "diagram",
+            "x": 8,
+            "y": 5.5
+          },
+          "apicurio-k8s-cr": {
+            "tier": "diagram",
+            "x": 8,
+            "y": 1.5
+          },
+          "apicurio-k8s-operator": {
+            "tier": "diagram",
+            "x": 12.5,
+            "y": 1.5
+          },
+          "apicurio-k8s-app": {
+            "tier": "diagram",
+            "x": 12.5,
+            "y": 5.5
+          },
+          "apicurio-k8s-ui": {
+            "tier": "diagram",
+            "x": 17,
+            "y": 1.5
+          },
+          "apicurio-k8s-secret": {
+            "tier": "diagram",
+            "x": 17,
+            "y": 5.5
+          },
+          "apicurio-k8s-postgres": {
+            "tier": "diagram",
+            "x": 23,
+            "y": 5.5
+          }
+        },
+        "groups": [
+          {
+            "kind": "datacenter",
+            "label": "Customer data center",
+            "provider": "onprem",
+            "tier": [
+              "diagram"
+            ],
+            "x0": 5.5,
+            "y0": -0.6,
+            "x1": 26.5,
+            "y1": 9.5,
+            "nodes": [
+              "apicurio-k8s-ingress",
+              "apicurio-k8s-cr",
+              "apicurio-k8s-operator",
+              "apicurio-k8s-app",
+              "apicurio-k8s-ui",
+              "apicurio-k8s-secret",
+              "apicurio-k8s-postgres"
+            ]
+          },
+          {
+            "kind": "cluster",
+            "label": "Kubernetes cluster",
+            "provider": "k8s",
+            "tier": [
+              "diagram"
+            ],
+            "x0": 6.2,
+            "y0": 0.4,
+            "x1": 20.2,
+            "y1": 8.8,
+            "nodes": [
+              "apicurio-k8s-ingress",
+              "apicurio-k8s-cr",
+              "apicurio-k8s-operator",
+              "apicurio-k8s-app",
+              "apicurio-k8s-ui",
+              "apicurio-k8s-secret"
+            ]
+          }
+        ]
+      },
+      "layout3d": {
+        "tiers": [
+          {
+            "id": "zone0",
+            "label": "Customer (outside the cluster)",
+            "kind": "origin",
+            "z": 0,
+            "origin": [
+              -6,
+              0
+            ],
+            "size": [
+              4,
+              7
+            ]
+          },
+          {
+            "id": "zone1",
+            "label": "Cluster control and access",
+            "z": 0,
+            "size": [
+              5,
+              10
+            ]
+          },
+          {
+            "id": "zone2",
+            "label": "Registry pods",
+            "z": 0,
+            "origin": [
+              7,
+              0
+            ],
+            "size": [
+              5,
+              10
+            ]
+          },
+          {
+            "id": "zone3",
+            "label": "Data store",
+            "z": 0,
+            "origin": [
+              14,
+              0
+            ],
+            "size": [
+              5,
+              6
+            ]
+          }
+        ],
+        "nodes": {
+          "apicurio-k8s-admin": {
+            "tier": "zone0",
+            "x": 2,
+            "y": 1.5
+          },
+          "apicurio-k8s-clients": {
+            "tier": "zone0",
+            "x": 2,
+            "y": 5
+          },
+          "apicurio-k8s-cr": {
+            "tier": "zone1",
+            "x": 2,
+            "y": 1
+          },
+          "apicurio-k8s-operator": {
+            "tier": "zone1",
+            "x": 2,
+            "y": 4
+          },
+          "apicurio-k8s-ingress": {
+            "tier": "zone1",
+            "x": 2,
+            "y": 7.5
+          },
+          "apicurio-k8s-app": {
+            "tier": "zone2",
+            "x": 2,
+            "y": 4
+          },
+          "apicurio-k8s-ui": {
+            "tier": "zone2",
+            "x": 2,
+            "y": 1
+          },
+          "apicurio-k8s-secret": {
+            "tier": "zone2",
+            "x": 2,
+            "y": 7.5
+          },
+          "apicurio-k8s-postgres": {
+            "tier": "zone3",
+            "x": 2,
+            "y": 3
+          }
+        },
+        "groups": [
+          {
+            "kind": "datacenter",
+            "label": "Customer data center",
+            "provider": "onprem",
+            "tier": [
+              "zone1",
+              "zone2",
+              "zone3"
+            ],
+            "nodes": [
+              "apicurio-k8s-ingress",
+              "apicurio-k8s-cr",
+              "apicurio-k8s-operator",
+              "apicurio-k8s-app",
+              "apicurio-k8s-ui",
+              "apicurio-k8s-secret",
+              "apicurio-k8s-postgres"
+            ]
+          },
+          {
+            "kind": "cluster",
+            "label": "Kubernetes cluster",
+            "provider": "k8s",
+            "tier": [
+              "zone1",
+              "zone2"
+            ],
+            "nodes": [
+              "apicurio-k8s-ingress",
+              "apicurio-k8s-cr",
+              "apicurio-k8s-operator",
+              "apicurio-k8s-app",
+              "apicurio-k8s-ui",
+              "apicurio-k8s-secret"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

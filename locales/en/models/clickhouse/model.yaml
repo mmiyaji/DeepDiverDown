@@ -1,0 +1,1200 @@
+{
+  "name": "ClickHouse architecture overview",
+  "description": "A single view covering the server that accepts SQL, vectorized columnar execution, table engines, MergeTree storage, Distributed with shards and replicas, and coordination via Keeper.",
+  "reference": {
+    "objectives": [
+      "Distinguish the roles of query processing, table engines, and storage.",
+      "Explain that MergeTree stores data as immutable parts and uses a sparse primary index to narrow the range to read.",
+      "Explain the difference between shards (distribution) and replicas (replication), and the roles of the Distributed table, ReplicatedMergeTree, and Keeper.",
+      "Compare how responsibility for storage and replication changes between a self-managed cluster and ClickHouse Cloud."
+    ],
+    "sources": [
+      {
+        "title": "ClickHouse architecture overview (explanation of the academic paper)",
+        "url": "https://clickhouse.com/docs/academic_overview"
+      },
+      {
+        "title": "ClickHouse MergeTree table engine",
+        "url": "https://clickhouse.com/docs/engines/table-engines/mergetree-family/mergetree"
+      },
+      {
+        "title": "ClickHouse Distributed table engine",
+        "url": "https://clickhouse.com/docs/engines/table-engines/special/distributed"
+      },
+      {
+        "title": "ClickHouse data replication",
+        "url": "https://clickhouse.com/docs/engines/table-engines/mergetree-family/replication"
+      },
+      {
+        "title": "ClickHouse Keeper",
+        "url": "https://clickhouse.com/docs/guides/sre/keeper/clickhouse-keeper"
+      },
+      {
+        "title": "ClickHouse horizontal scaling",
+        "url": "https://clickhouse.com/docs/architecture/horizontal-scaling"
+      }
+    ]
+  },
+  "sources": [
+    "docs/reference-clickhouse.md"
+  ],
+  "evidence": [
+    {
+      "type": "doc",
+      "ref": "docs/reference-clickhouse.md#§1"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-clickhouse.md#§2"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-clickhouse.md#§3"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-clickhouse.md#§4"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-clickhouse.md#§5"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-clickhouse.md#§6"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-clickhouse.md#§7"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-clickhouse.md#§8"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-clickhouse.md#§9"
+    }
+  ],
+  "tiers": [
+    {
+      "id": "query",
+      "label": "Query processing",
+      "z": 1,
+      "size": [
+        22,
+        7
+      ]
+    },
+    {
+      "id": "storage",
+      "label": "Storage, replication, and distribution",
+      "z": 0,
+      "size": [
+        22,
+        7
+      ]
+    }
+  ],
+  "nodes": {
+    "client": {
+      "label": "SQL client",
+      "kind": "client",
+      "tier": "query",
+      "x": 1,
+      "y": 3,
+      "description": "Sends SQL and receives results.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-clickhouse.md#§2"
+        }
+      ]
+    },
+    "planner": {
+      "label": "SQL parsing and planning",
+      "kind": "service",
+      "tier": "query",
+      "x": 6,
+      "y": 3,
+      "replicas": 2,
+      "description": "Accepts connections from clients and turns SQL into an executable form.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-clickhouse.md#§2"
+        }
+      ]
+    },
+    "scan": {
+      "label": "Vectorized columnar processing",
+      "kind": "worker",
+      "tier": "query",
+      "x": 12,
+      "y": 3,
+      "replicas": 2,
+      "description": "Processes per-column data in units of multi-row batches (chunks).",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-clickhouse.md#§3"
+        }
+      ]
+    },
+    "engine": {
+      "label": "Table engine",
+      "kind": "service",
+      "tier": "query",
+      "x": 17,
+      "y": 3,
+      "replicas": 2,
+      "description": "Determines, per table, how data is stored, read, replicated, and distributed.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-clickhouse.md#§4"
+        }
+      ]
+    },
+    "granules": {
+      "label": "MergeTree parts and sparse primary index",
+      "kind": "db",
+      "tier": "storage",
+      "x": 17,
+      "y": 3,
+      "replicas": 2,
+      "description": "Stores rows in immutable parts, sorted within each part by ORDER BY. A sparse index on PRIMARY KEY narrows reads at the granule level.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-clickhouse.md#§5"
+        }
+      ]
+    },
+    "distributed": {
+      "label": "Distributed table",
+      "kind": "service",
+      "tier": "storage",
+      "x": 1,
+      "y": 3,
+      "replicas": 2,
+      "description": "Does not own storage parts. Routes reads and writes to the relevant shards according to the cluster definition, and can spool temporary files for background delivery.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-clickhouse.md#§6"
+        }
+      ]
+    },
+    "replicated": {
+      "label": "Replicas within a shard (ReplicatedMergeTree)",
+      "kind": "db",
+      "tier": "storage",
+      "x": 8,
+      "y": 3,
+      "replicas": 2,
+      "description": "Replicates data asynchronously across servers in one shard. An INSERT can be sent directly to a replica that accepts writes.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-clickhouse.md#§7"
+        }
+      ]
+    },
+    "keeper": {
+      "label": "ClickHouse Keeper",
+      "kind": "catalog",
+      "tier": "storage",
+      "x": 13,
+      "y": 3,
+      "replicas": 3,
+      "description": "Holds replica metadata and logs used to coordinate replication.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-clickhouse.md#§7"
+        }
+      ]
+    }
+  },
+  "links": [
+    {
+      "id": "sql",
+      "from": "client",
+      "to": "planner",
+      "label": "Submit SQL",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-clickhouse.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "open-table",
+      "from": "planner",
+      "to": "engine",
+      "label": "Request reads/writes from the table's engine",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-clickhouse.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "read-local",
+      "from": "engine",
+      "to": "granules",
+      "label": "Read required columns from parts",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-clickhouse.md#§5"
+        }
+      ]
+    },
+    {
+      "id": "chunks",
+      "from": "granules",
+      "to": "scan",
+      "label": "Pass column data in chunks",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-clickhouse.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "return",
+      "from": "scan",
+      "to": "client",
+      "label": "Return results",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-clickhouse.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "to-distributed",
+      "from": "engine",
+      "to": "distributed",
+      "label": "Route through the Distributed table to the relevant shards",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-clickhouse.md#§6"
+        }
+      ]
+    },
+    {
+      "id": "to-replica",
+      "from": "distributed",
+      "to": "replicated",
+      "label": "Send to one replica of each relevant shard",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-clickhouse.md#§6"
+        }
+      ]
+    },
+    {
+      "id": "replica-store",
+      "from": "replicated",
+      "to": "granules",
+      "label": "Store as local parts",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-clickhouse.md#§7"
+        }
+      ]
+    },
+    {
+      "id": "coordinate",
+      "from": "replicated",
+      "to": "keeper",
+      "label": "Coordinate update logging and sync",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-clickhouse.md#§7"
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "local-select",
+      "label": "Read a table on a single server",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-clickhouse.md#§5"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "sql"
+          ],
+          "note": "The client sends SQL."
+        },
+        {
+          "links": [
+            "open-table"
+          ],
+          "note": "Requests the planned read from the table's engine (MergeTree)."
+        },
+        {
+          "links": [
+            "read-local"
+          ],
+          "note": "Narrows candidates with the sparse primary index and reads only the required columns."
+        },
+        {
+          "links": [
+            "chunks",
+            "return"
+          ],
+          "note": "Processes in units of multi-row chunks and returns the results."
+        }
+      ]
+    },
+    {
+      "id": "cluster-select",
+      "label": "Read the relevant shards through a Distributed table",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-clickhouse.md#§6"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "sql",
+            "open-table"
+          ],
+          "note": "Requests a SELECT on the Distributed table from the engine."
+        },
+        {
+          "links": [
+            "to-distributed",
+            "to-replica"
+          ],
+          "note": "Choose one available replica per relevant shard and send it the query. Normally all shards are candidates, but the sharding key and predicates can allow pruning."
+        },
+        {
+          "links": [
+            "replica-store",
+            "read-local"
+          ],
+          "note": "Each replica reads its own parts."
+        },
+        {
+          "links": [
+            "chunks",
+            "return"
+          ],
+          "note": "Aggregates and returns the results. Part of the aggregation can be done on the shard side."
+        }
+      ]
+    },
+    {
+      "id": "replicated-insert",
+      "label": "Write to a replica and replication",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-clickhouse.md#§7"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "replica-store"
+          ],
+          "note": "The replica that receives the write first stores it as its own part."
+        },
+        {
+          "links": [
+            "coordinate"
+          ],
+          "note": "Registers the update in Keeper so the other replicas can fetch it."
+        }
+      ]
+    }
+  ],
+  "requirements": [
+    {
+      "id": "BR-01",
+      "kind": "usecase",
+      "title": "Query multiple shards as one table",
+      "text": "A SELECT on a Distributed table reads the relevant shards and returns the results.",
+      "scenario": "cluster-select",
+      "links": [
+        "to-distributed",
+        "to-replica",
+        "return"
+      ],
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-clickhouse.md#§6"
+        }
+      ]
+    },
+    {
+      "id": "BR-02",
+      "kind": "rule",
+      "title": "Delegate replication coordination to Keeper",
+      "text": "Use Keeper to coordinate metadata of replicated tables.",
+      "links": [
+        "coordinate"
+      ],
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-clickhouse.md#§7"
+        }
+      ]
+    }
+  ],
+  "unknowns": [
+    {
+      "id": "UNK-01",
+      "text": "The number of shards, replicas, Keeper nodes, and parts in the actual environment is unverified.",
+      "refs": [
+        "distributed",
+        "replicated",
+        "keeper",
+        "granules"
+      ]
+    },
+    {
+      "id": "UNK-02",
+      "text": "The deployment on Kubernetes has not been verified.",
+      "refs": [
+        "replicated",
+        "keeper"
+      ]
+    },
+    {
+      "id": "UNK-03",
+      "text": "The internal control-plane configuration of ClickHouse Cloud could not be confirmed from public documentation.",
+      "refs": [
+        "engine"
+      ]
+    }
+  ],
+  "gates": {
+    "maxDrift": 0,
+    "maxHigh": 0
+  },
+  "implementations": [
+    {
+      "id": "self-managed",
+      "label": "Self-managed cluster (Server and Keeper on Linux hosts)",
+      "description": "A representative example in which the user installs ClickHouse Server and ClickHouse Keeper on Linux hosts and defines shards and replicas in configuration files.",
+      "sources": [
+        {
+          "title": "ClickHouse horizontal scaling",
+          "url": "https://clickhouse.com/docs/architecture/horizontal-scaling"
+        },
+        {
+          "title": "ClickHouse replication",
+          "url": "https://clickhouse.com/docs/architecture/replication"
+        },
+        {
+          "title": "ClickHouse Keeper",
+          "url": "https://clickhouse.com/docs/guides/sre/keeper/clickhouse-keeper"
+        },
+        {
+          "title": "ClickHouse data replication",
+          "url": "https://clickhouse.com/docs/engines/table-engines/mergetree-family/replication"
+        }
+      ],
+      "tiers": [
+        {
+          "id": "access",
+          "label": "Client",
+          "z": 0,
+          "origin": [
+            -6,
+            0
+          ],
+          "size": [
+            4,
+            7
+          ]
+        },
+        {
+          "id": "servers",
+          "label": "ClickHouse Server hosts",
+          "z": 1,
+          "size": [
+            22,
+            7
+          ]
+        },
+        {
+          "id": "keeperhosts",
+          "label": "ClickHouse Keeper hosts",
+          "z": 0,
+          "size": [
+            22,
+            4
+          ]
+        }
+      ],
+      "groups": [
+        {
+          "kind": "datacenter",
+          "label": "Self-managed servers",
+          "provider": "onprem",
+          "tier": [
+            "servers",
+            "keeperhosts"
+          ],
+          "nodes": [
+            "sm-server",
+            "sm-distributed",
+            "sm-replica",
+            "sm-parts",
+            "sm-keeper",
+            "sm-config"
+          ]
+        },
+        {
+          "kind": "cluster",
+          "label": "Self-managed cluster",
+          "tier": [
+            "servers",
+            "keeperhosts"
+          ],
+          "nodes": [
+            "sm-server",
+            "sm-distributed",
+            "sm-replica",
+            "sm-parts",
+            "sm-keeper",
+            "sm-config"
+          ]
+        }
+      ],
+      "nodes": {
+        "sm-client": {
+          "label": "clickhouse-client",
+          "kind": "client",
+          "tier": "access",
+          "x": 1,
+          "y": 3,
+          "realizes": [
+            "client"
+          ],
+          "description": "Sends SQL to any Server in the cluster.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-clickhouse.md#§8"
+            }
+          ]
+        },
+        "sm-server": {
+          "svc": "oss:clickhouse",
+          "label": "clickhouse-server (SQL planning, columnar processing, engines)",
+          "kind": "service",
+          "tier": "servers",
+          "x": 2,
+          "y": 3,
+          "realizes": [
+            "planner",
+            "scan",
+            "engine"
+          ],
+          "description": "Plans SQL on each host and executes it in vectorized form.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-clickhouse.md#§8"
+            }
+          ]
+        },
+        "sm-distributed": {
+          "label": "Distributed table",
+          "kind": "service",
+          "tier": "servers",
+          "x": 8,
+          "y": 1.5,
+          "realizes": [
+            "distributed"
+          ],
+          "description": "Routes to each shard of the cluster defined in remote_servers.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-clickhouse.md#§8"
+            }
+          ]
+        },
+        "sm-replica": {
+          "label": "ReplicatedMergeTree replica",
+          "kind": "db",
+          "tier": "servers",
+          "x": 8,
+          "y": 4.5,
+          "realizes": [
+            "replicated"
+          ],
+          "description": "A local table on each host, identified by the shard and replica macros.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-clickhouse.md#§8"
+            }
+          ]
+        },
+        "sm-parts": {
+          "label": "Parts on host local disk",
+          "kind": "file",
+          "tier": "servers",
+          "x": 15,
+          "y": 4.5,
+          "realizes": [
+            "granules"
+          ],
+          "description": "Each replica holds parts on its own disk.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-clickhouse.md#§8"
+            }
+          ]
+        },
+        "sm-keeper": {
+          "label": "ClickHouse Keeper (3 or more nodes recommended)",
+          "kind": "catalog",
+          "tier": "keeperhosts",
+          "x": 8,
+          "y": 1.5,
+          "realizes": [
+            "keeper"
+          ],
+          "description": "Reaches consensus with Raft and holds replica metadata. Dedicated hosts recommended in production.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-clickhouse.md#§8"
+            }
+          ]
+        },
+        "sm-config": {
+          "label": "Configuration files (remote_servers, macros, zookeeper)",
+          "kind": "policy",
+          "tier": "servers",
+          "x": 15,
+          "y": 1.5,
+          "description": "Specifies the cluster definition, the shard and replica macros, and the Keeper endpoint.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-clickhouse.md#§8"
+            }
+          ]
+        }
+      },
+      "links": [
+        {
+          "id": "sm-use-config",
+          "from": "sm-config",
+          "to": "sm-server",
+          "label": "Load cluster configuration"
+        },
+        {
+          "id": "sm-keeper-conn",
+          "from": "sm-server",
+          "to": "sm-keeper",
+          "label": "Connect to Keeper client port"
+        }
+      ],
+      "layout2d": {
+        "tiers": [
+          {
+            "id": "diagram",
+            "label": "ClickHouse Server and Keeper",
+            "z": 0,
+            "size": [
+              29,
+              16
+            ]
+          }
+        ],
+        "nodes": {
+          "sm-client": {
+            "tier": "diagram",
+            "x": 1,
+            "y": 5
+          },
+          "sm-server": {
+            "tier": "diagram",
+            "x": 10,
+            "y": 5
+          },
+          "sm-distributed": {
+            "tier": "diagram",
+            "x": 18,
+            "y": 3
+          },
+          "sm-replica": {
+            "tier": "diagram",
+            "x": 18,
+            "y": 8
+          },
+          "sm-parts": {
+            "tier": "diagram",
+            "x": 25,
+            "y": 8
+          },
+          "sm-config": {
+            "tier": "diagram",
+            "x": 25,
+            "y": 3
+          },
+          "sm-keeper": {
+            "tier": "diagram",
+            "x": 10,
+            "y": 13
+          }
+        },
+        "groups": [
+          {
+            "kind": "datacenter",
+            "label": "Self-managed servers",
+            "provider": "onprem",
+            "tier": "diagram",
+            "x0": 5.2,
+            "y0": -0.3,
+            "x1": 30,
+            "y1": 16,
+            "nodes": [
+              "sm-server",
+              "sm-distributed",
+              "sm-replica",
+              "sm-parts",
+              "sm-config",
+              "sm-keeper"
+            ]
+          },
+          {
+            "kind": "nodegroup",
+            "label": "ClickHouse Server hosts",
+            "tier": "diagram",
+            "x0": 6.3,
+            "y0": 0.7,
+            "x1": 29,
+            "y1": 10.3,
+            "nodes": [
+              "sm-server",
+              "sm-distributed",
+              "sm-replica",
+              "sm-parts",
+              "sm-config"
+            ]
+          }
+        ]
+      },
+      "layout3d": {
+        "tiers": [
+          {
+            "id": "diagram",
+            "label": "ClickHouse Server and Keeper",
+            "z": 0,
+            "size": [
+              23,
+              13
+            ]
+          }
+        ],
+        "nodes": {
+          "sm-client": {
+            "tier": "diagram",
+            "x": 0,
+            "y": 4
+          },
+          "sm-server": {
+            "tier": "diagram",
+            "x": 7,
+            "y": 4
+          },
+          "sm-distributed": {
+            "tier": "diagram",
+            "x": 14,
+            "y": 2
+          },
+          "sm-replica": {
+            "tier": "diagram",
+            "x": 14,
+            "y": 6
+          },
+          "sm-parts": {
+            "tier": "diagram",
+            "x": 21,
+            "y": 6
+          },
+          "sm-config": {
+            "tier": "diagram",
+            "x": 21,
+            "y": 2
+          },
+          "sm-keeper": {
+            "tier": "diagram",
+            "x": 7,
+            "y": 10
+          }
+        },
+        "groups": [
+          {
+            "kind": "datacenter",
+            "label": "Self-managed servers",
+            "provider": "onprem",
+            "tier": "diagram",
+            "x0": 3.7,
+            "y0": -0.4,
+            "x1": 23.7,
+            "y1": 12.4,
+            "nodes": [
+              "sm-server",
+              "sm-distributed",
+              "sm-replica",
+              "sm-parts",
+              "sm-config",
+              "sm-keeper"
+            ]
+          },
+          {
+            "kind": "nodegroup",
+            "label": "ClickHouse Server hosts",
+            "tier": "diagram",
+            "x0": 4.6,
+            "y0": 0.3,
+            "x1": 22.7,
+            "y1": 7.7,
+            "nodes": [
+              "sm-server",
+              "sm-distributed",
+              "sm-replica",
+              "sm-parts",
+              "sm-config"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "cloud",
+      "label": "ClickHouse Cloud (separation of compute and object storage)",
+      "description": "A ClickHouse Cloud service in which SharedMergeTree uses shared object storage and compute nodes are scaled up or down. Only what is covered in public documentation is depicted.",
+      "sources": [
+        {
+          "title": "ClickHouse Cloud architecture",
+          "url": "https://clickhouse.com/docs/cloud/reference/architecture"
+        },
+        {
+          "title": "SharedMergeTree",
+          "url": "https://clickhouse.com/docs/cloud/reference/shared-merge-tree"
+        }
+      ],
+      "tiers": [
+        {
+          "id": "access",
+          "label": "Client",
+          "z": 0,
+          "origin": [
+            -6,
+            0
+          ],
+          "size": [
+            4,
+            7
+          ]
+        },
+        {
+          "id": "compute",
+          "label": "Compute nodes and table engines",
+          "z": 1,
+          "size": [
+            22,
+            7
+          ]
+        },
+        {
+          "id": "shared",
+          "label": "Shared storage and coordination",
+          "z": 0,
+          "size": [
+            22,
+            5
+          ]
+        }
+      ],
+      "groups": [
+        {
+          "kind": "cloud",
+          "label": "ClickHouse Cloud",
+          "provider": "clickhouse",
+          "tier": [
+            "compute",
+            "shared"
+          ],
+          "nodes": [
+            "cl-compute",
+            "cl-smt",
+            "cl-object",
+            "cl-keeper"
+          ]
+        }
+      ],
+      "nodes": {
+        "cl-client": {
+          "label": "SQL client",
+          "kind": "client",
+          "tier": "access",
+          "x": 1,
+          "y": 3,
+          "realizes": [
+            "client"
+          ],
+          "description": "Connects to the service URL and sends SQL.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-clickhouse.md#§9"
+            }
+          ]
+        },
+        "cl-compute": {
+          "label": "Compute nodes (replicas)",
+          "kind": "service",
+          "tier": "compute",
+          "x": 2,
+          "y": 3,
+          "realizes": [
+            "planner",
+            "scan",
+            "engine",
+            "distributed"
+          ],
+          "description": "Processes SQL. Scales horizontally by adding replicas; in Cloud, it scales without adding shards.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-clickhouse.md#§9"
+            }
+          ]
+        },
+        "cl-smt": {
+          "label": "SharedMergeTree",
+          "kind": "service",
+          "tier": "compute",
+          "x": 10,
+          "y": 3,
+          "realizes": [
+            "replicated"
+          ],
+          "description": "Cloud engine that replaces ReplicatedMergeTree. Replicas coordinate asynchronously via shared storage and Keeper.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-clickhouse.md#§9"
+            }
+          ]
+        },
+        "cl-object": {
+          "label": "Object storage",
+          "kind": "db",
+          "tier": "shared",
+          "x": 3,
+          "y": 2,
+          "realizes": [
+            "granules"
+          ],
+          "description": "Stores data. Isolated per service.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-clickhouse.md#§9"
+            }
+          ]
+        },
+        "cl-keeper": {
+          "label": "ClickHouse Keeper",
+          "kind": "catalog",
+          "tier": "shared",
+          "x": 12,
+          "y": 2,
+          "realizes": [
+            "keeper"
+          ],
+          "description": "Used by SharedMergeTree replicas for coordination.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-clickhouse.md#§9"
+            }
+          ]
+        }
+      },
+      "links": [
+        {
+          "id": "cl-shared-read",
+          "from": "cl-compute",
+          "to": "cl-object",
+          "label": "Read from and write to shared storage"
+        }
+      ],
+      "layout2d": {
+        "tiers": [
+          {
+            "id": "diagram",
+            "label": "Query processing, storage, and coordination",
+            "z": 0,
+            "size": [
+              24,
+              11
+            ]
+          }
+        ],
+        "nodes": {
+          "cl-client": {
+            "tier": "diagram",
+            "x": 1,
+            "y": 3
+          },
+          "cl-compute": {
+            "tier": "diagram",
+            "x": 10,
+            "y": 3
+          },
+          "cl-smt": {
+            "tier": "diagram",
+            "x": 19,
+            "y": 3
+          },
+          "cl-object": {
+            "tier": "diagram",
+            "x": 10,
+            "y": 8
+          },
+          "cl-keeper": {
+            "tier": "diagram",
+            "x": 19,
+            "y": 8
+          }
+        },
+        "groups": [
+          {
+            "kind": "cloud",
+            "label": "ClickHouse Cloud",
+            "provider": "clickhouse",
+            "tier": "diagram",
+            "x0": 5.5,
+            "y0": 0.5,
+            "x1": 23.5,
+            "y1": 10.5,
+            "nodes": [
+              "cl-compute",
+              "cl-smt",
+              "cl-object",
+              "cl-keeper"
+            ]
+          }
+        ]
+      },
+      "layout3d": {
+        "tiers": [
+          {
+            "id": "access",
+            "label": "Client",
+            "kind": "origin",
+            "z": 0,
+            "origin": [
+              -9,
+              0
+            ],
+            "size": [
+              4,
+              5
+            ]
+          },
+          {
+            "id": "compute",
+            "label": "Compute nodes and table engines",
+            "z": 1,
+            "size": [
+              15,
+              5
+            ]
+          },
+          {
+            "id": "shared",
+            "label": "Shared storage and coordination",
+            "z": 0,
+            "size": [
+              15,
+              5
+            ]
+          }
+        ],
+        "nodes": {
+          "cl-client": {
+            "tier": "access",
+            "x": 1.5,
+            "y": 2.5
+          },
+          "cl-compute": {
+            "tier": "compute",
+            "x": 3,
+            "y": 2
+          },
+          "cl-smt": {
+            "tier": "compute",
+            "x": 11,
+            "y": 2
+          },
+          "cl-object": {
+            "tier": "shared",
+            "x": 3,
+            "y": 3
+          },
+          "cl-keeper": {
+            "tier": "shared",
+            "x": 11,
+            "y": 3
+          }
+        },
+        "groups": [
+          {
+            "kind": "cloud",
+            "label": "ClickHouse Cloud",
+            "provider": "clickhouse",
+            "tier": [
+              "compute",
+              "shared"
+            ],
+            "nodes": [
+              "cl-compute",
+              "cl-smt",
+              "cl-object",
+              "cl-keeper"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,1733 @@
+{
+  "name": "Narrowing Reads: Sorting and Pruning",
+  "description": "Distinguish partition pruning, block or file skipping, the remaining scan, and ORDER BY using order_date partitions and customer_id storage order.",
+  "reference": {
+    "objectives": [
+      "Distinguish storage sorting or clustering from query ORDER BY.",
+      "Trace partition pruning on order_date separately from block or file skipping on customer_id.",
+      "Explain how the engine scans the remaining data and orders results when needed."
+    ],
+    "sources": [
+      {
+        "title": "Query partitioned tables",
+        "url": "https://cloud.google.com/bigquery/docs/querying-partitioned-tables"
+      },
+      {
+        "title": "Introduction to clustered tables",
+        "url": "https://cloud.google.com/bigquery/docs/clustered-tables"
+      },
+      {
+        "title": "Query clustered tables",
+        "url": "https://cloud.google.com/bigquery/docs/querying-clustered-tables"
+      },
+      {
+        "title": "Apache Iceberg Specification - Sorting",
+        "url": "https://iceberg.apache.org/spec/#sorting"
+      }
+    ]
+  },
+  "sources": [
+    "docs/reference-sorting-pruning.md"
+  ],
+  "evidence": [
+    {
+      "type": "doc",
+      "ref": "docs/reference-sorting-pruning.md#§1"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-sorting-pruning.md#§2"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-sorting-pruning.md#§3"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-sorting-pruning.md#§4"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-sorting-pruning.md#§5"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-sorting-pruning.md#§7"
+    }
+  ],
+  "tiers": [
+    {
+      "id": "plan",
+      "label": "SQL and Query Planning",
+      "z": 1,
+      "size": [
+        15,
+        3
+      ]
+    },
+    {
+      "id": "storage",
+      "label": "Stored Data",
+      "z": 0,
+      "origin": [
+        1,
+        0
+      ],
+      "size": [
+        11,
+        3
+      ]
+    }
+  ],
+  "nodes": {
+    "analyst": {
+      "label": "SQL user",
+      "kind": "actor",
+      "tier": "plan",
+      "x": 0,
+      "y": 1.5,
+      "description": "User querying orders. Specifies WHERE and, optionally, ORDER BY.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-sorting-pruning.md#§3"
+        }
+      ]
+    },
+    "query": {
+      "label": "Filter Planning",
+      "kind": "worker",
+      "tier": "plan",
+      "x": 4,
+      "y": 1.5,
+      "description": "Analyzes predicates and narrows the candidate partitions and storage units in stages.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-sorting-pruning.md#§3"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-sorting-pruning.md#§5"
+        }
+      ]
+    },
+    "orders": {
+      "label": "orders table",
+      "kind": "db",
+      "tier": "storage",
+      "x": 5,
+      "y": 1.5,
+      "description": "Logical table partitioned by order_date, with data physically organized by customer_id within each partition.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-sorting-pruning.md#§2"
+        }
+      ]
+    },
+    "partitions": {
+      "label": "order_date partitions",
+      "kind": "db",
+      "tier": "storage",
+      "x": 2,
+      "y": 0.2,
+      "description": "Candidate areas divided by order_date boundaries. Keep only partitions compatible with the predicate.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-sorting-pruning.md#§3"
+        }
+      ]
+    },
+    "blocks": {
+      "label": "customer_id blocks/files",
+      "kind": "db",
+      "tier": "storage",
+      "x": 7,
+      "y": 0.2,
+      "description": "Storage unit within a partition. Locality and statistics for customer_id may let the engine skip out-of-range units.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-sorting-pruning.md#§3"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-sorting-pruning.md#§5"
+        }
+      ]
+    },
+    "scan": {
+      "label": "Read Remaining Candidates",
+      "kind": "worker",
+      "tier": "plan",
+      "x": 9,
+      "y": 1.5,
+      "description": "Reads storage units still needed after pruning and evaluates row filters and column projection.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-sorting-pruning.md#§4"
+        }
+      ]
+    },
+    "result": {
+      "label": "Results and Ordering",
+      "kind": "external",
+      "tier": "plan",
+      "x": 14,
+      "y": 1.5,
+      "description": "Returns the remaining rows. An ORDER BY clause separately specifies the result order.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-sorting-pruning.md#§2"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-sorting-pruning.md#§4"
+        }
+      ]
+    }
+  },
+  "links": [
+    {
+      "id": "submit",
+      "from": "analyst",
+      "to": "query",
+      "label": "Submit SQL and Predicates",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-sorting-pruning.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "layout",
+      "from": "orders",
+      "to": "partitions",
+      "label": "Partition by order_date",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-sorting-pruning.md#§2"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-sorting-pruning.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "cluster",
+      "from": "orders",
+      "to": "blocks",
+      "label": "customer_id Storage Order",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-sorting-pruning.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "partition-prune",
+      "from": "query",
+      "to": "partitions",
+      "label": "Prune Partitions",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-sorting-pruning.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "block-skip",
+      "from": "query",
+      "to": "blocks",
+      "label": "Skip Units Using Statistics",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-sorting-pruning.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "read",
+      "from": "blocks",
+      "to": "scan",
+      "label": "Read the Remaining Units",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-sorting-pruning.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "return",
+      "from": "scan",
+      "to": "result",
+      "label": "Return Rows",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-sorting-pruning.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "order",
+      "from": "query",
+      "to": "result",
+      "label": "Request ORDER BY",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-sorting-pruning.md#§2"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-sorting-pruning.md#§4"
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "month-customer",
+      "label": "Filter by Month and Customer",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-sorting-pruning.md#§6.1"
+        }
+      ],
+      "steps": [
+        {
+          "prune": [
+            "row:2025-10",
+            "row:2025-11",
+            "row:2025-12",
+            "row:2026-02",
+            "row:2026-03"
+          ],
+          "links": [
+            "submit",
+            "partition-prune"
+          ],
+          "note": "Use a constant order_date range to keep only partitions for the requested month."
+        },
+        {
+          "prune": [
+            "2026-01:b2",
+            "2026-01:b3",
+            "2026-01:b4",
+            "2026-01:b5",
+            "2026-01:b6"
+          ],
+          "links": [
+            "block-skip"
+          ],
+          "note": "Compare customer_id = 42 with storage-unit statistics and skip out-of-range units."
+        },
+        {
+          "read": [
+            "2026-01:b1"
+          ],
+          "links": [
+            "read",
+            "return"
+          ],
+          "note": "Scans the remaining units, evaluates the row predicates, and returns the results."
+        }
+      ]
+    },
+    {
+      "id": "stored-vs-order",
+      "label": "Keep Storage Order and Result Order Separate",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-sorting-pruning.md#§6.2"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "layout",
+            "cluster"
+          ],
+          "note": "Organizing at write time creates locality the reader can exploit for skipping."
+        },
+        {
+          "links": [
+            "partition-prune",
+            "block-skip"
+          ],
+          "note": "WHERE narrows the candidates, but storage order cannot guarantee the order of the entire result."
+        },
+        {
+          "links": [
+            "order"
+          ],
+          "note": "Request result ordering only when ORDER BY is specified."
+        }
+      ]
+    },
+    {
+      "id": "weak-predicate",
+      "label": "When Predicates Do Not Narrow the Scan",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-sorting-pruning.md#§6.3"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "submit"
+          ],
+          "note": "Submit a query containing an expression that makes partition boundaries difficult to determine in advance."
+        },
+        {
+          "links": [
+            "partition-prune",
+            "block-skip"
+          ],
+          "note": "Less partition or storage-unit skipping leaves more candidates."
+        },
+        {
+          "read": [
+            "row:2025-10",
+            "row:2025-11",
+            "row:2025-12",
+            "row:2026-01",
+            "row:2026-02",
+            "row:2026-03"
+          ],
+          "links": [
+            "read"
+          ],
+          "note": "Scan candidate areas before evaluating row filters."
+        }
+      ]
+    },
+    {
+      "id": "sort-rewrite",
+      "label": "Rewrite Files in a New Sort Order",
+      "visual": "sort-rewrite",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-sorting-pruning.md#§8"
+        }
+      ],
+      "steps": [
+        {
+          "blocks": {
+            "f1": [
+              {
+                "id": "r0",
+                "label": "1K",
+                "k": 0,
+                "note": "Group of rows with customer_id in the 1K band"
+              },
+              {
+                "id": "r1",
+                "label": "16,000",
+                "k": 3,
+                "note": "Group of rows with customer_id in the 16K band"
+              },
+              {
+                "id": "r2",
+                "label": "26,000",
+                "k": 5,
+                "note": "Group of rows with customer_id in the 26K band"
+              },
+              {
+                "id": "r3",
+                "label": "6K",
+                "k": 1,
+                "note": "Group of rows with customer_id in the 6K band"
+              },
+              {
+                "id": "r4",
+                "label": "11,000",
+                "k": 2,
+                "note": "Group of rows with customer_id in the 11K band"
+              },
+              {
+                "id": "r5",
+                "label": "21,000",
+                "k": 4,
+                "note": "Group of rows with customer_id in the 21K band"
+              }
+            ],
+            "f2": [
+              {
+                "id": "r6",
+                "label": "21,000",
+                "k": 4,
+                "note": "Group of rows with customer_id in the 21K band"
+              },
+              {
+                "id": "r7",
+                "label": "1K",
+                "k": 0,
+                "note": "Group of rows with customer_id in the 1K band"
+              },
+              {
+                "id": "r8",
+                "label": "11,000",
+                "k": 2,
+                "note": "Group of rows with customer_id in the 11K band"
+              },
+              {
+                "id": "r9",
+                "label": "26,000",
+                "k": 5,
+                "note": "Group of rows with customer_id in the 26K band"
+              },
+              {
+                "id": "r10",
+                "label": "6K",
+                "k": 1,
+                "note": "Group of rows with customer_id in the 6K band"
+              },
+              {
+                "id": "r11",
+                "label": "16,000",
+                "k": 3,
+                "note": "Group of rows with customer_id in the 16K band"
+              }
+            ],
+            "f3": [
+              {
+                "id": "r12",
+                "label": "6K",
+                "k": 1,
+                "note": "Group of rows with customer_id in the 6K band"
+              },
+              {
+                "id": "r13",
+                "label": "26,000",
+                "k": 5,
+                "note": "Group of rows with customer_id in the 26K band"
+              },
+              {
+                "id": "r14",
+                "label": "16,000",
+                "k": 3,
+                "note": "Group of rows with customer_id in the 16K band"
+              },
+              {
+                "id": "r15",
+                "label": "1K",
+                "k": 0,
+                "note": "Group of rows with customer_id in the 1K band"
+              },
+              {
+                "id": "r16",
+                "label": "21,000",
+                "k": 4,
+                "note": "Group of rows with customer_id in the 21K band"
+              },
+              {
+                "id": "r17",
+                "label": "11,000",
+                "k": 2,
+                "note": "Group of rows with customer_id in the 11K band"
+              }
+            ],
+            "f4": [
+              {
+                "id": "r18",
+                "label": "11,000",
+                "k": 2,
+                "note": "Group of rows with customer_id in the 11K band"
+              },
+              {
+                "id": "r19",
+                "label": "21,000",
+                "k": 4,
+                "note": "Group of rows with customer_id in the 21K band"
+              },
+              {
+                "id": "r20",
+                "label": "1K",
+                "k": 0,
+                "note": "Group of rows with customer_id in the 1K band"
+              },
+              {
+                "id": "r21",
+                "label": "16,000",
+                "k": 3,
+                "note": "Group of rows with customer_id in the 16K band"
+              },
+              {
+                "id": "r22",
+                "label": "26,000",
+                "k": 5,
+                "note": "Group of rows with customer_id in the 26K band"
+              },
+              {
+                "id": "r23",
+                "label": "6K",
+                "k": 1,
+                "note": "Group of rows with customer_id in the 6K band"
+              }
+            ]
+          },
+          "lanes": {
+            "f1": {
+              "sub": "min 1 / max 29K"
+            },
+            "f2": {
+              "sub": "min 1 / max 29K"
+            },
+            "f3": {
+              "sub": "min 1 / max 29K"
+            },
+            "f4": {
+              "sub": "min 1 / max 29K"
+            }
+          },
+          "highlight": [
+            "r0",
+            "r7",
+            "r15",
+            "r20"
+          ],
+          "links": [
+            "block-skip"
+          ],
+          "note": "All four randomly written files span nearly the full customer_id range. Any could contain 42, so none can be excluded."
+        },
+        {
+          "blocks": {
+            "f1": [
+              {
+                "id": "r0",
+                "label": "1K",
+                "k": 0,
+                "note": "Group of rows with customer_id in the 1K band"
+              },
+              {
+                "id": "r7",
+                "label": "1K",
+                "k": 0,
+                "note": "Group of rows with customer_id in the 1K band"
+              },
+              {
+                "id": "r15",
+                "label": "1K",
+                "k": 0,
+                "note": "Group of rows with customer_id in the 1K band"
+              },
+              {
+                "id": "r20",
+                "label": "1K",
+                "k": 0,
+                "note": "Group of rows with customer_id in the 1K band"
+              },
+              {
+                "id": "r3",
+                "label": "6K",
+                "k": 1,
+                "note": "Group of rows with customer_id in the 6K band"
+              },
+              {
+                "id": "r10",
+                "label": "6K",
+                "k": 1,
+                "note": "Group of rows with customer_id in the 6K band"
+              }
+            ],
+            "f2": [
+              {
+                "id": "r12",
+                "label": "6K",
+                "k": 1,
+                "note": "Group of rows with customer_id in the 6K band"
+              },
+              {
+                "id": "r23",
+                "label": "6K",
+                "k": 1,
+                "note": "Group of rows with customer_id in the 6K band"
+              },
+              {
+                "id": "r4",
+                "label": "11,000",
+                "k": 2,
+                "note": "Group of rows with customer_id in the 11K band"
+              },
+              {
+                "id": "r8",
+                "label": "11,000",
+                "k": 2,
+                "note": "Group of rows with customer_id in the 11K band"
+              },
+              {
+                "id": "r17",
+                "label": "11,000",
+                "k": 2,
+                "note": "Group of rows with customer_id in the 11K band"
+              },
+              {
+                "id": "r18",
+                "label": "11,000",
+                "k": 2,
+                "note": "Group of rows with customer_id in the 11K band"
+              }
+            ],
+            "f3": [
+              {
+                "id": "r1",
+                "label": "16,000",
+                "k": 3,
+                "note": "Group of rows with customer_id in the 16K band"
+              },
+              {
+                "id": "r11",
+                "label": "16,000",
+                "k": 3,
+                "note": "Group of rows with customer_id in the 16K band"
+              },
+              {
+                "id": "r14",
+                "label": "16,000",
+                "k": 3,
+                "note": "Group of rows with customer_id in the 16K band"
+              },
+              {
+                "id": "r21",
+                "label": "16,000",
+                "k": 3,
+                "note": "Group of rows with customer_id in the 16K band"
+              },
+              {
+                "id": "r5",
+                "label": "21,000",
+                "k": 4,
+                "note": "Group of rows with customer_id in the 21K band"
+              },
+              {
+                "id": "r6",
+                "label": "21,000",
+                "k": 4,
+                "note": "Group of rows with customer_id in the 21K band"
+              }
+            ],
+            "f4": [
+              {
+                "id": "r16",
+                "label": "21,000",
+                "k": 4,
+                "note": "Group of rows with customer_id in the 21K band"
+              },
+              {
+                "id": "r19",
+                "label": "21,000",
+                "k": 4,
+                "note": "Group of rows with customer_id in the 21K band"
+              },
+              {
+                "id": "r2",
+                "label": "26,000",
+                "k": 5,
+                "note": "Group of rows with customer_id in the 26K band"
+              },
+              {
+                "id": "r9",
+                "label": "26,000",
+                "k": 5,
+                "note": "Group of rows with customer_id in the 26K band"
+              },
+              {
+                "id": "r13",
+                "label": "26,000",
+                "k": 5,
+                "note": "Group of rows with customer_id in the 26K band"
+              },
+              {
+                "id": "r22",
+                "label": "26,000",
+                "k": 5,
+                "note": "Group of rows with customer_id in the 26K band"
+              }
+            ]
+          },
+          "lanes": {
+            "f1": {
+              "sub": "min 1 / max 7K"
+            },
+            "f2": {
+              "sub": "min 7K / max 14K"
+            },
+            "f3": {
+              "sub": "min 15K / max 24K"
+            },
+            "f4": {
+              "sub": "min 21K / max 29K"
+            }
+          },
+          "links": [
+            "layout",
+            "cluster"
+          ],
+          "note": "Sort by customer_id and rewrite the files. Groups of rows collect into ranges."
+        },
+        {
+          "blocks": {
+            "f1": [
+              {
+                "id": "r0",
+                "label": "1K",
+                "k": 0,
+                "note": "Group of rows with customer_id in the 1K band"
+              },
+              {
+                "id": "r7",
+                "label": "1K",
+                "k": 0,
+                "note": "Group of rows with customer_id in the 1K band"
+              },
+              {
+                "id": "r15",
+                "label": "1K",
+                "k": 0,
+                "note": "Group of rows with customer_id in the 1K band"
+              },
+              {
+                "id": "r20",
+                "label": "1K",
+                "k": 0,
+                "note": "Group of rows with customer_id in the 1K band"
+              },
+              {
+                "id": "r3",
+                "label": "6K",
+                "k": 1,
+                "note": "Group of rows with customer_id in the 6K band"
+              },
+              {
+                "id": "r10",
+                "label": "6K",
+                "k": 1,
+                "note": "Group of rows with customer_id in the 6K band"
+              }
+            ],
+            "f2": [
+              {
+                "id": "r12",
+                "label": "6K",
+                "k": 1,
+                "note": "Group of rows with customer_id in the 6K band"
+              },
+              {
+                "id": "r23",
+                "label": "6K",
+                "k": 1,
+                "note": "Group of rows with customer_id in the 6K band"
+              },
+              {
+                "id": "r4",
+                "label": "11,000",
+                "k": 2,
+                "note": "Group of rows with customer_id in the 11K band"
+              },
+              {
+                "id": "r8",
+                "label": "11,000",
+                "k": 2,
+                "note": "Group of rows with customer_id in the 11K band"
+              },
+              {
+                "id": "r17",
+                "label": "11,000",
+                "k": 2,
+                "note": "Group of rows with customer_id in the 11K band"
+              },
+              {
+                "id": "r18",
+                "label": "11,000",
+                "k": 2,
+                "note": "Group of rows with customer_id in the 11K band"
+              }
+            ],
+            "f3": [
+              {
+                "id": "r1",
+                "label": "16,000",
+                "k": 3,
+                "note": "Group of rows with customer_id in the 16K band"
+              },
+              {
+                "id": "r11",
+                "label": "16,000",
+                "k": 3,
+                "note": "Group of rows with customer_id in the 16K band"
+              },
+              {
+                "id": "r14",
+                "label": "16,000",
+                "k": 3,
+                "note": "Group of rows with customer_id in the 16K band"
+              },
+              {
+                "id": "r21",
+                "label": "16,000",
+                "k": 3,
+                "note": "Group of rows with customer_id in the 16K band"
+              },
+              {
+                "id": "r5",
+                "label": "21,000",
+                "k": 4,
+                "note": "Group of rows with customer_id in the 21K band"
+              },
+              {
+                "id": "r6",
+                "label": "21,000",
+                "k": 4,
+                "note": "Group of rows with customer_id in the 21K band"
+              }
+            ],
+            "f4": [
+              {
+                "id": "r16",
+                "label": "21,000",
+                "k": 4,
+                "note": "Group of rows with customer_id in the 21K band"
+              },
+              {
+                "id": "r19",
+                "label": "21,000",
+                "k": 4,
+                "note": "Group of rows with customer_id in the 21K band"
+              },
+              {
+                "id": "r2",
+                "label": "26,000",
+                "k": 5,
+                "note": "Group of rows with customer_id in the 26K band"
+              },
+              {
+                "id": "r9",
+                "label": "26,000",
+                "k": 5,
+                "note": "Group of rows with customer_id in the 26K band"
+              },
+              {
+                "id": "r13",
+                "label": "26,000",
+                "k": 5,
+                "note": "Group of rows with customer_id in the 26K band"
+              },
+              {
+                "id": "r22",
+                "label": "26,000",
+                "k": 5,
+                "note": "Group of rows with customer_id in the 26K band"
+              }
+            ]
+          },
+          "highlight": [
+            "r0",
+            "r7",
+            "r15",
+            "r20"
+          ],
+          "lanes": {
+            "f1": {
+              "sub": "min 1 / max 7K"
+            },
+            "f2": {
+              "sub": "Skip",
+              "tone": "down"
+            },
+            "f3": {
+              "sub": "Skip",
+              "tone": "down"
+            },
+            "f4": {
+              "sub": "Skip",
+              "tone": "down"
+            }
+          },
+          "links": [
+            "block-skip",
+            "read"
+          ],
+          "note": "In this example, only File 1 could contain customer_id = 42. Statistics rule out the other three files."
+        }
+      ]
+    }
+  ],
+  "requirements": [
+    {
+      "id": "BR-01",
+      "kind": "usecase",
+      "title": "Read Less in Stages",
+      "text": "Prune order_date partitions and skip customer_id storage units separately, then scan only the remaining data.",
+      "links": [
+        "partition-prune",
+        "block-skip",
+        "read"
+      ],
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-sorting-pruning.md#§3"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-sorting-pruning.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "BR-02",
+      "kind": "rule",
+      "title": "Keep ORDER BY Separate",
+      "text": "Do not confuse storage sorting or clustering with ORDER BY on query results.",
+      "links": [
+        "cluster",
+        "order",
+        "return"
+      ],
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-sorting-pruning.md#§2"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-sorting-pruning.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "NFR-01",
+      "kind": "nfr",
+      "title": "Make Implementation Differences Explicit",
+      "text": "Do not claim that a given implementation guarantees the use of block, file, column-chunk, or min/max statistics at a specific granularity.",
+      "links": [
+        "block-skip",
+        "read"
+      ],
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-sorting-pruning.md#§1"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-sorting-pruning.md#§5"
+        }
+      ]
+    }
+  ],
+  "unknowns": [
+    {
+      "id": "UNK-01",
+      "text": "The actual engine, file format, statistics granularity, and reclustering frequency are not yet decided.",
+      "refs": [
+        "query",
+        "blocks",
+        "scan"
+      ]
+    }
+  ],
+  "gates": {
+    "maxDrift": 0,
+    "maxHigh": 0
+  },
+  "grid": {
+    "title": "order_date Partitions × customer_id Storage Blocks",
+    "rowLabel": "order_date (Month)",
+    "colLabel": "customer_id range",
+    "unit": " MB",
+    "node": "blocks",
+    "rows": [
+      {
+        "id": "2025-10",
+        "label": "2025-10"
+      },
+      {
+        "id": "2025-11",
+        "label": "2025-11"
+      },
+      {
+        "id": "2025-12",
+        "label": "2025-12"
+      },
+      {
+        "id": "2026-01",
+        "label": "2026-01"
+      },
+      {
+        "id": "2026-02",
+        "label": "2026-02"
+      },
+      {
+        "id": "2026-03",
+        "label": "2026-03"
+      }
+    ],
+    "cols": [
+      {
+        "id": "b1",
+        "label": "1–5,000"
+      },
+      {
+        "id": "b2",
+        "label": "5,000–10,000"
+      },
+      {
+        "id": "b3",
+        "label": "10,000–15,000"
+      },
+      {
+        "id": "b4",
+        "label": "15,000–20,000"
+      },
+      {
+        "id": "b5",
+        "label": "20,000–25,000"
+      },
+      {
+        "id": "b6",
+        "label": "25,000–30,000"
+      }
+    ],
+    "values": [
+      [
+        42,
+        38,
+        40,
+        36,
+        41,
+        39
+      ],
+      [
+        44,
+        40,
+        43,
+        38,
+        42,
+        41
+      ],
+      [
+        58,
+        55,
+        61,
+        52,
+        57,
+        60
+      ],
+      [
+        47,
+        43,
+        45,
+        41,
+        46,
+        44
+      ],
+      [
+        39,
+        36,
+        38,
+        35,
+        40,
+        37
+      ],
+      [
+        45,
+        41,
+        44,
+        40,
+        43,
+        42
+      ]
+    ],
+    "cellNote": "Each cell represents a unit of storage such as a block, file, or column chunk in a monthly partition, with nearby customer_id values. In this diagram, min/max statistics express that range.",
+    "note": "Example: WHERE order_date is in 2026-01 and customer_id = 42. Values are illustrative."
+  },
+  "blocks": [
+    {
+      "id": "sort-rewrite",
+      "title": "Rewrite Files in a New Sort Order",
+      "note": "Colors indicate customer_id ranges. The short label “1K” represents the full band from 1 to 5,000, so it includes 42. Values are illustrative.",
+      "legend": {
+        "0": "1–5,000",
+        "1": "5,000–10,000",
+        "2": "10,000–15,000",
+        "3": "15,000–20,000",
+        "4": "20,000–25,000",
+        "5": "25,000–30,000"
+      },
+      "lanes": [
+        {
+          "id": "f1",
+          "label": "File 1",
+          "node": "blocks"
+        },
+        {
+          "id": "f2",
+          "label": "File 2",
+          "node": "blocks"
+        },
+        {
+          "id": "f3",
+          "label": "File 3",
+          "node": "blocks"
+        },
+        {
+          "id": "f4",
+          "label": "File 4",
+          "node": "blocks"
+        }
+      ],
+      "items": {
+        "f1": [
+          {
+            "id": "r0",
+            "label": "1K",
+            "k": 0,
+            "note": "Group of rows with customer_id in the 1K band"
+          },
+          {
+            "id": "r1",
+            "label": "16,000",
+            "k": 3,
+            "note": "Group of rows with customer_id in the 16K band"
+          },
+          {
+            "id": "r2",
+            "label": "26,000",
+            "k": 5,
+            "note": "Group of rows with customer_id in the 26K band"
+          },
+          {
+            "id": "r3",
+            "label": "6K",
+            "k": 1,
+            "note": "Group of rows with customer_id in the 6K band"
+          },
+          {
+            "id": "r4",
+            "label": "11,000",
+            "k": 2,
+            "note": "Group of rows with customer_id in the 11K band"
+          },
+          {
+            "id": "r5",
+            "label": "21,000",
+            "k": 4,
+            "note": "Group of rows with customer_id in the 21K band"
+          }
+        ],
+        "f2": [
+          {
+            "id": "r6",
+            "label": "21,000",
+            "k": 4,
+            "note": "Group of rows with customer_id in the 21K band"
+          },
+          {
+            "id": "r7",
+            "label": "1K",
+            "k": 0,
+            "note": "Group of rows with customer_id in the 1K band"
+          },
+          {
+            "id": "r8",
+            "label": "11,000",
+            "k": 2,
+            "note": "Group of rows with customer_id in the 11K band"
+          },
+          {
+            "id": "r9",
+            "label": "26,000",
+            "k": 5,
+            "note": "Group of rows with customer_id in the 26K band"
+          },
+          {
+            "id": "r10",
+            "label": "6K",
+            "k": 1,
+            "note": "Group of rows with customer_id in the 6K band"
+          },
+          {
+            "id": "r11",
+            "label": "16,000",
+            "k": 3,
+            "note": "Group of rows with customer_id in the 16K band"
+          }
+        ],
+        "f3": [
+          {
+            "id": "r12",
+            "label": "6K",
+            "k": 1,
+            "note": "Group of rows with customer_id in the 6K band"
+          },
+          {
+            "id": "r13",
+            "label": "26,000",
+            "k": 5,
+            "note": "Group of rows with customer_id in the 26K band"
+          },
+          {
+            "id": "r14",
+            "label": "16,000",
+            "k": 3,
+            "note": "Group of rows with customer_id in the 16K band"
+          },
+          {
+            "id": "r15",
+            "label": "1K",
+            "k": 0,
+            "note": "Group of rows with customer_id in the 1K band"
+          },
+          {
+            "id": "r16",
+            "label": "21,000",
+            "k": 4,
+            "note": "Group of rows with customer_id in the 21K band"
+          },
+          {
+            "id": "r17",
+            "label": "11,000",
+            "k": 2,
+            "note": "Group of rows with customer_id in the 11K band"
+          }
+        ],
+        "f4": [
+          {
+            "id": "r18",
+            "label": "11,000",
+            "k": 2,
+            "note": "Group of rows with customer_id in the 11K band"
+          },
+          {
+            "id": "r19",
+            "label": "21,000",
+            "k": 4,
+            "note": "Group of rows with customer_id in the 21K band"
+          },
+          {
+            "id": "r20",
+            "label": "1K",
+            "k": 0,
+            "note": "Group of rows with customer_id in the 1K band"
+          },
+          {
+            "id": "r21",
+            "label": "16,000",
+            "k": 3,
+            "note": "Group of rows with customer_id in the 16K band"
+          },
+          {
+            "id": "r22",
+            "label": "26,000",
+            "k": 5,
+            "note": "Group of rows with customer_id in the 26K band"
+          },
+          {
+            "id": "r23",
+            "label": "6K",
+            "k": 1,
+            "note": "Group of rows with customer_id in the 6K band"
+          }
+        ]
+      }
+    }
+  ],
+  "implementations": [
+    {
+      "id": "bigquery-clustered",
+      "label": "BigQuery Monthly Partitions and Customer Clustering",
+      "description": "Partition the BigQuery orders table by order month and cluster it by customer_id. Follow month pruning and block pruning separately.",
+      "sources": [
+        {
+          "title": "Query partitioned tables",
+          "url": "https://cloud.google.com/bigquery/docs/querying-partitioned-tables"
+        },
+        {
+          "title": "Introduction to clustered tables",
+          "url": "https://cloud.google.com/bigquery/docs/clustered-tables"
+        },
+        {
+          "title": "Query clustered tables",
+          "url": "https://cloud.google.com/bigquery/docs/querying-clustered-tables"
+        },
+        {
+          "title": "Apache Iceberg Specification - Sorting",
+          "url": "https://iceberg.apache.org/spec/#sorting"
+        },
+        {
+          "title": "Create partitioned tables",
+          "url": "https://cloud.google.com/bigquery/docs/creating-partitioned-tables"
+        },
+        {
+          "title": "Load CSV data from Cloud Storage",
+          "url": "https://docs.cloud.google.com/bigquery/docs/loading-data-cloud-storage-csv"
+        },
+        {
+          "title": "BigQuery query jobs",
+          "url": "https://docs.cloud.google.com/bigquery/docs/running-queries"
+        },
+        {
+          "title": "BigQuery JOBS view",
+          "url": "https://docs.cloud.google.com/bigquery/docs/information-schema-jobs"
+        }
+      ],
+      "tiers": [
+        {
+          "id": "processing",
+          "label": "Data processing and storage",
+          "z": 0,
+          "size": [
+            14,
+            5
+          ]
+        },
+        {
+          "id": "setup",
+          "label": "Runtime configuration and artifacts",
+          "z": 1,
+          "size": [
+            14,
+            3
+          ]
+        }
+      ],
+      "nodes": {
+        "bigquery-clustered-source": {
+          "label": "Cloud Storage (Order CSV)",
+          "svc": "gcp:gcs",
+          "kind": "file",
+          "tier": "setup",
+          "x": 1,
+          "y": 1.5,
+          "description": "Holds the input in the same location as BigQuery.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-sorting-pruning.md#§9"
+            }
+          ]
+        },
+        "bigquery-clustered-load": {
+          "label": "BigQuery (CSV load job)",
+          "svc": "gcp:bigquery",
+          "kind": "worker",
+          "tier": "setup",
+          "x": 6,
+          "y": 1.5,
+          "description": "Google operates the load infrastructure. You set the input URI, table definition, and permissions.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-sorting-pruning.md#§9"
+            }
+          ]
+        },
+        "bigquery-clustered-client": {
+          "label": "BigQuery Studio SQL Editor",
+          "kind": "client",
+          "tier": "processing",
+          "svc": "gcp:bigquery",
+          "x": 1,
+          "y": 1.15,
+          "realizes": [
+            "analyst"
+          ],
+          "description": "Specify the date range and customer key in WHERE.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-sorting-pruning.md#§9"
+            }
+          ]
+        },
+        "bigquery-clustered-table": {
+          "label": "BigQuery orders Table",
+          "kind": "table",
+          "tier": "processing",
+          "x": 1,
+          "y": 3.65,
+          "svc": "gcp:bigquery",
+          "realizes": [
+            "orders",
+            "partitions",
+            "blocks"
+          ],
+          "description": "Use DATE_TRUNC to partition by month and customer_id to cluster within each month.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-sorting-pruning.md#§9"
+            }
+          ]
+        },
+        "bigquery-clustered-engine": {
+          "label": "BigQuery (GoogleSQL Query Job)",
+          "kind": "service",
+          "tier": "processing",
+          "x": 5,
+          "y": 1.15,
+          "realizes": [
+            "query",
+            "scan"
+          ],
+          "description": "Google-managed query jobs can restrict scans to relevant months and skip unnecessary blocks. You set SQL and permissions without operating the internal hosts.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-sorting-pruning.md#§9"
+            }
+          ],
+          "svc": "gcp:bigquery"
+        },
+        "bigquery-clustered-result": {
+          "label": "BigQuery Query Results",
+          "kind": "external",
+          "tier": "processing",
+          "x": 5,
+          "y": 3.65,
+          "realizes": [
+            "result"
+          ],
+          "description": "Returns rows matching the filter. Use ORDER BY in SELECT if result order matters.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-sorting-pruning.md#§9"
+            }
+          ]
+        },
+        "bigquery-clustered-stats": {
+          "label": "BigQuery (JOBS View)",
+          "kind": "monitor",
+          "tier": "setup",
+          "svc": "gcp:bigquery",
+          "x": 11,
+          "y": 1.5,
+          "description": "Compare the estimate from partition pruning with metrics such as actual bytes processed. The reduction from clustering is not known until execution.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-sorting-pruning.md#§9"
+            }
+          ]
+        }
+      },
+      "links": [
+        {
+          "id": "bigquery-clustered-read-input",
+          "from": "bigquery-clustered-source",
+          "to": "bigquery-clustered-load",
+          "label": "Read Order CSV"
+        },
+        {
+          "id": "bigquery-clustered-write-input",
+          "from": "bigquery-clustered-load",
+          "to": "bigquery-clustered-table",
+          "label": "Load Native Table"
+        },
+        {
+          "id": "bigquery-clustered-stats-connection",
+          "from": "bigquery-clustered-stats",
+          "to": "bigquery-clustered-engine",
+          "label": "Check Job Processing Statistics"
+        }
+      ],
+      "groups": [
+        {
+          "kind": "cloud",
+          "provider": "gcp",
+          "label": "Google Cloud project",
+          "tier": [
+            "processing",
+            "setup"
+          ],
+          "nodes": [
+            "bigquery-clustered-client",
+            "bigquery-clustered-table",
+            "bigquery-clustered-engine",
+            "bigquery-clustered-result",
+            "bigquery-clustered-source",
+            "bigquery-clustered-load",
+            "bigquery-clustered-stats"
+          ]
+        }
+      ],
+      "layout2d": {
+        "tiers": [
+          {
+            "id": "diagram",
+            "label": "BigQuery Order Analysis",
+            "z": 0,
+            "size": [
+              18,
+              12
+            ]
+          }
+        ],
+        "nodes": {
+          "bigquery-clustered-client": {
+            "tier": "diagram",
+            "x": 2,
+            "y": 2
+          },
+          "bigquery-clustered-source": {
+            "tier": "diagram",
+            "x": 6,
+            "y": 2
+          },
+          "bigquery-clustered-load": {
+            "tier": "diagram",
+            "x": 10,
+            "y": 2
+          },
+          "bigquery-clustered-table": {
+            "tier": "diagram",
+            "x": 14,
+            "y": 2
+          },
+          "bigquery-clustered-engine": {
+            "tier": "diagram",
+            "x": 10,
+            "y": 7
+          },
+          "bigquery-clustered-result": {
+            "tier": "diagram",
+            "x": 14,
+            "y": 7
+          },
+          "bigquery-clustered-stats": {
+            "tier": "diagram",
+            "x": 6,
+            "y": 8
+          }
+        },
+        "groups": [
+          {
+            "kind": "cloud",
+            "label": "Google Cloud project",
+            "provider": "gcp",
+            "tier": [
+              "diagram"
+            ],
+            "x0": 0,
+            "y0": 0,
+            "x1": 17,
+            "y1": 10,
+            "nodes": [
+              "bigquery-clustered-client",
+              "bigquery-clustered-source",
+              "bigquery-clustered-load",
+              "bigquery-clustered-table",
+              "bigquery-clustered-engine",
+              "bigquery-clustered-result",
+              "bigquery-clustered-stats"
+            ]
+          }
+        ]
+      },
+      "layout3d": {
+        "tiers": [
+          {
+            "id": "input",
+            "label": "Cloud Storage",
+            "z": 0,
+            "size": [
+              4,
+              5
+            ]
+          },
+          {
+            "id": "bigquery",
+            "label": "BigQuery Managed Service",
+            "z": 0,
+            "origin": [
+              8,
+              0
+            ],
+            "size": [
+              17,
+              8
+            ]
+          }
+        ],
+        "nodes": {
+          "bigquery-clustered-source": {
+            "tier": "input",
+            "x": 2,
+            "y": 2
+          },
+          "bigquery-clustered-client": {
+            "tier": "bigquery",
+            "x": 2,
+            "y": 1
+          },
+          "bigquery-clustered-load": {
+            "tier": "bigquery",
+            "x": 7,
+            "y": 1
+          },
+          "bigquery-clustered-table": {
+            "tier": "bigquery",
+            "x": 12,
+            "y": 1
+          },
+          "bigquery-clustered-engine": {
+            "tier": "bigquery",
+            "x": 7,
+            "y": 5
+          },
+          "bigquery-clustered-result": {
+            "tier": "bigquery",
+            "x": 12,
+            "y": 5
+          },
+          "bigquery-clustered-stats": {
+            "tier": "bigquery",
+            "x": 2,
+            "y": 5
+          }
+        },
+        "groups": [
+          {
+            "kind": "cloud",
+            "label": "Google Cloud project",
+            "provider": "gcp",
+            "tier": [
+              "input",
+              "bigquery"
+            ],
+            "nodes": [
+              "bigquery-clustered-client",
+              "bigquery-clustered-source",
+              "bigquery-clustered-load",
+              "bigquery-clustered-table",
+              "bigquery-clustered-engine",
+              "bigquery-clustered-result",
+              "bigquery-clustered-stats"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

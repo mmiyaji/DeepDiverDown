@@ -1,0 +1,1252 @@
+{
+  "name": "RisingWave: Barriers, checkpoints, and recovery",
+  "description": "Follow how barriers injected by Meta synchronize actor state for a checkpoint, how actors are recreated from that checkpoint after a failure, and when sinks deliver results.",
+  "reference": {
+    "objectives": [
+      "Explain the relationship between barriers and checkpoints and the default settings for barrier_interval_ms and checkpoint_frequency.",
+      "Trace how unpersisted in-memory state is persisted in Hummock at a checkpoint.",
+      "Distinguish recovery after a failure (recreating actors from a checkpoint), sink commit intervals, and Meta backups."
+    ],
+    "sources": [
+      {
+        "title": "RisingWave · Data persistence",
+        "url": "https://docs.risingwave.com/reference/data-persistence"
+      },
+      {
+        "title": "RisingWave · Architecture",
+        "url": "https://docs.risingwave.com/get-started/architecture"
+      },
+      {
+        "title": "RisingWave · Key concepts",
+        "url": "https://docs.risingwave.com/reference/key-concepts"
+      },
+      {
+        "title": "RisingWave · FAQ (using RisingWave)",
+        "url": "https://docs.risingwave.com/faq/faq-using-risingwave"
+      },
+      {
+        "title": "RisingWave · Sink data from RisingWave",
+        "url": "https://docs.risingwave.com/delivery/overview"
+      },
+      {
+        "title": "RisingWave · Meta backup",
+        "url": "https://docs.risingwave.com/operate/meta-backup"
+      }
+    ]
+  },
+  "sources": [
+    "docs/reference-risingwave-barrier-recovery.md"
+  ],
+  "evidence": [
+    {
+      "type": "doc",
+      "ref": "docs/reference-risingwave-barrier-recovery.md#§1"
+    }
+  ],
+  "tiers": [
+    {
+      "id": "flow",
+      "label": "Barriers, checkpoints, and recovery",
+      "z": 0,
+      "size": [
+        26,
+        10
+      ]
+    }
+  ],
+  "nodes": {
+    "meta": {
+      "label": "Meta (barrier injection)",
+      "kind": "scheduler",
+      "tier": "flow",
+      "x": 0,
+      "y": 1.5,
+      "replicas": 2,
+      "description": "Injects barriers every second by default (barrier_interval_ms = 1000). Finalizes a checkpoint only after collecting the checkpoint barriers and persisting their associated state.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-risingwave-barrier-recovery.md#§2"
+        }
+      ]
+    },
+    "head": {
+      "label": "First actor in the stream",
+      "kind": "worker",
+      "tier": "flow",
+      "x": 6,
+      "y": 1.5,
+      "parallel": "N",
+      "description": "An actor, such as a source reader, that receives a barrier first.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-risingwave-barrier-recovery.md#§2"
+        }
+      ]
+    },
+    "actors": {
+      "label": "Actor (operator)",
+      "kind": "worker",
+      "tier": "flow",
+      "x": 12,
+      "y": 1.5,
+      "parallel": "N",
+      "description": "Forwards barriers downstream alongside changes. Flushes buffered state when it receives a barrier.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-risingwave-barrier-recovery.md#§2"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-risingwave-barrier-recovery.md#§3"
+        }
+      ]
+    },
+    "dirty": {
+      "label": "Unpersisted state (memory)",
+      "kind": "cache",
+      "tier": "flow",
+      "x": 12,
+      "y": 5,
+      "description": "Changes since the last checkpoint, flushed when the buffer crosses its threshold or at a checkpoint.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-risingwave-barrier-recovery.md#§3"
+        }
+      ]
+    },
+    "hummock": {
+      "label": "Hummock (checkpoint persistence)",
+      "kind": "db",
+      "tier": "flow",
+      "x": 18,
+      "y": 5,
+      "description": "At a checkpoint, writes changed state and results to durable remote storage.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-risingwave-barrier-recovery.md#§3"
+        }
+      ]
+    },
+    "recover": {
+      "label": "Recovery (actor recreation)",
+      "kind": "workflow",
+      "tier": "flow",
+      "x": 6,
+      "y": 5,
+      "description": "After a failure, Meta recreates actors from the last checkpoint. RECOVER can trigger this manually and temporarily interrupt processing.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-risingwave-barrier-recovery.md#§4"
+        }
+      ]
+    },
+    "sink": {
+      "label": "Sink (decoupled)",
+      "kind": "queue",
+      "tier": "flow",
+      "x": 18,
+      "y": 1.5,
+      "description": "Uses a dedicated buffer to reduce the impact of a slow destination. The illustrated decoupled sink has a default commit interval of 10 checkpoints; defaults vary by connector.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-risingwave-barrier-recovery.md#§5"
+        }
+      ]
+    },
+    "downstream": {
+      "label": "Output destination",
+      "kind": "external",
+      "tier": "flow",
+      "x": 24,
+      "y": 1.5,
+      "description": "Destinations include Kafka, Iceberg, and PostgreSQL. Many sinks deliver at least once; Iceberg defaults to exactly-once delivery.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-risingwave-barrier-recovery.md#§5"
+        }
+      ]
+    },
+    "operator": {
+      "label": "Operator",
+      "kind": "actor",
+      "tier": "flow",
+      "x": 0,
+      "y": 5,
+      "description": "Runs RECOVER or creates a metadata snapshot with risectl.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-risingwave-barrier-recovery.md#§4"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-risingwave-barrier-recovery.md#§6"
+        }
+      ]
+    },
+    "snapshot": {
+      "label": "meta snapshot",
+      "kind": "file",
+      "tier": "flow",
+      "x": 0,
+      "y": 8.5,
+      "description": "A backup of Meta’s data. It is stored in object storage and does not copy SSTs.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-risingwave-barrier-recovery.md#§6"
+        }
+      ]
+    }
+  },
+  "links": [
+    {
+      "id": "inject",
+      "from": "meta",
+      "to": "head",
+      "label": "Inject a barrier",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-risingwave-barrier-recovery.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "pass",
+      "from": "head",
+      "to": "actors",
+      "label": "Forward the barrier downstream",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-risingwave-barrier-recovery.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "collect",
+      "from": "actors",
+      "to": "meta",
+      "label": "Report barrier completion",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-risingwave-barrier-recovery.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "buffer",
+      "from": "actors",
+      "to": "dirty",
+      "label": "Buffer state changes",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-risingwave-barrier-recovery.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "flush",
+      "from": "dirty",
+      "to": "hummock",
+      "label": "Persist at the checkpoint",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-risingwave-barrier-recovery.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "restore",
+      "from": "hummock",
+      "to": "recover",
+      "label": "State from the last checkpoint",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-risingwave-barrier-recovery.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "recreate",
+      "from": "recover",
+      "to": "actors",
+      "label": "Recreate actors",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-risingwave-barrier-recovery.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "detect",
+      "from": "meta",
+      "to": "recover",
+      "label": "Start recovery after a failure",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-risingwave-barrier-recovery.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "manual",
+      "from": "operator",
+      "to": "recover",
+      "label": "Run RECOVER",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-risingwave-barrier-recovery.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "to-sink",
+      "from": "actors",
+      "to": "sink",
+      "label": "Pass changes at each checkpoint",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-risingwave-barrier-recovery.md#§5"
+        }
+      ]
+    },
+    {
+      "id": "commit",
+      "from": "sink",
+      "to": "downstream",
+      "label": "Commit every 10 checkpoints in this example",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-risingwave-barrier-recovery.md#§5"
+        }
+      ]
+    },
+    {
+      "id": "backup",
+      "from": "operator",
+      "to": "snapshot",
+      "label": "Create a metadata snapshot with risectl",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-risingwave-barrier-recovery.md#§6"
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "checkpoint",
+      "label": "Checkpoint creation and failure recovery",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-risingwave-barrier-recovery.md#§2"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-risingwave-barrier-recovery.md#§3"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-risingwave-barrier-recovery.md#§4"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-risingwave-barrier-recovery.md#§5"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "inject",
+            "pass"
+          ],
+          "note": "Meta injects a barrier that travels downstream with changes."
+        },
+        {
+          "links": [
+            "buffer",
+            "flush",
+            "collect"
+          ],
+          "note": "Each actor flushes its state; Meta collects all completion reports and finalizes the checkpoint."
+        },
+        {
+          "links": [
+            "to-sink",
+            "commit"
+          ],
+          "note": "The sink receives changes by checkpoint. This decoupled example uses a commit interval of 10 checkpoints, but actual visibility timing is not guaranteed."
+        },
+        {
+          "links": [
+            "detect",
+            "restore",
+            "recreate"
+          ],
+          "note": "After a failure, recreate actors from the last checkpoint before resuming processing."
+        },
+        {
+          "links": [
+            "manual",
+            "backup"
+          ],
+          "note": "An operator can run RECOVER and separately use a metadata snapshot to protect metadata."
+        }
+      ]
+    }
+  ],
+  "unknowns": [
+    {
+      "id": "UNK-01",
+      "text": "The reviewed documentation does not describe checkpoint selection after a failure, recovery duration, or the details of restoring the source’s read position.",
+      "refs": [
+        "recover"
+      ]
+    },
+    {
+      "id": "UNK-02",
+      "text": "The reviewed Data Persistence and Key Concepts pages do not define epochs. This diagram covers only barriers and checkpoints.",
+      "refs": [
+        "meta"
+      ]
+    },
+    {
+      "id": "UNK-03",
+      "text": "The documentation does not describe the failover procedure after a Meta node failure or what happens to barriers during failover.",
+      "refs": [
+        "meta"
+      ]
+    },
+    {
+      "id": "UNK-04",
+      "text": "The documentation does not specify node counts, node sizes, or version compatibility for this example.",
+      "refs": [
+        "actors"
+      ]
+    }
+  ],
+  "gates": {
+    "maxDrift": 0,
+    "maxHigh": 6
+  },
+  "implementations": [
+    {
+      "id": "aws-eks",
+      "label": "RisingWave on EKS with S3 and RDS for PostgreSQL",
+      "description": "An example that deploys RisingWave Frontend, Meta, Compute, and Compactor pods to EKS EC2 nodes, with S3 as the state store and RDS for PostgreSQL as the metadata store.",
+      "sources": [
+        {
+          "title": "RisingWave · Data persistence",
+          "url": "https://docs.risingwave.com/reference/data-persistence"
+        },
+        {
+          "title": "RisingWave · Sink data from RisingWave",
+          "url": "https://docs.risingwave.com/delivery/overview"
+        },
+        {
+          "title": "RisingWave · Meta backup",
+          "url": "https://docs.risingwave.com/operate/meta-backup"
+        },
+        {
+          "title": "RisingWave · Deploy on Kubernetes",
+          "url": "https://docs.risingwave.com/deploy/risingwave-kubernetes"
+        },
+        {
+          "title": "RisingWave · Hardware requirements",
+          "url": "https://docs.risingwave.com/deploy/hardware-requirements"
+        },
+        {
+          "title": "Amazon EKS managed node groups",
+          "url": "https://docs.aws.amazon.com/eks/latest/userguide/managed-node-groups.html"
+        },
+        {
+          "title": "IAM roles for service accounts",
+          "url": "https://docs.aws.amazon.com/eks/latest/userguide/iam-roles-for-service-accounts.html"
+        },
+        {
+          "title": "Amazon RDS for PostgreSQL",
+          "url": "https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/CHAP_PostgreSQL.html"
+        }
+      ],
+      "tiers": [
+        {
+          "id": "entry",
+          "label": "Users and external systems",
+          "kind": "origin",
+          "z": 2,
+          "size": [
+            18,
+            3
+          ]
+        },
+        {
+          "id": "control-plane",
+          "label": "AWS management and authentication",
+          "z": 1,
+          "size": [
+            18,
+            3
+          ]
+        },
+        {
+          "id": "processing",
+          "label": "RisingWave on EKS",
+          "z": 0,
+          "size": [
+            18,
+            3
+          ]
+        },
+        {
+          "id": "storage",
+          "label": "State and metadata storage",
+          "z": -1,
+          "size": [
+            18,
+            3
+          ]
+        }
+      ],
+      "nodes": {
+        "rw-aws-client": {
+          "label": "SQL client such as psql",
+          "kind": "client",
+          "tier": "entry",
+          "x": 1,
+          "y": 1.5,
+          "realizes": [
+            "operator"
+          ],
+          "description": "Connects to Frontend using the PostgreSQL protocol.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-risingwave-barrier-recovery.md#§7"
+            }
+          ]
+        },
+        "rw-aws-downstream": {
+          "label": "External output destination",
+          "kind": "external",
+          "tier": "entry",
+          "x": 9,
+          "y": 1.5,
+          "realizes": [
+            "downstream"
+          ],
+          "description": "A sink destination such as Kafka, Iceberg, or PostgreSQL. Hosting depends on the destination.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-risingwave-barrier-recovery.md#§7"
+            }
+          ]
+        },
+        "rw-aws-eks": {
+          "label": "Amazon EKS / Kubernetes API",
+          "svc": "eks",
+          "kind": "service",
+          "tier": "control-plane",
+          "x": 3,
+          "y": 1.5,
+          "description": "Kubernetes control plane. Manages RisingWave Operator custom resources and pod placement.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the control plane; the customer uses the Kubernetes API and manages the Operator and cluster configuration."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-risingwave-barrier-recovery.md#§7"
+            }
+          ]
+        },
+        "rw-aws-iam": {
+          "label": "IAM role for the service account",
+          "svc": "iam",
+          "kind": "policy",
+          "tier": "control-plane",
+          "x": 9,
+          "y": 1.5,
+          "description": "Permissions for accessing S3 using the state store’s useServiceAccount option. The required permission list was not verified in the documentation.",
+          "management": {
+            "type": "customer",
+            "scope": "The customer configures service accounts and IAM roles and policies."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-risingwave-barrier-recovery.md#§7"
+            }
+          ]
+        },
+        "rw-aws-ec2": {
+          "label": "EC2 / EKS node group",
+          "svc": "ec2",
+          "kind": "host",
+          "tier": "processing",
+          "x": 15,
+          "y": 1.5,
+          "description": "EC2 instances in a managed node group run the RisingWave pods.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the EC2 infrastructure; the customer manages the node group, node count, and updates."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-risingwave-barrier-recovery.md#§7"
+            }
+          ]
+        },
+        "rw-aws-frontend": {
+          "label": "Frontend Pod",
+          "kind": "service",
+          "tier": "processing",
+          "x": 1,
+          "y": 1.5,
+          "parallel": "N",
+          "description": "Accepts and plans SQL and runs batch queries.",
+          "management": {
+            "type": "customer",
+            "scope": "The customer manages RisingWave placement, configuration, capacity, and updates."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-risingwave-barrier-recovery.md#§7"
+            }
+          ]
+        },
+        "rw-aws-meta": {
+          "label": "Meta Pod",
+          "kind": "service",
+          "tier": "processing",
+          "x": 5,
+          "y": 1.5,
+          "realizes": [
+            "meta",
+            "recover"
+          ],
+          "description": "Injects barriers, finalizes checkpoints, and starts recovery.",
+          "management": {
+            "type": "customer",
+            "scope": "The customer manages RisingWave placement, configuration, capacity, and updates."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-risingwave-barrier-recovery.md#§7"
+            }
+          ]
+        },
+        "rw-aws-compute": {
+          "label": "Compute Pod",
+          "kind": "worker",
+          "tier": "processing",
+          "x": 9,
+          "y": 1.5,
+          "parallel": "N",
+          "realizes": [
+            "head",
+            "actors",
+            "dirty",
+            "sink"
+          ],
+          "description": "Runs actors and holds the sink buffer.",
+          "management": {
+            "type": "customer",
+            "scope": "The customer manages RisingWave placement, configuration, capacity, and updates."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-risingwave-barrier-recovery.md#§7"
+            }
+          ]
+        },
+        "rw-aws-compactor": {
+          "label": "Compactor Pod",
+          "kind": "worker",
+          "tier": "processing",
+          "x": 13,
+          "y": 1.5,
+          "parallel": "N",
+          "description": "Compacts the SSTs written at checkpoints.",
+          "management": {
+            "type": "customer",
+            "scope": "The customer manages RisingWave placement, configuration, capacity, and updates."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-risingwave-barrier-recovery.md#§7"
+            }
+          ]
+        },
+        "rw-aws-s3": {
+          "label": "Amazon S3 (Hummock state store)",
+          "svc": "s3",
+          "kind": "db",
+          "tier": "storage",
+          "x": 9,
+          "y": 1.5,
+          "realizes": [
+            "hummock",
+            "snapshot"
+          ],
+          "description": "Stores checkpoint state and metadata snapshots. By default, snapshots are stored under the state store URL.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the S3 infrastructure; the customer manages the bucket, permissions, and data."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-risingwave-barrier-recovery.md#§7"
+            }
+          ]
+        },
+        "rw-aws-rds": {
+          "label": "RDS for PostgreSQL（meta store）",
+          "svc": "rds",
+          "kind": "db",
+          "tier": "storage",
+          "x": 3,
+          "y": 1.5,
+          "description": "Metadata store.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the database infrastructure; the customer manages schemas, connections, and backup settings."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-risingwave-barrier-recovery.md#§7"
+            }
+          ]
+        }
+      },
+      "links": [
+        {
+          "id": "rw-aws-eks-ec2",
+          "from": "rw-aws-eks",
+          "to": "rw-aws-ec2",
+          "label": "Place pods on the node group",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-risingwave-barrier-recovery.md#§7"
+            }
+          ]
+        },
+        {
+          "id": "rw-aws-ec2-fe",
+          "from": "rw-aws-ec2",
+          "to": "rw-aws-frontend",
+          "label": "Run Pod",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-risingwave-barrier-recovery.md#§7"
+            }
+          ]
+        },
+        {
+          "id": "rw-aws-ec2-meta",
+          "from": "rw-aws-ec2",
+          "to": "rw-aws-meta",
+          "label": "Run Pod",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-risingwave-barrier-recovery.md#§7"
+            }
+          ]
+        },
+        {
+          "id": "rw-aws-ec2-cn",
+          "from": "rw-aws-ec2",
+          "to": "rw-aws-compute",
+          "label": "Run Pod",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-risingwave-barrier-recovery.md#§7"
+            }
+          ]
+        },
+        {
+          "id": "rw-aws-ec2-cp",
+          "from": "rw-aws-ec2",
+          "to": "rw-aws-compactor",
+          "label": "Run Pod",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-risingwave-barrier-recovery.md#§7"
+            }
+          ]
+        },
+        {
+          "id": "rw-aws-iam-cn",
+          "from": "rw-aws-iam",
+          "to": "rw-aws-compute",
+          "label": "Grant S3 access",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-risingwave-barrier-recovery.md#§7"
+            }
+          ]
+        },
+        {
+          "id": "rw-aws-iam-cp",
+          "from": "rw-aws-iam",
+          "to": "rw-aws-compactor",
+          "label": "Grant S3 access",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-risingwave-barrier-recovery.md#§7"
+            }
+          ]
+        },
+        {
+          "id": "rw-aws-fe-cn",
+          "from": "rw-aws-frontend",
+          "to": "rw-aws-compute",
+          "label": "Run the batch query",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-risingwave-barrier-recovery.md#§7"
+            }
+          ]
+        },
+        {
+          "id": "rw-aws-meta-rds",
+          "from": "rw-aws-meta",
+          "to": "rw-aws-rds",
+          "label": "Store metadata",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-risingwave-barrier-recovery.md#§7"
+            }
+          ]
+        },
+        {
+          "id": "rw-aws-backup-s3",
+          "from": "rw-aws-meta",
+          "to": "rw-aws-s3",
+          "label": "Save the metadata snapshot",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-risingwave-barrier-recovery.md#§7"
+            }
+          ]
+        }
+      ],
+      "groups": [
+        {
+          "kind": "cloud",
+          "label": "AWS account",
+          "provider": "aws",
+          "tier": [
+            "control-plane",
+            "processing",
+            "storage"
+          ],
+          "nodes": [
+            "rw-aws-eks",
+            "rw-aws-iam",
+            "rw-aws-ec2",
+            "rw-aws-frontend",
+            "rw-aws-meta",
+            "rw-aws-compute",
+            "rw-aws-compactor",
+            "rw-aws-s3",
+            "rw-aws-rds"
+          ]
+        },
+        {
+          "kind": "cluster",
+          "label": "EKS cluster / RisingWave",
+          "tier": [
+            "processing"
+          ],
+          "nodes": [
+            "rw-aws-frontend",
+            "rw-aws-meta",
+            "rw-aws-compute",
+            "rw-aws-compactor",
+            "rw-aws-ec2"
+          ]
+        }
+      ],
+      "layout2d": {
+        "tiers": [
+          {
+            "id": "diagram",
+            "label": "RisingWave on AWS",
+            "z": 0,
+            "size": [
+              26,
+              13.5
+            ]
+          }
+        ],
+        "nodes": {
+          "rw-aws-client": {
+            "tier": "diagram",
+            "x": 1,
+            "y": 2
+          },
+          "rw-aws-downstream": {
+            "tier": "diagram",
+            "x": 23,
+            "y": 6.5
+          },
+          "rw-aws-eks": {
+            "tier": "diagram",
+            "x": 4.5,
+            "y": 2
+          },
+          "rw-aws-iam": {
+            "tier": "diagram",
+            "x": 4.5,
+            "y": 6.5
+          },
+          "rw-aws-ec2": {
+            "tier": "diagram",
+            "x": 13,
+            "y": 2
+          },
+          "rw-aws-frontend": {
+            "tier": "diagram",
+            "x": 8,
+            "y": 6.5
+          },
+          "rw-aws-meta": {
+            "tier": "diagram",
+            "x": 11,
+            "y": 6.5
+          },
+          "rw-aws-compute": {
+            "tier": "diagram",
+            "x": 14,
+            "y": 6.5
+          },
+          "rw-aws-compactor": {
+            "tier": "diagram",
+            "x": 17.5,
+            "y": 6.5
+          },
+          "rw-aws-s3": {
+            "tier": "diagram",
+            "x": 15,
+            "y": 11
+          },
+          "rw-aws-rds": {
+            "tier": "diagram",
+            "x": 9,
+            "y": 11
+          }
+        },
+        "groups": [
+          {
+            "kind": "cloud",
+            "label": "AWS account",
+            "provider": "aws",
+            "tier": [
+              "diagram"
+            ],
+            "x0": 2.8,
+            "y0": -0.3,
+            "x1": 22.3,
+            "y1": 12.8,
+            "nodes": [
+              "rw-aws-eks",
+              "rw-aws-iam",
+              "rw-aws-ec2",
+              "rw-aws-frontend",
+              "rw-aws-meta",
+              "rw-aws-compute",
+              "rw-aws-compactor",
+              "rw-aws-s3",
+              "rw-aws-rds"
+            ]
+          },
+          {
+            "kind": "vpc",
+            "label": "Customer VPC for EKS workers",
+            "provider": "aws",
+            "tier": [
+              "diagram"
+            ],
+            "x0": 6.8,
+            "y0": 0.7,
+            "x1": 20.5,
+            "y1": 8.8,
+            "nodes": [
+              "rw-aws-frontend",
+              "rw-aws-meta",
+              "rw-aws-compute",
+              "rw-aws-compactor",
+              "rw-aws-ec2"
+            ]
+          },
+          {
+            "kind": "cluster",
+            "label": "EKS cluster (worker side)",
+            "provider": "k8s",
+            "tier": [
+              "diagram"
+            ],
+            "x0": 6.8,
+            "y0": 0.7,
+            "x1": 20.5,
+            "y1": 8.8,
+            "nodes": [
+              "rw-aws-frontend",
+              "rw-aws-meta",
+              "rw-aws-compute",
+              "rw-aws-compactor",
+              "rw-aws-ec2"
+            ]
+          },
+          {
+            "kind": "namespace",
+            "label": "RisingWave namespace",
+            "provider": "k8s",
+            "tier": [
+              "diagram"
+            ],
+            "x0": 6.8,
+            "y0": 4.7,
+            "x1": 20.5,
+            "y1": 8.8,
+            "nodes": [
+              "rw-aws-frontend",
+              "rw-aws-meta",
+              "rw-aws-compute",
+              "rw-aws-compactor"
+            ]
+          }
+        ]
+      },
+      "layout3d": {
+        "tiers": [
+          {
+            "id": "ingress",
+            "label": "Users",
+            "kind": "origin",
+            "z": 0,
+            "origin": [
+              -6,
+              0
+            ],
+            "size": [
+              4,
+              7
+            ]
+          },
+          {
+            "id": "workers",
+            "label": "EKS compute nodes",
+            "z": 0,
+            "size": [
+              16,
+              7
+            ]
+          },
+          {
+            "id": "pods",
+            "label": "RisingWave pods",
+            "z": 1,
+            "size": [
+              16,
+              7
+            ]
+          },
+          {
+            "id": "services",
+            "label": "AWS managed services",
+            "z": 0,
+            "origin": [
+              19,
+              0
+            ],
+            "size": [
+              13,
+              7
+            ]
+          },
+          {
+            "id": "egress",
+            "label": "External systems",
+            "kind": "origin",
+            "z": 0,
+            "origin": [
+              34,
+              0
+            ],
+            "size": [
+              4,
+              7
+            ]
+          }
+        ],
+        "nodes": {
+          "rw-aws-client": {
+            "tier": "ingress",
+            "x": 1.5,
+            "y": 1.5
+          },
+          "rw-aws-downstream": {
+            "tier": "egress",
+            "x": 2,
+            "y": 3.5
+          },
+          "rw-aws-eks": {
+            "tier": "services",
+            "x": 3,
+            "y": 1.5
+          },
+          "rw-aws-iam": {
+            "tier": "services",
+            "x": 9.5,
+            "y": 1.5
+          },
+          "rw-aws-ec2": {
+            "tier": "workers",
+            "x": 8,
+            "y": 3.5
+          },
+          "rw-aws-frontend": {
+            "tier": "pods",
+            "x": 2,
+            "y": 2
+          },
+          "rw-aws-meta": {
+            "tier": "pods",
+            "x": 6,
+            "y": 2
+          },
+          "rw-aws-compute": {
+            "tier": "pods",
+            "x": 10,
+            "y": 5
+          },
+          "rw-aws-compactor": {
+            "tier": "pods",
+            "x": 14,
+            "y": 2
+          },
+          "rw-aws-s3": {
+            "tier": "services",
+            "x": 9.5,
+            "y": 5.5
+          },
+          "rw-aws-rds": {
+            "tier": "services",
+            "x": 3,
+            "y": 5.5
+          }
+        },
+        "groups": [
+          {
+            "kind": "cloud",
+            "label": "AWS account",
+            "provider": "aws",
+            "tier": [
+              "workers",
+              "pods",
+              "services"
+            ],
+            "nodes": [
+              "rw-aws-eks",
+              "rw-aws-iam",
+              "rw-aws-ec2",
+              "rw-aws-frontend",
+              "rw-aws-meta",
+              "rw-aws-compute",
+              "rw-aws-compactor",
+              "rw-aws-s3",
+              "rw-aws-rds"
+            ]
+          },
+          {
+            "kind": "vpc",
+            "label": "Customer VPC for EKS workers",
+            "provider": "aws",
+            "tier": [
+              "workers",
+              "pods"
+            ],
+            "nodes": [
+              "rw-aws-ec2",
+              "rw-aws-frontend",
+              "rw-aws-meta",
+              "rw-aws-compute",
+              "rw-aws-compactor"
+            ]
+          },
+          {
+            "kind": "cluster",
+            "label": "EKS cluster (worker side)",
+            "provider": "k8s",
+            "tier": [
+              "workers",
+              "pods"
+            ],
+            "nodes": [
+              "rw-aws-ec2",
+              "rw-aws-frontend",
+              "rw-aws-meta",
+              "rw-aws-compute",
+              "rw-aws-compactor"
+            ]
+          },
+          {
+            "kind": "namespace",
+            "label": "RisingWave namespace",
+            "provider": "k8s",
+            "tier": [
+              "pods"
+            ],
+            "nodes": [
+              "rw-aws-frontend",
+              "rw-aws-meta",
+              "rw-aws-compute",
+              "rw-aws-compactor"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

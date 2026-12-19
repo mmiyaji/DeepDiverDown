@@ -1,0 +1,1821 @@
+{
+  "name": "Reading an Iceberg table: From catalog to Parquet page",
+  "description": "Follow a REST catalog request through metadata.json, the manifest list and manifests, to reading Parquet footers and pages.",
+  "parent": {
+    "model": "iceberg-distributed-scan",
+    "node": "metajson"
+  },
+  "reference": {
+    "objectives": [
+      "Distinguish what the catalog tracks (a pointer to current metadata.json) from what it does not store (data files and manifests).",
+      "Trace the sequence from loadTable to snapshot selection, manifest list and manifest pruning, and Parquet range GETs.",
+      "Understand how vended temporary credentials and caching affect reads.",
+      "Explain how committing during a read relates to snapshot isolation."
+    ],
+    "sources": [
+      {
+        "title": "Iceberg REST Catalog Spec",
+        "url": "https://iceberg.apache.org/rest-catalog-spec/"
+      },
+      {
+        "title": "Iceberg REST Catalog OpenAPI",
+        "url": "https://github.com/apache/iceberg/blob/main/open-api/rest-catalog-open-api.yaml"
+      },
+      {
+        "title": "Iceberg Catalogs",
+        "url": "https://iceberg.apache.org/docs/latest/catalogs/"
+      },
+      {
+        "title": "Apache Iceberg Specification",
+        "url": "https://iceberg.apache.org/spec/"
+      }
+    ]
+  },
+  "sources": [
+    "docs/reference-iceberg-catalog-read.md"
+  ],
+  "evidence": [
+    {
+      "type": "doc",
+      "ref": "docs/reference-iceberg-catalog-read.md#§1"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-iceberg-catalog-read.md#§4"
+    }
+  ],
+  "tiers": [
+    {
+      "id": "engine",
+      "label": "Engine (coordinator and workers)",
+      "z": 2,
+      "size": [
+        14,
+        3
+      ]
+    },
+    {
+      "id": "catalog",
+      "label": "Catalog",
+      "z": 1,
+      "size": [
+        14,
+        3
+      ]
+    },
+    {
+      "id": "storage",
+      "label": "Object storage",
+      "z": 0,
+      "size": [
+        14,
+        3
+      ]
+    }
+  ],
+  "nodes": {
+    "coordinator": {
+      "label": "Coordinator",
+      "kind": "service",
+      "tier": "engine",
+      "x": 2,
+      "y": 1.5,
+      "description": "Resolves the table in the catalog and follows the metadata tree to choose files to read.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-iceberg-catalog-read.md#§3"
+        }
+      ]
+    },
+    "worker": {
+      "label": "Worker",
+      "kind": "worker",
+      "tier": "engine",
+      "x": 10,
+      "y": 1.5,
+      "parallel": "N",
+      "description": "Receives splits, reads Parquet via range GETs, and applies deletes.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-iceberg-catalog-read.md#§3"
+        }
+      ]
+    },
+    "rest": {
+      "label": "REST Catalog",
+      "kind": "service",
+      "tier": "catalog",
+      "x": 4,
+      "y": 1.5,
+      "description": "Resolves a table name. loadTable returns inline metadata and its location when committed. The catalog publishes new metadata atomically.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-iceberg-catalog-read.md#§2"
+        }
+      ]
+    },
+    "creds": {
+      "drill": "snowflake-iceberg-vended-credentials",
+      "label": "Vended Credentials",
+      "kind": "cache",
+      "tier": "catalog",
+      "x": 9,
+      "y": 1.5,
+      "description": "Temporary storage credentials scoped to that table’s location.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-iceberg-catalog-read.md#§2"
+        }
+      ]
+    },
+    "metajson": {
+      "label": "metadata.json",
+      "kind": "db",
+      "tier": "storage",
+      "x": 1,
+      "y": 1.5,
+      "description": "Snapshots, current-snapshot-id, schema, partition spec, and sort order.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-iceberg-catalog-read.md#§3"
+        }
+      ]
+    },
+    "mlist": {
+      "label": "Manifest List (Avro)",
+      "kind": "db",
+      "tier": "storage",
+      "x": 4,
+      "y": 1.5,
+      "description": "Partition summaries for each manifest.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-iceberg-catalog-read.md#§3"
+        }
+      ]
+    },
+    "manifest": {
+      "label": "Manifests (Avro)",
+      "kind": "db",
+      "tier": "storage",
+      "x": 7,
+      "y": 1.5,
+      "partitions": 3,
+      "description": "Data-file paths, sizes, partition values, available column statistics and split_offsets, and delete files.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-iceberg-catalog-read.md#§3"
+        }
+      ]
+    },
+    "data": {
+      "label": "Data Files (Parquet)",
+      "kind": "db",
+      "shape3D": "crate",
+      "tier": "storage",
+      "x": 11,
+      "y": 1.5,
+      "partitions": 4,
+      "drill": "parquet-internals",
+      "description": "Readers can coalesce required ranges and use a supported page index to narrow candidates. Double-click to inspect the internal layout.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-iceberg-catalog-read.md#§3"
+        }
+      ]
+    },
+    "deletes": {
+      "label": "Delete Files",
+      "kind": "db",
+      "tier": "storage",
+      "x": 14,
+      "y": 1.5,
+      "description": "Position deletes, equality deletes, and deletion vectors.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-iceberg-catalog-read.md#§3"
+        }
+      ]
+    }
+  },
+  "links": [
+    {
+      "id": "load-table",
+      "from": "coordinator",
+      "to": "rest",
+      "label": "① loadTable",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-iceberg-catalog-read.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "vend",
+      "from": "rest",
+      "to": "creds",
+      "label": "Vend temporary credentials",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-iceberg-catalog-read.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "pointer",
+      "from": "rest",
+      "to": "metajson",
+      "label": "Points to the current location",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-iceberg-catalog-read.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "read-meta",
+      "from": "coordinator",
+      "to": "metajson",
+      "label": "2. Select a snapshot",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-iceberg-catalog-read.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "read-mlist",
+      "from": "coordinator",
+      "to": "mlist",
+      "label": "3. Prune manifests",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-iceberg-catalog-read.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "read-manifest",
+      "from": "coordinator",
+      "to": "manifest",
+      "label": "4. Prune files and match deletes",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-iceberg-catalog-read.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "dispatch",
+      "from": "coordinator",
+      "to": "worker",
+      "label": "5. Distribute splits",
+      "sync": false,
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-iceberg-catalog-read.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "use-creds",
+      "from": "worker",
+      "to": "creds",
+      "label": "Sign with the credentials",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-iceberg-catalog-read.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "read-parquet",
+      "from": "worker",
+      "to": "data",
+      "label": "6. Read footer and pages via range GETs",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-iceberg-catalog-read.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "read-deletes",
+      "from": "worker",
+      "to": "deletes",
+      "label": "7. Exclude deleted rows",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-iceberg-catalog-read.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "commit",
+      "from": "rest",
+      "to": "metajson",
+      "label": "Commit (replace the pointer)",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-iceberg-catalog-read.md#§5"
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "catalog-to-page",
+      "label": "Read from catalog to page",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-iceberg-catalog-read.md#§6"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "load-table",
+            "pointer"
+          ],
+          "note": "Use the table metadata in the loadTable response. The response also returns the location of committed metadata."
+        },
+        {
+          "links": [
+            "read-meta"
+          ],
+          "note": "Get current-snapshot-id (or the time-travel snapshot), the schema, and the partition spec."
+        },
+        {
+          "links": [
+            "read-mlist",
+            "read-manifest"
+          ],
+          "note": "Use the Avro manifest list and manifests to select data and delete files. This scan does not need storage LIST to discover its files."
+        },
+        {
+          "links": [
+            "dispatch"
+          ],
+          "note": "Build splits using full paths and sizes and, when available, split_offsets, then distribute them to workers."
+        },
+        {
+          "links": [
+            "read-parquet",
+            "read-deletes"
+          ],
+          "note": "Workers read required Parquet ranges and apply row filters and deletes. A supported page index can narrow the candidates. Double-click Data Files to inspect the internal layout."
+        }
+      ]
+    },
+    {
+      "id": "vended-credentials",
+      "label": "Read with temporary credentials",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-iceberg-catalog-read.md#§2"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "load-table",
+            "vend"
+          ],
+          "note": "This configuration requests delegated access and obtains temporary credentials restricted to the table’s storage prefixes from a supporting catalog."
+        },
+        {
+          "links": [
+            "use-creds",
+            "read-parquet"
+          ],
+          "note": "The worker uses those credentials to read storage without broad bucket permissions for the engine."
+        }
+      ]
+    },
+    {
+      "id": "concurrent-commit",
+      "label": "A writer commits during a read",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-iceberg-catalog-read.md#§5"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "load-table",
+            "read-meta"
+          ],
+          "note": "The reader selects a snapshot at this point."
+        },
+        {
+          "links": [
+            "commit"
+          ],
+          "note": "The REST client sends requirements and updates. After validation, the catalog server writes and atomically publishes new root metadata."
+        },
+        {
+          "links": [
+            "read-manifest",
+            "read-parquet"
+          ],
+          "note": "The reader continues on the selected snapshot while its required files are retained."
+        }
+      ]
+    }
+  ],
+  "requirements": [
+    {
+      "id": "CR-01",
+      "kind": "rule",
+      "title": "Catalog tracks only the pointer",
+      "text": "The catalog tracks the current metadata.json location; the engine reads data and manifests directly from storage.",
+      "links": [
+        "pointer",
+        "read-meta",
+        "read-parquet"
+      ],
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-iceberg-catalog-read.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "CR-02",
+      "kind": "nfr",
+      "title": "Least-privilege reads",
+      "text": "Use temporary credentials that limit reads to the table’s location.",
+      "links": [
+        "vend",
+        "use-creds"
+      ],
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-iceberg-catalog-read.md#§2"
+        }
+      ]
+    }
+  ],
+  "unknowns": [
+    {
+      "id": "UNK-01",
+      "text": "The catalog implementation, authentication method, and support for credential vending and server-side scan planning remain unspecified.",
+      "refs": [
+        "rest",
+        "creds"
+      ]
+    }
+  ],
+  "implementations": [
+    {
+      "id": "trino-rest",
+      "label": "Trino・Polaris・Amazon S3",
+      "description": "This example enables vended credentials for Trino’s Iceberg REST catalog so that Polaris can return temporary credentials for S3.",
+      "sources": [
+        {
+          "title": "Iceberg REST Catalog Spec",
+          "url": "https://iceberg.apache.org/rest-catalog-spec/"
+        },
+        {
+          "title": "Trino Iceberg connector",
+          "url": "https://trino.io/docs/current/connector/iceberg.html"
+        },
+        {
+          "title": "Trino REST Catalog metastores",
+          "url": "https://trino.io/docs/current/object-storage/metastores.html"
+        },
+        {
+          "title": "Polaris Helm persistence",
+          "url": "https://polaris.apache.org/releases/1.9.0/helm-chart/persistence/"
+        },
+        {
+          "title": "Trino deployment",
+          "url": "https://trino.io/docs/current/installation/deployment.html"
+        },
+        {
+          "title": "Polaris Configuring S3 Storage",
+          "url": "https://polaris.apache.org/releases/1.9.0/configuration/configuring-polaris-for-production/configuring-aws-s3-cloud-storage-specific/"
+        }
+      ],
+      "nodes": {
+        "trino-rest-engine-host": {
+          "label": "Self-managed Linux Trino hosts",
+          "kind": "host",
+          "tier": "engine",
+          "x": 6,
+          "y": 0,
+          "description": "Run the coordinator and workers on separate hosts.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-iceberg-catalog-read.md#§7"
+            }
+          ]
+        },
+        "trino-rest-polaris-host": {
+          "label": "Self-managed Polaris host",
+          "kind": "host",
+          "tier": "catalog",
+          "x": 3,
+          "y": 0,
+          "description": "The customer operates the Polaris REST API.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-iceberg-catalog-read.md#§7"
+            }
+          ]
+        },
+        "trino-rest-postgres": {
+          "label": "Self-managed PostgreSQL (Polaris JDBC)",
+          "kind": "db",
+          "tier": "catalog",
+          "x": 6,
+          "y": 0,
+          "description": "Persists Polaris catalog state.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-iceberg-catalog-read.md#§7"
+            }
+          ]
+        },
+        "trino-rest-coord": {
+          "label": "Trino Coordinator",
+          "kind": "service",
+          "tier": "engine",
+          "x": 2,
+          "y": 1.5,
+          "description": "Coordinates catalog resolution, metadata reads, and task planning.",
+          "realizes": [
+            "coordinator"
+          ],
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-iceberg-catalog-read.md#§7"
+            }
+          ]
+        },
+        "trino-rest-workers": {
+          "label": "Trino Workers",
+          "kind": "worker",
+          "tier": "engine",
+          "x": 10,
+          "y": 1.5,
+          "description": "Reads assigned files and applies filters.",
+          "realizes": [
+            "worker"
+          ],
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-iceberg-catalog-read.md#§7"
+            }
+          ]
+        },
+        "trino-rest-rest": {
+          "label": "Polaris Iceberg REST API",
+          "kind": "catalog",
+          "tier": "catalog",
+          "x": 4,
+          "y": 1.5,
+          "description": "Returns metadata for the requested table.",
+          "realizes": [
+            "rest"
+          ],
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-iceberg-catalog-read.md#§7"
+            }
+          ]
+        },
+        "trino-rest-sts": {
+          "label": "Temporary credentials vended by Polaris",
+          "kind": "cache",
+          "tier": "catalog",
+          "x": 9,
+          "y": 1.5,
+          "description": "Polaris returns short-lived credentials obtained from AWS STS to the client.",
+          "realizes": [
+            "creds"
+          ],
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-iceberg-catalog-read.md#§7"
+            }
+          ]
+        },
+        "trino-rest-aws-sts": {
+          "label": "AWS STS",
+          "kind": "service",
+          "tier": "catalog",
+          "svc": "aws:sts",
+          "x": 13,
+          "y": 1.5,
+          "description": "Issue a short-lived IAM role session.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-iceberg-catalog-read.md#§7"
+            }
+          ]
+        },
+        "trino-rest-meta": {
+          "label": "metadata.json in S3",
+          "kind": "file",
+          "tier": "storage",
+          "x": 1,
+          "y": 1.5,
+          "description": "Stores snapshots and the table definition.",
+          "realizes": [
+            "metajson"
+          ],
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-iceberg-catalog-read.md#§7"
+            }
+          ],
+          "svc": "s3"
+        },
+        "trino-rest-list": {
+          "label": "Manifest list in S3 (Avro)",
+          "kind": "file",
+          "tier": "storage",
+          "x": 4,
+          "y": 1.5,
+          "description": "Lists the manifests for the selected snapshot.",
+          "realizes": [
+            "mlist"
+          ],
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-iceberg-catalog-read.md#§7"
+            }
+          ],
+          "svc": "s3"
+        },
+        "trino-rest-manifest": {
+          "label": "Manifest in S3 (Avro)",
+          "kind": "file",
+          "tier": "storage",
+          "x": 7,
+          "y": 1.5,
+          "description": "Stores file locations and statistics.",
+          "realizes": [
+            "manifest"
+          ],
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-iceberg-catalog-read.md#§7"
+            }
+          ],
+          "svc": "s3"
+        },
+        "trino-rest-parquet": {
+          "label": "Parquet files in S3",
+          "kind": "file",
+          "tier": "storage",
+          "x": 11,
+          "y": 1.5,
+          "description": "Read the selected data files.",
+          "realizes": [
+            "data"
+          ],
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-iceberg-catalog-read.md#§7"
+            }
+          ],
+          "drill": "parquet-internals",
+          "svc": "s3"
+        },
+        "trino-rest-delete": {
+          "label": "Position delete files in S3",
+          "kind": "file",
+          "tier": "storage",
+          "x": 14,
+          "y": 1.5,
+          "description": "Records row positions to delete in Iceberg v2.",
+          "realizes": [
+            "deletes"
+          ],
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-iceberg-catalog-read.md#§7"
+            }
+          ],
+          "svc": "s3"
+        },
+        "trino-rest-config": {
+          "label": "etc/catalog/iceberg.properties",
+          "kind": "file",
+          "tier": "catalog",
+          "x": 1,
+          "y": 1,
+          "description": "Configure the REST URI and temporary credential retrieval.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-iceberg-catalog-read.md#§7"
+            }
+          ]
+        }
+      },
+      "links": [
+        {
+          "id": "trino-rest-host-coord",
+          "from": "trino-rest-engine-host",
+          "to": "trino-rest-coord",
+          "label": "Runs the Coordinator"
+        },
+        {
+          "id": "trino-rest-host-worker",
+          "from": "trino-rest-engine-host",
+          "to": "trino-rest-workers",
+          "label": "Runs the Workers"
+        },
+        {
+          "id": "trino-rest-host-polaris",
+          "from": "trino-rest-polaris-host",
+          "to": "trino-rest-rest",
+          "label": "Run Polaris"
+        },
+        {
+          "id": "trino-rest-local-persistence",
+          "from": "trino-rest-rest",
+          "to": "trino-rest-postgres",
+          "label": "Persist catalog state"
+        },
+        {
+          "id": "trino-rest-assume-role",
+          "from": "trino-rest-rest",
+          "to": "trino-rest-aws-sts",
+          "label": "Request temporary IAM role credentials",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-iceberg-catalog-read.md#§7"
+            }
+          ]
+        },
+        {
+          "id": "trino-rest-return-session",
+          "from": "trino-rest-aws-sts",
+          "to": "trino-rest-sts",
+          "label": "Issue short-lived credentials",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-iceberg-catalog-read.md#§7"
+            }
+          ]
+        },
+        {
+          "id": "trino-rest-client-config",
+          "from": "trino-rest-config",
+          "to": "trino-rest-coord",
+          "label": "Configure the Iceberg connector",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-iceberg-catalog-read.md#§7"
+            }
+          ]
+        }
+      ],
+      "groups": [
+        {
+          "kind": "datacenter",
+          "provider": "onprem",
+          "label": "Self-managed Linux hosts",
+          "nodes": [
+            "trino-rest-engine-host",
+            "trino-rest-coord",
+            "trino-rest-workers",
+            "trino-rest-config",
+            "trino-rest-polaris-host",
+            "trino-rest-rest",
+            "trino-rest-postgres",
+            "trino-rest-sts"
+          ]
+        },
+        {
+          "kind": "cloud",
+          "provider": "aws",
+          "label": "AWS STS",
+          "tier": [
+            "catalog"
+          ],
+          "nodes": [
+            "trino-rest-aws-sts"
+          ]
+        },
+        {
+          "label": "Table in Amazon S3",
+          "kind": "cloud",
+          "provider": "aws",
+          "nodes": [
+            "trino-rest-meta",
+            "trino-rest-list",
+            "trino-rest-manifest",
+            "trino-rest-parquet",
+            "trino-rest-delete"
+          ]
+        },
+        {
+          "kind": "cloud",
+          "label": "AWS services",
+          "provider": "aws",
+          "tier": [
+            "storage"
+          ],
+          "nodes": [
+            "trino-rest-meta",
+            "trino-rest-list",
+            "trino-rest-manifest",
+            "trino-rest-parquet",
+            "trino-rest-delete"
+          ]
+        }
+      ],
+      "layout2d": {
+        "tiers": [
+          {
+            "id": "diagram",
+            "label": "Implementation architecture",
+            "z": 0,
+            "size": [
+              33,
+              20
+            ]
+          }
+        ],
+        "nodes": {
+          "trino-rest-engine-host": {
+            "tier": "diagram",
+            "x": 2,
+            "y": 2
+          },
+          "trino-rest-coord": {
+            "tier": "diagram",
+            "x": 2,
+            "y": 5
+          },
+          "trino-rest-workers": {
+            "tier": "diagram",
+            "x": 2,
+            "y": 8
+          },
+          "trino-rest-config": {
+            "tier": "diagram",
+            "x": 2,
+            "y": 11
+          },
+          "trino-rest-polaris-host": {
+            "tier": "diagram",
+            "x": 8,
+            "y": 2
+          },
+          "trino-rest-rest": {
+            "tier": "diagram",
+            "x": 8,
+            "y": 5
+          },
+          "trino-rest-postgres": {
+            "tier": "diagram",
+            "x": 8,
+            "y": 8
+          },
+          "trino-rest-sts": {
+            "tier": "diagram",
+            "x": 8,
+            "y": 11
+          },
+          "trino-rest-aws-sts": {
+            "tier": "diagram",
+            "x": 14,
+            "y": 2
+          },
+          "trino-rest-meta": {
+            "tier": "diagram",
+            "x": 20,
+            "y": 2
+          },
+          "trino-rest-list": {
+            "tier": "diagram",
+            "x": 20,
+            "y": 5
+          },
+          "trino-rest-manifest": {
+            "tier": "diagram",
+            "x": 20,
+            "y": 8
+          },
+          "trino-rest-parquet": {
+            "tier": "diagram",
+            "x": 20,
+            "y": 11
+          },
+          "trino-rest-delete": {
+            "tier": "diagram",
+            "x": 20,
+            "y": 14
+          }
+        },
+        "groups": [
+          {
+            "kind": "cloud",
+            "provider": "aws",
+            "label": "Logical ownership in AWS",
+            "tier": [
+              "diagram"
+            ],
+            "nodes": [
+              "trino-rest-aws-sts",
+              "trino-rest-meta",
+              "trino-rest-list",
+              "trino-rest-manifest",
+              "trino-rest-parquet",
+              "trino-rest-delete"
+            ]
+          },
+          {
+            "kind": "datacenter",
+            "label": "Self-managed Linux hosts",
+            "provider": "onprem",
+            "tier": [
+              "diagram"
+            ],
+            "nodes": [
+              "trino-rest-engine-host",
+              "trino-rest-coord",
+              "trino-rest-workers",
+              "trino-rest-config",
+              "trino-rest-polaris-host",
+              "trino-rest-rest",
+              "trino-rest-postgres",
+              "trino-rest-sts"
+            ]
+          },
+          {
+            "kind": "cluster",
+            "label": "Self-managed Trino",
+            "tier": [
+              "diagram"
+            ],
+            "x0": 0,
+            "y0": 0,
+            "x1": 4,
+            "y1": 15,
+            "nodes": [
+              "trino-rest-engine-host",
+              "trino-rest-coord",
+              "trino-rest-workers",
+              "trino-rest-config"
+            ]
+          },
+          {
+            "kind": "nodegroup",
+            "label": "Self-managed Polaris and PostgreSQL",
+            "tier": [
+              "diagram"
+            ],
+            "x0": 6,
+            "y0": 0,
+            "x1": 10,
+            "y1": 15,
+            "nodes": [
+              "trino-rest-polaris-host",
+              "trino-rest-rest",
+              "trino-rest-postgres",
+              "trino-rest-sts"
+            ]
+          }
+        ]
+      },
+      "layout3d": {
+        "tiers": [
+          {
+            "id": "zone0",
+            "label": "Self-managed Trino",
+            "z": 0,
+            "origin": [
+              0,
+              0
+            ],
+            "size": [
+              5,
+              12
+            ]
+          },
+          {
+            "id": "zone1",
+            "label": "Self-managed Polaris and PostgreSQL",
+            "z": 0,
+            "origin": [
+              7,
+              0
+            ],
+            "size": [
+              5,
+              12
+            ]
+          },
+          {
+            "id": "zone2",
+            "label": "AWS STS",
+            "z": 0,
+            "origin": [
+              14,
+              0
+            ],
+            "size": [
+              5,
+              5
+            ]
+          },
+          {
+            "id": "zone3",
+            "label": "AWS S3",
+            "z": 0,
+            "origin": [
+              21,
+              0
+            ],
+            "size": [
+              5,
+              15
+            ]
+          }
+        ],
+        "nodes": {
+          "trino-rest-engine-host": {
+            "tier": "zone0",
+            "x": 2,
+            "y": 1
+          },
+          "trino-rest-coord": {
+            "tier": "zone0",
+            "x": 2,
+            "y": 4
+          },
+          "trino-rest-workers": {
+            "tier": "zone0",
+            "x": 2,
+            "y": 7
+          },
+          "trino-rest-config": {
+            "tier": "zone0",
+            "x": 2,
+            "y": 10
+          },
+          "trino-rest-polaris-host": {
+            "tier": "zone1",
+            "x": 2,
+            "y": 1
+          },
+          "trino-rest-rest": {
+            "tier": "zone1",
+            "x": 2,
+            "y": 4
+          },
+          "trino-rest-postgres": {
+            "tier": "zone1",
+            "x": 2,
+            "y": 7
+          },
+          "trino-rest-sts": {
+            "tier": "zone1",
+            "x": 2,
+            "y": 10
+          },
+          "trino-rest-aws-sts": {
+            "tier": "zone2",
+            "x": 2,
+            "y": 1
+          },
+          "trino-rest-meta": {
+            "tier": "zone3",
+            "x": 2,
+            "y": 1
+          },
+          "trino-rest-list": {
+            "tier": "zone3",
+            "x": 2,
+            "y": 4
+          },
+          "trino-rest-manifest": {
+            "tier": "zone3",
+            "x": 2,
+            "y": 7
+          },
+          "trino-rest-parquet": {
+            "tier": "zone3",
+            "x": 2,
+            "y": 10
+          },
+          "trino-rest-delete": {
+            "tier": "zone3",
+            "x": 2,
+            "y": 13
+          }
+        },
+        "groups": [
+          {
+            "kind": "cloud",
+            "provider": "aws",
+            "label": "Logical ownership in AWS",
+            "tier": [
+              "zone0",
+              "zone1",
+              "zone2",
+              "zone3"
+            ],
+            "nodes": [
+              "trino-rest-aws-sts",
+              "trino-rest-meta",
+              "trino-rest-list",
+              "trino-rest-manifest",
+              "trino-rest-parquet",
+              "trino-rest-delete"
+            ]
+          },
+          {
+            "kind": "datacenter",
+            "label": "Self-managed Linux hosts",
+            "provider": "onprem",
+            "tier": [
+              "zone0",
+              "zone1",
+              "zone2",
+              "zone3"
+            ],
+            "nodes": [
+              "trino-rest-engine-host",
+              "trino-rest-coord",
+              "trino-rest-workers",
+              "trino-rest-config",
+              "trino-rest-polaris-host",
+              "trino-rest-rest",
+              "trino-rest-postgres",
+              "trino-rest-sts"
+            ]
+          },
+          {
+            "kind": "cluster",
+            "label": "Self-managed Trino",
+            "tier": [
+              "zone0"
+            ],
+            "nodes": [
+              "trino-rest-engine-host",
+              "trino-rest-coord",
+              "trino-rest-workers",
+              "trino-rest-config"
+            ]
+          },
+          {
+            "kind": "nodegroup",
+            "label": "Self-managed Polaris and PostgreSQL",
+            "tier": [
+              "zone1"
+            ],
+            "nodes": [
+              "trino-rest-polaris-host",
+              "trino-rest-rest",
+              "trino-rest-postgres",
+              "trino-rest-sts"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "eks-polaris-s3",
+      "label": "AWS: Trino and Polaris on EKS with RDS and S3",
+      "description": "Example with Trino and Polaris in separate EKS pods, the Polaris metastore in RDS, and Iceberg files in S3.",
+      "sources": [
+        {
+          "title": "Iceberg REST Catalog Spec",
+          "url": "https://iceberg.apache.org/rest-catalog-spec/"
+        },
+        {
+          "title": "Trino Iceberg connector",
+          "url": "https://trino.io/docs/current/connector/iceberg.html"
+        },
+        {
+          "title": "Trino REST Catalog metastores",
+          "url": "https://trino.io/docs/current/object-storage/metastores.html"
+        },
+        {
+          "title": "Polaris Configuring S3 Storage",
+          "url": "https://polaris.apache.org/releases/1.9.0/configuration/configuring-polaris-for-production/configuring-aws-s3-cloud-storage-specific/"
+        },
+        {
+          "title": "Trino on Kubernetes",
+          "url": "https://trino.io/docs/current/installation/kubernetes.html"
+        },
+        {
+          "title": "Polaris Helm persistence",
+          "url": "https://polaris.apache.org/releases/1.9.0/helm-chart/persistence/"
+        },
+        {
+          "title": "EKS managed node groups",
+          "url": "https://docs.aws.amazon.com/eks/latest/userguide/managed-node-groups.html"
+        }
+      ],
+      "nodes": {
+        "trino-rest-coord": {
+          "label": "Trino Coordinator Pod",
+          "kind": "service",
+          "tier": "engine",
+          "x": 2,
+          "y": 1.5,
+          "description": "Coordinates catalog resolution, metadata reads, and task planning.",
+          "realizes": [
+            "coordinator"
+          ],
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-iceberg-catalog-read.md#§8"
+            }
+          ],
+          "management": {
+            "type": "customer",
+            "scope": "The customer manages Trino and the catalog configuration."
+          }
+        },
+        "trino-rest-workers": {
+          "label": "Trino Worker Pods",
+          "kind": "worker",
+          "tier": "engine",
+          "x": 6,
+          "y": 1.5,
+          "description": "Reads assigned files and applies filters.",
+          "realizes": [
+            "worker"
+          ],
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-iceberg-catalog-read.md#§8"
+            }
+          ],
+          "management": {
+            "type": "customer",
+            "scope": "The customer manages Trino workers."
+          }
+        },
+        "trino-rest-rest": {
+          "label": "Polaris REST API Pod",
+          "kind": "catalog",
+          "tier": "catalog",
+          "x": 4,
+          "y": 1.5,
+          "description": "Polaris serves the catalog API and vends credentials.",
+          "realizes": [
+            "rest",
+            "creds"
+          ],
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-iceberg-catalog-read.md#§8"
+            }
+          ],
+          "management": {
+            "type": "customer",
+            "scope": "The customer manages Polaris, authentication, and catalog settings."
+          }
+        },
+        "trino-rest-aws-sts": {
+          "label": "AWS STS",
+          "kind": "service",
+          "tier": "catalog",
+          "svc": "aws:sts",
+          "x": 8,
+          "y": 1.5,
+          "description": "Issue a short-lived IAM role session.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-iceberg-catalog-read.md#§8"
+            }
+          ],
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates STS infrastructure; the customer manages IAM roles and permissions."
+          }
+        },
+        "trino-rest-meta": {
+          "label": "S3 / Iceberg table files",
+          "kind": "file",
+          "tier": "storage",
+          "x": 6,
+          "y": 1.5,
+          "description": "Stores table metadata.json, manifests, Parquet files, and delete files in the same S3 table location.",
+          "realizes": [
+            "metajson",
+            "mlist",
+            "manifest",
+            "data",
+            "deletes"
+          ],
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-iceberg-catalog-read.md#§8"
+            }
+          ],
+          "svc": "s3",
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the S3 infrastructure, and the user manages files and permissions."
+          }
+        },
+        "trino-rest-eks": {
+          "label": "Amazon EKS",
+          "kind": "service",
+          "svc": "eks",
+          "tier": "catalog",
+          "x": 0,
+          "y": 1.5,
+          "description": "Kubernetes control plane for deploying Trino and Polaris pods.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-iceberg-catalog-read.md#§8"
+            }
+          ],
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the EKS control plane. The operator manages cluster configuration through the Kubernetes API."
+          }
+        },
+        "trino-rest-ec2": {
+          "label": "EC2 / EKS nodes",
+          "kind": "host",
+          "svc": "ec2",
+          "tier": "engine",
+          "x": 10,
+          "y": 1.5,
+          "description": "Runs the pods on EC2 instances in a managed node group.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-iceberg-catalog-read.md#§8"
+            }
+          ],
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the EC2 infrastructure, and the user manages the node group."
+          }
+        },
+        "trino-rest-rds": {
+          "label": "RDS for PostgreSQL",
+          "kind": "db",
+          "svc": "rds",
+          "tier": "catalog",
+          "x": 12,
+          "y": 1.5,
+          "description": "JDBC persistence for the Polaris catalog.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-iceberg-catalog-read.md#§8"
+            }
+          ],
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the RDS infrastructure; the customer manages the database and permissions."
+          }
+        }
+      },
+      "links": [
+        {
+          "id": "trino-rest-assume-role",
+          "from": "trino-rest-rest",
+          "to": "trino-rest-aws-sts",
+          "label": "Request temporary IAM role credentials",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-iceberg-catalog-read.md#§7"
+            }
+          ]
+        },
+        {
+          "id": "eks-polaris-schedule",
+          "from": "trino-rest-eks",
+          "to": "trino-rest-rest",
+          "label": "Schedule Polaris Pods",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-iceberg-catalog-read.md#§8"
+            }
+          ]
+        },
+        {
+          "id": "eks-polaris-host",
+          "from": "trino-rest-ec2",
+          "to": "trino-rest-rest",
+          "label": "Run Polaris Pods",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-iceberg-catalog-read.md#§8"
+            }
+          ]
+        },
+        {
+          "id": "eks-polaris-db",
+          "from": "trino-rest-rest",
+          "to": "trino-rest-rds",
+          "label": "Persist catalog state",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-iceberg-catalog-read.md#§8"
+            }
+          ]
+        },
+        {
+          "id": "eks-polaris-session",
+          "from": "trino-rest-aws-sts",
+          "to": "trino-rest-rest",
+          "label": "Vend temporary credentials",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-iceberg-catalog-read.md#§8"
+            }
+          ]
+        }
+      ],
+      "groups": [
+        {
+          "kind": "cloud",
+          "provider": "aws",
+          "label": "AWS account",
+          "tier": [
+            "engine",
+            "catalog",
+            "storage"
+          ],
+          "nodes": [
+            "trino-rest-coord",
+            "trino-rest-workers",
+            "trino-rest-rest",
+            "trino-rest-aws-sts",
+            "trino-rest-meta",
+            "trino-rest-eks",
+            "trino-rest-ec2",
+            "trino-rest-rds"
+          ]
+        },
+        {
+          "kind": "cluster",
+          "label": "EKS cluster",
+          "tier": [
+            "engine",
+            "catalog"
+          ],
+          "nodes": [
+            "trino-rest-coord",
+            "trino-rest-workers",
+            "trino-rest-rest",
+            "trino-rest-ec2"
+          ]
+        }
+      ],
+      "tiers": [
+        {
+          "id": "engine",
+          "label": "Trino on EKS",
+          "z": 2,
+          "size": [
+            15,
+            3
+          ]
+        },
+        {
+          "id": "catalog",
+          "label": "Polaris and AWS responsibilities",
+          "z": 1,
+          "size": [
+            15,
+            3
+          ]
+        },
+        {
+          "id": "storage",
+          "label": "Iceberg files in S3",
+          "z": 0,
+          "size": [
+            15,
+            3
+          ]
+        }
+      ],
+      "layout2d": {
+        "tiers": [
+          {
+            "id": "diagram",
+            "label": "Implementation architecture",
+            "z": 0,
+            "size": [
+              33,
+              20
+            ]
+          }
+        ],
+        "nodes": {
+          "trino-rest-eks": {
+            "tier": "diagram",
+            "x": 2,
+            "y": 2
+          },
+          "trino-rest-ec2": {
+            "tier": "diagram",
+            "x": 8,
+            "y": 2
+          },
+          "trino-rest-coord": {
+            "tier": "diagram",
+            "x": 8,
+            "y": 5
+          },
+          "trino-rest-workers": {
+            "tier": "diagram",
+            "x": 8,
+            "y": 8
+          },
+          "trino-rest-rest": {
+            "tier": "diagram",
+            "x": 8,
+            "y": 11
+          },
+          "trino-rest-rds": {
+            "tier": "diagram",
+            "x": 14,
+            "y": 2
+          },
+          "trino-rest-aws-sts": {
+            "tier": "diagram",
+            "x": 20,
+            "y": 2
+          },
+          "trino-rest-meta": {
+            "tier": "diagram",
+            "x": 20,
+            "y": 5
+          }
+        },
+        "groups": [
+          {
+            "kind": "cloud",
+            "provider": "aws",
+            "label": "Logical ownership in AWS",
+            "tier": [
+              "diagram"
+            ],
+            "nodes": [
+              "trino-rest-eks",
+              "trino-rest-ec2",
+              "trino-rest-coord",
+              "trino-rest-workers",
+              "trino-rest-rest",
+              "trino-rest-rds",
+              "trino-rest-aws-sts",
+              "trino-rest-meta"
+            ]
+          },
+          {
+            "kind": "vpc",
+            "provider": "aws",
+            "label": "Customer VPC",
+            "tier": [
+              "diagram"
+            ],
+            "nodes": [
+              "trino-rest-ec2",
+              "trino-rest-coord",
+              "trino-rest-workers",
+              "trino-rest-rest",
+              "trino-rest-rds"
+            ]
+          },
+          {
+            "kind": "cluster",
+            "label": "Trino and Polaris on EKS",
+            "tier": [
+              "diagram"
+            ],
+            "x0": 6,
+            "y0": 0,
+            "x1": 10,
+            "y1": 15,
+            "nodes": [
+              "trino-rest-ec2",
+              "trino-rest-coord",
+              "trino-rest-workers",
+              "trino-rest-rest"
+            ]
+          }
+        ]
+      },
+      "layout3d": {
+        "tiers": [
+          {
+            "id": "zone0",
+            "label": "EKS control plane",
+            "z": 0,
+            "origin": [
+              0,
+              0
+            ],
+            "size": [
+              5,
+              5
+            ]
+          },
+          {
+            "id": "zone1",
+            "label": "Trino and Polaris on EKS",
+            "z": 0,
+            "origin": [
+              7,
+              0
+            ],
+            "size": [
+              5,
+              12
+            ]
+          },
+          {
+            "id": "zone2",
+            "label": "RDS PostgreSQL",
+            "z": 0,
+            "origin": [
+              14,
+              0
+            ],
+            "size": [
+              5,
+              5
+            ]
+          },
+          {
+            "id": "zone3",
+            "label": "AWS STS and S3",
+            "z": 0,
+            "origin": [
+              21,
+              0
+            ],
+            "size": [
+              5,
+              6
+            ]
+          }
+        ],
+        "nodes": {
+          "trino-rest-eks": {
+            "tier": "zone0",
+            "x": 2,
+            "y": 1
+          },
+          "trino-rest-ec2": {
+            "tier": "zone1",
+            "x": 2,
+            "y": 1
+          },
+          "trino-rest-coord": {
+            "tier": "zone1",
+            "x": 2,
+            "y": 4
+          },
+          "trino-rest-workers": {
+            "tier": "zone1",
+            "x": 2,
+            "y": 7
+          },
+          "trino-rest-rest": {
+            "tier": "zone1",
+            "x": 2,
+            "y": 10
+          },
+          "trino-rest-rds": {
+            "tier": "zone2",
+            "x": 2,
+            "y": 1
+          },
+          "trino-rest-aws-sts": {
+            "tier": "zone3",
+            "x": 2,
+            "y": 1
+          },
+          "trino-rest-meta": {
+            "tier": "zone3",
+            "x": 2,
+            "y": 4
+          }
+        },
+        "groups": [
+          {
+            "kind": "cloud",
+            "provider": "aws",
+            "label": "Logical ownership in AWS",
+            "tier": [
+              "zone0",
+              "zone1",
+              "zone2",
+              "zone3"
+            ],
+            "nodes": [
+              "trino-rest-eks",
+              "trino-rest-ec2",
+              "trino-rest-coord",
+              "trino-rest-workers",
+              "trino-rest-rest",
+              "trino-rest-rds",
+              "trino-rest-aws-sts",
+              "trino-rest-meta"
+            ]
+          },
+          {
+            "kind": "vpc",
+            "provider": "aws",
+            "label": "Customer VPC",
+            "tier": [
+              "zone0",
+              "zone1",
+              "zone2",
+              "zone3"
+            ],
+            "nodes": [
+              "trino-rest-ec2",
+              "trino-rest-coord",
+              "trino-rest-workers",
+              "trino-rest-rest",
+              "trino-rest-rds"
+            ]
+          },
+          {
+            "kind": "cluster",
+            "label": "Trino and Polaris on EKS",
+            "tier": [
+              "zone1"
+            ],
+            "nodes": [
+              "trino-rest-ec2",
+              "trino-rest-coord",
+              "trino-rest-workers",
+              "trino-rest-rest"
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "gates": {
+    "maxDrift": 0,
+    "maxHigh": 0
+  }
+}

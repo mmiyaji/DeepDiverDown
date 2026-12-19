@@ -6,9 +6,10 @@
  *                   利用者・外部は左端の枠にまとめる。段が 1 つだけ、または部品が 6 個未満の図は変えない。
  * 循環する接続は、深さ優先で見つかる戻り辺を無視して段を決める。 */
 import { lab } from './lab.js';
+import { ui } from './ui-language.js';
 
 const STEP_X = 4, STEP_Y = 3, GAP_FRAME = 3, X0 = 1.5, HIT = 0.6;
-const LAYER_LABEL = { ctrl: '制御・メタデータ', proc: '処理', data: '保存・データ' };
+const LAYER_LABEL = { ctrl: ['制御・メタデータ', 'Control and Metadata'], proc: ['処理', 'Processing'], data: ['保存・データ', 'Storage and Data'] };
 const DATA_KINDS = new Set(['db', 'queue', 'cache', 'table', 'file', 'segment']);
 const CTRL_KINDS = new Set(['service', 'scheduler', 'catalog', 'policy', 'workflow', 'monitor']);
 const ACTOR_KINDS = new Set(['client', 'actor', 'external']);
@@ -277,9 +278,9 @@ export function layerLayout(layout, info, links, groupsFallback) {
   const origTier = Object.fromEntries(ids.map(id => [id, layout.nodes[id].tier]));
   const rank = ranksOf(ids, links);
   const base = Math.min(...layout.tiers.map(t => t.z ?? 0));
-  const frames = present.map((r, i) => ({ id: `lab-${r}`, label: LAYER_LABEL[r], z: base + present.length - 1 - i, origin: [0, 0], size: [3, 2], __role: r }));
+  const frames = present.map((r, i) => ({ id: `lab-${r}`, label: ui(...LAYER_LABEL[r]), z: base + present.length - 1 - i, origin: [0, 0], size: [3, 2], __role: r }));
   const zActors = base + present.length - 1 - Math.max(0, present.indexOf('proc'));
-  if (actors.length) frames.unshift({ id: 'lab-actors', label: '利用者・外部', kind: 'origin', z: zActors, origin: [-60, 0], size: [3, 2] });
+  if (actors.length) frames.unshift({ id: 'lab-actors', label: ui('利用者・外部', 'External Actors'), kind: 'origin', z: zActors, origin: [-60, 0], size: [3, 2] });
   const nodes = {};
   for (const id of ids) {
     nodes[id] = layout.nodes[id];
@@ -313,7 +314,7 @@ function linksOf(model, impl) {
 }
 
 /* model を直接書き換える（呼び出し側がコピーを渡す）。戻り値は補正した図の数 */
-export function transformModel(model, { flow = false, layers = false } = {}) {
+export function transformModel(model, { flow = false, layers = false, sourceModel } = {}) {
   let n = 0;
   if (flow && model.tiers && model.nodes) {
     const common = { tiers: model.tiers, nodes: model.nodes, groups: model.groups };
@@ -321,6 +322,7 @@ export function transformModel(model, { flow = false, layers = false } = {}) {
   }
   for (const impl of model.implementations || []) {
     const links = linksOf(model, impl);
+    const sourceNodes = sourceModel?.implementations?.find(item => item.id === impl.id)?.nodes;
     for (const view of ['layout3d', 'layout2d']) {
       const layout = impl[view];
       if (!layout?.tiers || !layout?.nodes) continue;
@@ -328,7 +330,7 @@ export function transformModel(model, { flow = false, layers = false } = {}) {
       if (layers && view === 'layout3d') {
         const info = Object.fromEntries(Object.entries(impl.nodes || {}).map(([id, nd]) => {
           const base = model.nodes?.[[].concat(nd.realizes || [])[0]] || {};
-          return [id, { kind: nd.kind || base.kind, svc: nd.svc, label: nd.label }];
+          return [id, { kind: nd.kind || base.kind, svc: nd.svc, label: sourceNodes?.[id]?.label ?? nd.label }];
         }));
         done = layerLayout(layout, info, links, impl.groups);
       }
@@ -344,6 +346,6 @@ export function labLayout(entry) {
   const flow = lab('layout-flow'), layers = lab('layout-layers');
   if (!flow && !layers) return entry;
   const model = structuredClone(entry.model);
-  transformModel(model, { flow, layers });
+  transformModel(model, { flow, layers, sourceModel: entry.sourceModel });
   return { ...entry, model };
 }

@@ -1,0 +1,1381 @@
+{
+  "name": "Delta Lake basic architecture",
+  "description": "Trace how data files, the transaction log, and checkpoints are used to reconstruct a table snapshot.",
+  "reference": {
+    "objectives": [
+      "Distinguish the roles of data files and the Delta transaction log.",
+      "Trace how MVCC and atomic commits produce consistent snapshots.",
+      "Understand how checkpoints and JSON logs reconstruct table state."
+    ],
+    "sources": [
+      {
+        "title": "Delta Transaction Log Protocol",
+        "url": "https://github.com/delta-io/delta/blob/master/PROTOCOL.md"
+      }
+    ]
+  },
+  "sources": [
+    "docs/reference-delta-lake.md"
+  ],
+  "evidence": [
+    {
+      "type": "doc",
+      "ref": "docs/reference-delta-lake.md#§1"
+    }
+  ],
+  "tiers": [
+    {
+      "id": "write",
+      "label": "Writes",
+      "z": 1,
+      "size": [
+        16,
+        3
+      ]
+    },
+    {
+      "id": "table",
+      "label": "Delta Table",
+      "z": 0,
+      "origin": [
+        1,
+        0
+      ],
+      "size": [
+        16,
+        3
+      ]
+    }
+  ],
+  "nodes": {
+    "writer": {
+      "label": "Writer / Engine",
+      "kind": "service",
+      "tier": "write",
+      "x": 0,
+      "y": 1.5,
+      "description": "Writes data files and creates commits.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-delta-lake.md#§2"
+        }
+      ]
+    },
+    "data": {
+      "label": "Data Files",
+      "kind": "db",
+      "shape3D": "crate",
+      "tier": "table",
+      "x": 3,
+      "y": 1.5,
+      "description": "A file that stores table rows.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-delta-lake.md#§1"
+        }
+      ]
+    },
+    "log": {
+      "label": "Delta JSON Log",
+      "kind": "queue",
+      "tier": "table",
+      "x": 6,
+      "y": 1.5,
+      "description": "Records atomic changes such as adds and removes in version order.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-delta-lake.md#§2"
+        }
+      ]
+    },
+    "checkpoint": {
+      "label": "Checkpoint",
+      "kind": "db",
+      "tier": "table",
+      "x": 9,
+      "y": 1.5,
+      "description": "Speeds up reconstruction of the state through a given version.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-delta-lake.md#§4"
+        }
+      ]
+    },
+    "snapshot": {
+      "label": "Consistent Snapshot",
+      "kind": "db",
+      "tier": "table",
+      "x": 12,
+      "y": 1.5,
+      "description": "A consistent table state selected from the log.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-delta-lake.md#§3"
+        }
+      ]
+    },
+    "reader": {
+      "label": "Reader / Query Engine",
+      "kind": "service",
+      "tier": "write",
+      "x": 15,
+      "y": 1.5,
+      "description": "Uses the snapshot to read data.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-delta-lake.md#§3"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-delta-lake.md#§5"
+        }
+      ]
+    }
+  },
+  "links": [
+    {
+      "id": "write-data",
+      "from": "writer",
+      "to": "data",
+      "label": "Write data files",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-delta-lake.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "commit",
+      "from": "writer",
+      "to": "log",
+      "label": "Commit adds and removes",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-delta-lake.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "checkpointing",
+      "from": "log",
+      "to": "checkpoint",
+      "label": "Checkpoint the state",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-delta-lake.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "replay",
+      "from": "checkpoint",
+      "to": "snapshot",
+      "label": "Apply subsequent log entries",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-delta-lake.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "assemble",
+      "from": "log",
+      "to": "snapshot",
+      "label": "Reconstruct the MVCC state",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-delta-lake.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "read",
+      "from": "snapshot",
+      "to": "reader",
+      "label": "Read a consistent state",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-delta-lake.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "files",
+      "from": "data",
+      "to": "reader",
+      "label": "Scan the target files",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-delta-lake.md#§1"
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "commit-read",
+      "label": "Commit and read orders",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-delta-lake.md#§6"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "write-data",
+            "commit"
+          ],
+          "note": "Write new data files and atomically commit to the JSON log."
+        },
+        {
+          "links": [
+            "checkpointing",
+            "replay",
+            "assemble"
+          ],
+          "note": "Use a complete checkpoint at or before the target version and replay the log through that version. If there is no suitable checkpoint, reconstruct the snapshot from the complete commit history."
+        },
+        {
+          "links": [
+            "read",
+            "files"
+          ],
+          "note": "The reader reads the files for the same version."
+        }
+      ]
+    }
+  ],
+  "implementations": [
+    {
+      "id": "spark-s3",
+      "label": "Spark・Delta Lake・Amazon S3",
+      "description": "Configure Delta's `S3DynamoDBLogStore` so multiple cooperating Spark clusters can update the same table in S3.",
+      "sources": [
+        {
+          "title": "Delta Transaction Log Protocol",
+          "url": "https://github.com/delta-io/delta/blob/master/PROTOCOL.md"
+        },
+        {
+          "title": "Delta Lake Storage configuration: Amazon S3",
+          "url": "https://docs.delta.io/delta-storage/"
+        },
+        {
+          "title": "Delta Lake Quick Start",
+          "url": "https://docs.delta.io/quick-start/"
+        },
+        {
+          "title": "Spark Standalone Mode",
+          "url": "https://spark.apache.org/docs/latest/spark-standalone.html"
+        },
+        {
+          "title": "AWS shared responsibility",
+          "url": "https://docs.aws.amazon.com/wellarchitected/latest/security-pillar/shared-responsibility.html"
+        }
+      ],
+      "nodes": {
+        "spark-s3-master-a": {
+          "label": "Standalone master A",
+          "kind": "worker",
+          "tier": "write",
+          "x": 0,
+          "y": 2.5,
+          "management": {
+            "type": "customer",
+            "scope": "Customer operates hosts, Spark and job configuration."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-delta-lake.md#§7"
+            }
+          ]
+        },
+        "spark-s3-worker-a": {
+          "label": "Standalone worker A",
+          "kind": "worker",
+          "tier": "write",
+          "x": 3,
+          "y": 2.5,
+          "management": {
+            "type": "customer",
+            "scope": "Customer operates hosts, Spark and job configuration."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-delta-lake.md#§7"
+            }
+          ]
+        },
+        "spark-s3-master-b": {
+          "label": "Standalone master B",
+          "kind": "worker",
+          "tier": "write",
+          "x": 6,
+          "y": 2.5,
+          "management": {
+            "type": "customer",
+            "scope": "Customer operates hosts, Spark and job configuration."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-delta-lake.md#§7"
+            }
+          ]
+        },
+        "spark-s3-worker-b": {
+          "label": "Standalone worker B",
+          "kind": "worker",
+          "tier": "write",
+          "x": 9,
+          "y": 2.5,
+          "management": {
+            "type": "customer",
+            "scope": "Customer operates hosts, Spark and job configuration."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-delta-lake.md#§7"
+            }
+          ]
+        },
+        "spark-s3-writer-b": {
+          "label": "Spark Delta writer B",
+          "kind": "worker",
+          "tier": "write",
+          "x": 12,
+          "y": 2.5,
+          "management": {
+            "type": "customer",
+            "scope": "Customer operates hosts, Spark and job configuration."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-delta-lake.md#§7"
+            }
+          ]
+        },
+        "spark-s3-service": {
+          "label": "Amazon S3",
+          "svc": "s3",
+          "kind": "service",
+          "tier": "table",
+          "x": 14,
+          "y": 2.5,
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates S3; customer manages data and access."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-delta-lake.md#§7"
+            }
+          ]
+        },
+        "spark-s3-host": {
+          "label": "Spark Standalone clusters",
+          "kind": "host",
+          "tier": "write",
+          "x": 5,
+          "y": 0,
+          "management": {
+            "type": "customer",
+            "scope": "Customer operates hosts, Spark and job configuration."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-delta-lake.md#§7"
+            }
+          ]
+        },
+        "spark-s3-writer": {
+          "label": "Apache Spark with Delta Lake",
+          "kind": "service",
+          "tier": "write",
+          "x": 0,
+          "y": 1.5,
+          "description": "Write data files and publish commits through LogStore.",
+          "realizes": [
+            "writer"
+          ],
+          "management": {
+            "type": "customer",
+            "scope": "Customer operates Spark and job configuration."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-delta-lake.md#§7"
+            }
+          ]
+        },
+        "spark-s3-data": {
+          "label": "Delta data files in S3",
+          "kind": "file",
+          "tier": "table",
+          "x": 3,
+          "y": 1.5,
+          "description": "Store the underlying Parquet data.",
+          "realizes": [
+            "data"
+          ],
+          "management": {
+            "type": "customer",
+            "scope": "Customer manages data and retention."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-delta-lake.md#§7"
+            }
+          ]
+        },
+        "spark-s3-log": {
+          "label": "`_delta_log` in S3 (commits and checkpoints)",
+          "kind": "file",
+          "tier": "table",
+          "x": 5,
+          "y": 1.5,
+          "description": "Store table history and checkpoints that speed up state reconstruction.",
+          "realizes": [
+            "log",
+            "checkpoint"
+          ],
+          "management": {
+            "type": "customer",
+            "scope": "Customer manages data and retention."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-delta-lake.md#§7"
+            }
+          ]
+        },
+        "spark-s3-reader": {
+          "label": "Apache Spark (log replay and reads)",
+          "kind": "db",
+          "tier": "write",
+          "x": 9,
+          "y": 1.5,
+          "description": "Reconstruct the active file set and read the target data.",
+          "realizes": [
+            "snapshot",
+            "reader"
+          ],
+          "management": {
+            "type": "customer",
+            "scope": "Customer operates Spark and job configuration."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-delta-lake.md#§7"
+            }
+          ]
+        },
+        "spark-s3-ddb": {
+          "label": "DynamoDB table for coordinating writes",
+          "kind": "service",
+          "tier": "table",
+          "x": 9,
+          "y": 2.5,
+          "description": "Coordinate creation of new log files across clusters.",
+          "svc": "dynamodb",
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates DynamoDB; customer manages the table and access."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-delta-lake.md#§7"
+            }
+          ]
+        }
+      },
+      "links": [
+        {
+          "id": "spark-s3-assign-a",
+          "from": "spark-s3-master-a",
+          "to": "spark-s3-worker-a",
+          "label": "Allocate executors",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-delta-lake.md#§7"
+            }
+          ]
+        },
+        {
+          "id": "spark-s3-assign-b",
+          "from": "spark-s3-master-b",
+          "to": "spark-s3-worker-b",
+          "label": "Allocate executors",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-delta-lake.md#§7"
+            }
+          ]
+        },
+        {
+          "id": "spark-s3-execute-a",
+          "from": "spark-s3-worker-a",
+          "to": "spark-s3-writer",
+          "label": "Run writer A",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-delta-lake.md#§7"
+            }
+          ]
+        },
+        {
+          "id": "spark-s3-execute-b",
+          "from": "spark-s3-worker-b",
+          "to": "spark-s3-writer-b",
+          "label": "Run writer B",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-delta-lake.md#§7"
+            }
+          ]
+        },
+        {
+          "id": "spark-s3-coordinate-b",
+          "from": "spark-s3-writer-b",
+          "to": "spark-s3-ddb",
+          "label": "Coordinate commit",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-delta-lake.md#§7"
+            }
+          ]
+        },
+        {
+          "id": "spark-s3-write-b",
+          "from": "spark-s3-writer-b",
+          "to": "spark-s3-data",
+          "label": "Write data files",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-delta-lake.md#§7"
+            }
+          ]
+        },
+        {
+          "id": "spark-s3-commit-b",
+          "from": "spark-s3-writer-b",
+          "to": "spark-s3-log",
+          "label": "Commit transaction",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-delta-lake.md#§7"
+            }
+          ]
+        },
+        {
+          "id": "spark-s3-store",
+          "from": "spark-s3-service",
+          "to": "spark-s3-data",
+          "label": "Store table files",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-delta-lake.md#§7"
+            }
+          ]
+        },
+        {
+          "id": "spark-s3-coordinate",
+          "from": "spark-s3-writer",
+          "to": "spark-s3-ddb",
+          "label": "Coordinate access to create commits",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-delta-lake.md#§7"
+            }
+          ]
+        }
+      ],
+      "groups": [
+        {
+          "kind": "cloud",
+          "label": "AWS account",
+          "provider": "aws",
+          "tier": "table",
+          "nodes": [
+            "spark-s3-service",
+            "spark-s3-data",
+            "spark-s3-log",
+            "spark-s3-ddb"
+          ]
+        },
+        {
+          "kind": "datacenter",
+          "label": "Spark Standalone cluster",
+          "provider": "onprem",
+          "tier": [
+            "app",
+            "host"
+          ],
+          "nodes": [
+            "spark-s3-master-a",
+            "spark-s3-worker-a",
+            "spark-s3-master-b",
+            "spark-s3-worker-b",
+            "spark-s3-writer-b",
+            "spark-s3-host",
+            "spark-s3-writer",
+            "spark-s3-reader"
+          ]
+        }
+      ],
+      "layout2d": {
+        "tiers": [
+          {
+            "id": "diagram",
+            "label": "Spark and AWS",
+            "z": 0,
+            "size": [
+              21,
+              10
+            ]
+          }
+        ],
+        "nodes": {
+          "spark-s3-master-a": {
+            "tier": "diagram",
+            "x": 2,
+            "y": 2
+          },
+          "spark-s3-worker-a": {
+            "tier": "diagram",
+            "x": 2,
+            "y": 3
+          },
+          "spark-s3-master-b": {
+            "tier": "diagram",
+            "x": 7,
+            "y": 2
+          },
+          "spark-s3-worker-b": {
+            "tier": "diagram",
+            "x": 7,
+            "y": 3
+          },
+          "spark-s3-writer-b": {
+            "tier": "diagram",
+            "x": 7,
+            "y": 5
+          },
+          "spark-s3-service": {
+            "tier": "diagram",
+            "x": 14,
+            "y": 8
+          },
+          "spark-s3-host": {
+            "tier": "diagram",
+            "x": 3,
+            "y": 1
+          },
+          "spark-s3-writer": {
+            "tier": "diagram",
+            "x": 2,
+            "y": 4
+          },
+          "spark-s3-reader": {
+            "tier": "diagram",
+            "x": 6,
+            "y": 4
+          },
+          "spark-s3-data": {
+            "tier": "diagram",
+            "x": 13,
+            "y": 2
+          },
+          "spark-s3-log": {
+            "tier": "diagram",
+            "x": 17,
+            "y": 2
+          },
+          "spark-s3-ddb": {
+            "tier": "diagram",
+            "x": 15,
+            "y": 6
+          }
+        },
+        "groups": [
+          {
+            "kind": "datacenter",
+            "label": "Spark Standalone clusters",
+            "tier": "diagram",
+            "nodes": [
+              "spark-s3-host",
+              "spark-s3-master-a",
+              "spark-s3-worker-a",
+              "spark-s3-master-b",
+              "spark-s3-worker-b",
+              "spark-s3-writer",
+              "spark-s3-writer-b",
+              "spark-s3-reader"
+            ]
+          },
+          {
+            "kind": "cloud",
+            "label": "AWS account",
+            "provider": "aws",
+            "tier": "diagram",
+            "nodes": [
+              "spark-s3-service",
+              "spark-s3-data",
+              "spark-s3-log",
+              "spark-s3-ddb"
+            ]
+          }
+        ]
+      },
+      "layout3d": {
+        "tiers": [
+          {
+            "id": "app",
+            "label": "Spark jobs",
+            "z": 1,
+            "size": [
+              8,
+              3
+            ]
+          },
+          {
+            "id": "host",
+            "label": "Spark Standalone",
+            "z": 0,
+            "size": [
+              8,
+              3
+            ]
+          },
+          {
+            "id": "storage",
+            "label": "AWS storage",
+            "z": 0,
+            "origin": [
+              11,
+              0
+            ],
+            "size": [
+              12,
+              3
+            ]
+          }
+        ],
+        "nodes": {
+          "spark-s3-master-a": {
+            "tier": "host",
+            "x": 0,
+            "y": 0
+          },
+          "spark-s3-worker-a": {
+            "tier": "host",
+            "x": 2,
+            "y": 1
+          },
+          "spark-s3-master-b": {
+            "tier": "host",
+            "x": 5,
+            "y": 0
+          },
+          "spark-s3-worker-b": {
+            "tier": "host",
+            "x": 7,
+            "y": 1
+          },
+          "spark-s3-writer-b": {
+            "tier": "app",
+            "x": 7,
+            "y": 1.5
+          },
+          "spark-s3-service": {
+            "tier": "storage",
+            "x": 0,
+            "y": 0
+          },
+          "spark-s3-host": {
+            "tier": "host",
+            "x": 4,
+            "y": 1.5
+          },
+          "spark-s3-writer": {
+            "tier": "app",
+            "x": 2,
+            "y": 1.5
+          },
+          "spark-s3-reader": {
+            "tier": "app",
+            "x": 6,
+            "y": 1.5
+          },
+          "spark-s3-data": {
+            "tier": "storage",
+            "x": 2,
+            "y": 1.5
+          },
+          "spark-s3-log": {
+            "tier": "storage",
+            "x": 6,
+            "y": 1.5
+          },
+          "spark-s3-ddb": {
+            "tier": "storage",
+            "x": 10,
+            "y": 1.5
+          }
+        },
+        "groups": [
+          {
+            "kind": "datacenter",
+            "label": "Spark Standalone clusters",
+            "tier": [
+              "app",
+              "host"
+            ],
+            "nodes": [
+              "spark-s3-host",
+              "spark-s3-master-a",
+              "spark-s3-worker-a",
+              "spark-s3-master-b",
+              "spark-s3-worker-b",
+              "spark-s3-writer",
+              "spark-s3-writer-b",
+              "spark-s3-reader"
+            ]
+          },
+          {
+            "kind": "cloud",
+            "label": "AWS account",
+            "provider": "aws",
+            "tier": "storage",
+            "nodes": [
+              "spark-s3-service",
+              "spark-s3-data",
+              "spark-s3-log",
+              "spark-s3-ddb"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "aws-emr-ec2",
+      "label": "AWS：EMR on EC2 / Spark・Delta Lake",
+      "description": "Example: Spark on a single EMR on EC2 cluster reads and writes a Delta table, with the table name and S3 location registered in the Glue Data Catalog.",
+      "sources": [
+        {
+          "title": "Use a Delta Lake cluster with Spark and AWS Glue",
+          "url": "https://docs.aws.amazon.com/emr/latest/ReleaseGuide/Deltacluster-spark-glue.html"
+        },
+        {
+          "title": "Use a Delta Lake cluster with Spark",
+          "url": "https://docs.aws.amazon.com/emr/latest/ReleaseGuide/Deltausing-cluster-spark.html"
+        },
+        {
+          "title": "Delta Lake Storage configuration",
+          "url": "https://docs.delta.io/delta-storage/"
+        },
+        {
+          "title": "Amazon EMR cluster configuration",
+          "url": "https://docs.aws.amazon.com/emr/latest/ManagementGuide/emr-overview.html"
+        },
+        {
+          "title": "AWS shared responsibility",
+          "url": "https://docs.aws.amazon.com/wellarchitected/latest/security-pillar/shared-responsibility.html"
+        }
+      ],
+      "tiers": [
+        {
+          "id": "management",
+          "label": "Cluster management and table registration",
+          "z": 2,
+          "size": [
+            20,
+            4
+          ]
+        },
+        {
+          "id": "compute",
+          "label": "Job execution",
+          "z": 1,
+          "size": [
+            20,
+            4
+          ]
+        },
+        {
+          "id": "storage",
+          "label": "Persistent table storage",
+          "z": 0,
+          "size": [
+            20,
+            4
+          ]
+        }
+      ],
+      "groups": [
+        {
+          "kind": "cloud",
+          "label": "AWS account",
+          "provider": "aws",
+          "tier": [
+            "management",
+            "compute",
+            "storage"
+          ],
+          "nodes": [
+            "aws-emr-control",
+            "aws-emr-host",
+            "aws-emr-glue",
+            "aws-emr-writer",
+            "aws-emr-reader",
+            "aws-emr-data",
+            "aws-emr-log"
+          ]
+        },
+        {
+          "kind": "cluster",
+          "label": "EMR on EC2 cluster",
+          "tier": "compute",
+          "nodes": [
+            "aws-emr-host",
+            "aws-emr-writer",
+            "aws-emr-reader"
+          ]
+        }
+      ],
+      "nodes": {
+        "aws-emr-control": {
+          "label": "Amazon EMR",
+          "svc": "emr",
+          "kind": "service",
+          "tier": "management",
+          "x": 2,
+          "y": 1.5,
+          "description": "Creates and manages EC2 clusters and accepts steps for job submission.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the EMR service; the customer specifies the cluster configuration and steps."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-delta-lake.md#§8"
+            }
+          ]
+        },
+        "aws-emr-host": {
+          "label": "Amazon EC2 / YARN",
+          "svc": "ec2",
+          "kind": "host",
+          "tier": "compute",
+          "x": 17,
+          "y": 1.5,
+          "description": "On EMR's EC2 nodes, YARN allocates execution resources to applications.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the EC2 infrastructure; the customer manages the cluster configuration, guest OS, and software."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-delta-lake.md#§8"
+            }
+          ]
+        },
+        "aws-emr-glue": {
+          "label": "AWS Glue Data Catalog",
+          "svc": "glue",
+          "kind": "catalog",
+          "tier": "management",
+          "x": 11,
+          "y": 1.5,
+          "description": "Register the external table and its S3 location so Spark can refer to it by name.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the catalog service infrastructure; the customer manages catalog contents and access permissions."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-delta-lake.md#§8"
+            }
+          ]
+        },
+        "aws-emr-writer": {
+          "label": "Spark / Delta writer job",
+          "kind": "worker",
+          "tier": "compute",
+          "x": 4,
+          "y": 1.5,
+          "realizes": [
+            "writer"
+          ],
+          "description": "Writes Parquet and publishes commits through Delta LogStore.",
+          "management": {
+            "type": "customer",
+            "scope": "The customer manages Spark jobs and Delta configuration."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-delta-lake.md#§8"
+            }
+          ]
+        },
+        "aws-emr-reader": {
+          "label": "Spark / Delta reader job",
+          "kind": "worker",
+          "tier": "compute",
+          "x": 11,
+          "y": 1.5,
+          "realizes": [
+            "reader",
+            "snapshot"
+          ],
+          "description": "Uses the log and checkpoints to identify active files for the target version, then scans the Parquet files.",
+          "management": {
+            "type": "customer",
+            "scope": "The customer manages Spark jobs and Delta configuration."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-delta-lake.md#§8"
+            }
+          ]
+        },
+        "aws-emr-data": {
+          "label": "Amazon S3 / Delta table",
+          "svc": "s3",
+          "kind": "db",
+          "tier": "storage",
+          "x": 5,
+          "y": 1.5,
+          "realizes": [
+            "data"
+          ],
+          "description": "S3 prefix for the Delta table, holding the Parquet data and the table's own _delta_log.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the S3 infrastructure; the customer manages data, encryption, and access permissions."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-delta-lake.md#§8"
+            }
+          ]
+        },
+        "aws-emr-log": {
+          "label": "_delta_log",
+          "kind": "file",
+          "tier": "storage",
+          "x": 11,
+          "y": 1.5,
+          "realizes": [
+            "log",
+            "checkpoint"
+          ],
+          "description": "Store JSON commits and Parquet checkpoints under the same prefix.",
+          "management": {
+            "type": "customer",
+            "scope": "The customer manages the Delta table's log and retention policy."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-delta-lake.md#§8"
+            }
+          ]
+        }
+      },
+      "links": [
+        {
+          "id": "aws-emr-provision",
+          "from": "aws-emr-control",
+          "to": "aws-emr-host",
+          "label": "Create and manage cluster",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-delta-lake.md#§8"
+            }
+          ]
+        },
+        {
+          "id": "aws-emr-submit-write",
+          "from": "aws-emr-control",
+          "to": "aws-emr-writer",
+          "label": "Start the Spark writer job",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-delta-lake.md#§8"
+            }
+          ]
+        },
+        {
+          "id": "aws-emr-submit-read",
+          "from": "aws-emr-control",
+          "to": "aws-emr-reader",
+          "label": "Start the Spark reader job",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-delta-lake.md#§8"
+            }
+          ]
+        },
+        {
+          "id": "aws-emr-register",
+          "from": "aws-emr-writer",
+          "to": "aws-emr-glue",
+          "label": "Register the table name and S3 location",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-delta-lake.md#§8"
+            }
+          ]
+        },
+        {
+          "id": "aws-emr-lookup",
+          "from": "aws-emr-reader",
+          "to": "aws-emr-glue",
+          "label": "Resolve the location from the table name",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-delta-lake.md#§8"
+            }
+          ]
+        }
+      ],
+      "layout3d": {
+        "tiers": [
+          {
+            "id": "apps",
+            "label": "Spark jobs",
+            "z": 1,
+            "size": [
+              8,
+              3
+            ]
+          },
+          {
+            "id": "cluster",
+            "label": "EMR EC2 / YARN",
+            "z": 0,
+            "size": [
+              8,
+              3
+            ]
+          },
+          {
+            "id": "services",
+            "label": "AWS managed services and table",
+            "z": 0,
+            "origin": [
+              11,
+              0
+            ],
+            "size": [
+              20,
+              3
+            ]
+          }
+        ],
+        "nodes": {
+          "aws-emr-control": {
+            "tier": "services",
+            "x": 2,
+            "y": 0.5
+          },
+          "aws-emr-host": {
+            "tier": "cluster",
+            "x": 4,
+            "y": 1.5
+          },
+          "aws-emr-glue": {
+            "tier": "services",
+            "x": 6,
+            "y": 0.5
+          },
+          "aws-emr-writer": {
+            "tier": "apps",
+            "x": 2,
+            "y": 1.5
+          },
+          "aws-emr-reader": {
+            "tier": "apps",
+            "x": 6,
+            "y": 1.5
+          },
+          "aws-emr-data": {
+            "tier": "services",
+            "x": 2,
+            "y": 2
+          },
+          "aws-emr-log": {
+            "tier": "services",
+            "x": 6,
+            "y": 2
+          }
+        },
+        "groups": [
+          {
+            "kind": "cloud",
+            "label": "AWS account",
+            "provider": "aws",
+            "tier": [
+              "apps",
+              "cluster",
+              "services"
+            ],
+            "nodes": [
+              "aws-emr-control",
+              "aws-emr-host",
+              "aws-emr-glue",
+              "aws-emr-writer",
+              "aws-emr-reader",
+              "aws-emr-data",
+              "aws-emr-log"
+            ]
+          },
+          {
+            "kind": "cluster",
+            "label": "EMR on EC2 cluster",
+            "tier": [
+              "apps",
+              "cluster"
+            ],
+            "nodes": [
+              "aws-emr-host",
+              "aws-emr-writer",
+              "aws-emr-reader"
+            ]
+          }
+        ]
+      },
+      "layout2d": {
+        "tiers": [
+          {
+            "id": "diagram",
+            "label": "AWS implementation architecture",
+            "z": 0,
+            "size": [
+              22,
+              13
+            ]
+          }
+        ],
+        "nodes": {
+          "aws-emr-control": {
+            "tier": "diagram",
+            "x": 12,
+            "y": 1
+          },
+          "aws-emr-host": {
+            "tier": "diagram",
+            "x": 4,
+            "y": 4
+          },
+          "aws-emr-glue": {
+            "tier": "diagram",
+            "x": 12,
+            "y": 4
+          },
+          "aws-emr-writer": {
+            "tier": "diagram",
+            "x": 2,
+            "y": 7
+          },
+          "aws-emr-reader": {
+            "tier": "diagram",
+            "x": 6,
+            "y": 7
+          },
+          "aws-emr-data": {
+            "tier": "diagram",
+            "x": 12,
+            "y": 7
+          },
+          "aws-emr-log": {
+            "tier": "diagram",
+            "x": 16,
+            "y": 7
+          }
+        },
+        "groups": [
+          {
+            "kind": "cloud",
+            "label": "AWS account",
+            "provider": "aws",
+            "tier": "diagram",
+            "x0": -1,
+            "y0": -1,
+            "x1": 21,
+            "y1": 12,
+            "nodes": [
+              "aws-emr-control",
+              "aws-emr-host",
+              "aws-emr-glue",
+              "aws-emr-writer",
+              "aws-emr-reader",
+              "aws-emr-data",
+              "aws-emr-log"
+            ]
+          },
+          {
+            "kind": "cluster",
+            "label": "EMR on EC2 cluster",
+            "tier": "diagram",
+            "x0": 0,
+            "y0": 3,
+            "x1": 8,
+            "y1": 9,
+            "nodes": [
+              "aws-emr-host",
+              "aws-emr-writer",
+              "aws-emr-reader"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

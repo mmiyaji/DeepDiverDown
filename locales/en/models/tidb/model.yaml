@@ -1,0 +1,424 @@
+{
+  "name": "Distributed SQL and HTAP in TiDB",
+  "description": "Trace TiDB SQL, PD, TiKV Regions, and optional TiFlash columnar replicas.",
+  "reference": {
+    "objectives": [
+      "Understand the components and the read and write paths.",
+      "Distinguish storage formats and operational assumptions."
+    ],
+    "sources": [
+      {
+        "title": "TiDB architecture",
+        "url": "https://docs.pingcap.com/tidb/stable/tidb-architecture/"
+      },
+      {
+        "title": "TiDB computing",
+        "url": "https://docs.pingcap.com/tidb/stable/tidb-computing/"
+      },
+      {
+        "title": "TiDB storage",
+        "url": "https://docs.pingcap.com/tidb/stable/tidb-storage/"
+      },
+      {
+        "title": "TiKV RocksDB overview",
+        "url": "https://docs.pingcap.com/tidb/stable/rocksdb-overview/"
+      },
+      {
+        "title": "TiFlash replicas",
+        "url": "https://docs.pingcap.com/tidb/stable/create-tiflash-replicas/"
+      },
+      {
+        "title": "TiUP playground",
+        "url": "https://docs.pingcap.com/tidb/stable/tiup-playground/"
+      }
+    ]
+  },
+  "sources": [
+    "docs/reference-tidb.md"
+  ],
+  "evidence": [
+    {
+      "type": "doc",
+      "ref": "docs/reference-tidb.md#§1"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-tidb.md#§3"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-tidb.md#§5"
+    }
+  ],
+  "tiers": [
+    {
+      "id": "query",
+      "label": "Inputs and execution",
+      "z": 1,
+      "size": [
+        20,
+        4
+      ]
+    },
+    {
+      "id": "store",
+      "label": "Data storage",
+      "z": 0,
+      "size": [
+        20,
+        4
+      ]
+    }
+  ],
+  "nodes": {
+    "client": {
+      "label": "SQL client",
+      "kind": "client",
+      "tier": "query",
+      "x": 0,
+      "y": 1.5,
+      "description": "Issues SQL over a MySQL-compatible protocol.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-tidb.md#§2"
+        }
+      ]
+    },
+    "compute": {
+      "label": "SQL parsing and execution",
+      "kind": "service",
+      "tier": "query",
+      "x": 5,
+      "y": 1.5,
+      "description": "Optimizes and runs distributed SQL.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-tidb.md#§2"
+        }
+      ]
+    },
+    "control": {
+      "label": "Placement and timestamps",
+      "kind": "service",
+      "tier": "query",
+      "x": 10,
+      "y": 1.5,
+      "description": "Manages Region placement and transaction timestamps.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-tidb.md#§2"
+        }
+      ]
+    },
+    "rowstore": {
+      "label": "Distributed row storage",
+      "kind": "db",
+      "tier": "store",
+      "x": 5,
+      "y": 1.5,
+      "description": "Shards row and index KV entries into Regions and replicates them using Raft.",
+      "drill": "tidb-storage-internals",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-tidb.md#§2"
+        }
+      ]
+    },
+    "columnstore": {
+      "label": "Columnar replicas",
+      "kind": "db",
+      "tier": "store",
+      "x": 12,
+      "y": 1.5,
+      "description": "After configuration for a table, data replicates asynchronously from TiKV. Analytical reads proceed after validating progress against the requested snapshot.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-tidb.md#§2"
+        }
+      ]
+    }
+  },
+  "links": [
+    {
+      "id": "request",
+      "from": "client",
+      "to": "compute",
+      "label": "Issue SQL",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-tidb.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "locate",
+      "from": "compute",
+      "to": "control",
+      "label": "Get placement and timestamps",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-tidb.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "write",
+      "from": "compute",
+      "to": "rowstore",
+      "label": "Read and write row and index KV entries",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-tidb.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "copy",
+      "from": "rowstore",
+      "to": "columnstore",
+      "label": "Replicate configured tables to columnar storage",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-tidb.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "scan",
+      "from": "compute",
+      "to": "columnstore",
+      "label": "Read analytical replicas",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-tidb.md#§2"
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "txn",
+      "label": "Transaction processing",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-tidb.md#§2"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "request"
+          ],
+          "note": "Issue SQL."
+        },
+        {
+          "links": [
+            "locate"
+          ],
+          "note": "Get placement and timestamps."
+        },
+        {
+          "links": [
+            "write"
+          ],
+          "note": "Read and write row and index KV entries."
+        }
+      ]
+    },
+    {
+      "id": "analytics",
+      "label": "Analyze with columnar replicas",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-tidb.md#§2"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "copy"
+          ],
+          "note": "Replicate configured tables to columnar storage."
+        },
+        {
+          "links": [
+            "scan"
+          ],
+          "note": "Read analytical replicas."
+        }
+      ]
+    }
+  ],
+  "implementations": [
+    {
+      "id": "local",
+      "label": "Single-host exploration with TiUP Playground",
+      "description": "A learning setup using TiUP Playground on Linux to launch TiDB, PD, TiKV, and TiFlash and explicitly configure a columnar replica for a chosen table.",
+      "sources": [
+        {
+          "title": "TiDB architecture",
+          "url": "https://docs.pingcap.com/tidb/stable/tidb-architecture/"
+        },
+        {
+          "title": "TiDB computing",
+          "url": "https://docs.pingcap.com/tidb/stable/tidb-computing/"
+        },
+        {
+          "title": "TiDB storage",
+          "url": "https://docs.pingcap.com/tidb/stable/tidb-storage/"
+        },
+        {
+          "title": "TiKV RocksDB overview",
+          "url": "https://docs.pingcap.com/tidb/stable/rocksdb-overview/"
+        },
+        {
+          "title": "TiFlash replicas",
+          "url": "https://docs.pingcap.com/tidb/stable/create-tiflash-replicas/"
+        },
+        {
+          "title": "TiUP playground",
+          "url": "https://docs.pingcap.com/tidb/stable/tiup-playground/"
+        }
+      ],
+      "tiers": [
+        {
+          "id": "query",
+          "label": "Inputs and execution",
+          "z": 1,
+          "size": [
+            20,
+            4
+          ]
+        },
+        {
+          "id": "store",
+          "label": "Data storage",
+          "z": 0,
+          "size": [
+            20,
+            4
+          ]
+        }
+      ],
+      "nodes": {
+        "impl-client": {
+          "label": "SQL client",
+          "kind": "client",
+          "tier": "query",
+          "x": 0,
+          "y": 1.5,
+          "description": "Issues SQL over a MySQL-compatible protocol.",
+          "realizes": [
+            "client"
+          ],
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-tidb.md#§4"
+            }
+          ]
+        },
+        "impl-compute": {
+          "svc": "oss:tidb",
+          "label": "TiDB SQL server",
+          "kind": "service",
+          "tier": "query",
+          "x": 5,
+          "y": 1.5,
+          "description": "Optimizes and runs distributed SQL.",
+          "realizes": [
+            "compute"
+          ],
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-tidb.md#§4"
+            }
+          ]
+        },
+        "impl-control": {
+          "label": "PD server",
+          "kind": "service",
+          "tier": "query",
+          "x": 10,
+          "y": 1.5,
+          "description": "Manages Region placement and transaction timestamps.",
+          "realizes": [
+            "control"
+          ],
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-tidb.md#§4"
+            }
+          ]
+        },
+        "impl-rowstore": {
+          "label": "TiKV / Region",
+          "kind": "db",
+          "tier": "store",
+          "x": 5,
+          "y": 1.5,
+          "description": "Shards row and index KV entries into Regions and replicates them using Raft.",
+          "realizes": [
+            "rowstore"
+          ],
+          "drill": "tidb-storage-internals",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-tidb.md#§4"
+            }
+          ]
+        },
+        "impl-columnstore": {
+          "label": "TiFlash replica",
+          "kind": "db",
+          "tier": "store",
+          "x": 12,
+          "y": 1.5,
+          "description": "After configuration for a table, data replicates asynchronously from TiKV. Analytical reads proceed after validating progress against the requested snapshot.",
+          "realizes": [
+            "columnstore"
+          ],
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-tidb.md#§4"
+            }
+          ]
+        }
+      },
+      "groups": [
+        {
+          "kind": "datacenter",
+          "provider": "onprem",
+          "label": "Self-managed Linux host (single host)",
+          "tier": [
+            "query",
+            "store"
+          ],
+          "nodes": [
+            "impl-client",
+            "impl-compute",
+            "impl-control",
+            "impl-rowstore",
+            "impl-columnstore"
+          ]
+        }
+      ]
+    }
+  ]
+}

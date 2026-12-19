@@ -1,0 +1,790 @@
+{
+  "name": "Data warehouse aggregate tables and semantic layers",
+  "description": "Build daily aggregates from order lines and check which metric grains are supported and what needs to be refreshed when late lines arrive.",
+  "parent": {
+    "model": "dwh-design-patterns",
+    "node": "aggregates"
+  },
+  "reference": {
+    "objectives": [
+      "Define the grain that preaggregation retains and when to fall back to detail.",
+      "Check how to recalculate ratios and distinct counts."
+    ],
+    "sources": [
+      {
+        "title": "Kimball Group aggregate facts and additivity",
+        "url": "https://www.kimballgroup.com/data-warehouse-business-intelligence-resources/kimball-techniques/dimensional-modeling-techniques/"
+      },
+      {
+        "title": "dbt Semantic Layer architecture",
+        "url": "https://docs.getdbt.com/docs/use-dbt-semantic-layer/sl-architecture"
+      }
+    ]
+  },
+  "sources": [
+    "docs/reference-dwh-aggregate-tables.md"
+  ],
+  "evidence": [
+    {
+      "type": "doc",
+      "ref": "docs/reference-dwh-aggregate-tables.md#§1"
+    }
+  ],
+  "tiers": [
+    {
+      "id": "flow",
+      "label": "Architecture and processing flow",
+      "z": 0,
+      "size": [
+        16.5,
+        4.5
+      ]
+    }
+  ],
+  "nodes": {
+    "late": {
+      "label": "Late order events",
+      "kind": "external",
+      "tier": "flow",
+      "x": 0,
+      "y": 3,
+      "description": "Arrives after its event date.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-dwh-aggregate-tables.md#§3"
+        }
+      ]
+    },
+    "fact": {
+      "label": "Order-line fact",
+      "kind": "db",
+      "tier": "flow",
+      "x": 4,
+      "y": 3,
+      "description": "Lowest grain available for calculating the metric.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-dwh-aggregate-tables.md#§1"
+        }
+      ]
+    },
+    "refresh": {
+      "label": "Incremental aggregation and regeneration",
+      "kind": "worker",
+      "tier": "flow",
+      "x": 7,
+      "y": 0,
+      "description": "Recalculate only the affected scope.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-dwh-aggregate-tables.md#§3"
+        }
+      ]
+    },
+    "aggregate": {
+      "label": "Aggregate by date, category, and currency",
+      "kind": "db",
+      "tier": "flow",
+      "x": 11,
+      "y": 0,
+      "description": "Store sales, quantities, and other measures.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-dwh-aggregate-tables.md#§1"
+        }
+      ]
+    },
+    "metrics": {
+      "label": "Metric definitions and query routing",
+      "kind": "service",
+      "tier": "flow",
+      "x": 12,
+      "y": 4,
+      "description": "Define the metrics and conditions the aggregate supports, then explicitly select the aggregate table or detail.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-dwh-aggregate-tables.md#§2"
+        }
+      ]
+    },
+    "bi": {
+      "label": "BI and daily reports",
+      "kind": "client",
+      "tier": "flow",
+      "x": 16,
+      "y": 4,
+      "description": "Read aggregates using the same metric definitions.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-dwh-aggregate-tables.md#§2"
+        }
+      ]
+    }
+  },
+  "links": [
+    {
+      "id": "arrive",
+      "from": "late",
+      "to": "fact",
+      "label": "Correct the detail",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-dwh-aggregate-tables.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "build",
+      "from": "fact",
+      "to": "refresh",
+      "label": "Recalculate affected detail",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-dwh-aggregate-tables.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "publish",
+      "from": "refresh",
+      "to": "aggregate",
+      "label": "Replace aggregates for affected dates",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-dwh-aggregate-tables.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "rollup",
+      "from": "aggregate",
+      "to": "metrics",
+      "label": "Use for metrics such as daily sales",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-dwh-aggregate-tables.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "atomic",
+      "from": "fact",
+      "to": "metrics",
+      "label": "Count distinct buyers from detail",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-dwh-aggregate-tables.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "read",
+      "from": "metrics",
+      "to": "bi",
+      "label": "Show metrics and freshness",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-dwh-aggregate-tables.md#§2"
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "route",
+      "label": "Choose a path for daily sales and buyer counts",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-dwh-aggregate-tables.md#§2"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "rollup",
+            "read"
+          ],
+          "note": "Return sales by day and category from the aggregate table."
+        },
+        {
+          "links": [
+            "atomic",
+            "read"
+          ],
+          "note": "For buyers across all categories, count distinct customers from the detail."
+        }
+      ]
+    },
+    {
+      "id": "late-update",
+      "label": "Reaggregate the affected day after a late order",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-dwh-aggregate-tables.md#§3"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "arrive"
+          ],
+          "note": "An order line arrives after the order date."
+        },
+        {
+          "links": [
+            "build",
+            "publish"
+          ],
+          "note": "Regenerate the affected date, category, and currency aggregates."
+        },
+        {
+          "links": [
+            "rollup",
+            "read"
+          ],
+          "note": "Publish recalculated sales and the refresh time."
+        }
+      ]
+    }
+  ],
+  "implementations": [
+    {
+      "id": "bq-aggregate",
+      "label": "BigQuery daily aggregation and recalculation",
+      "description": "Load corrections from Cloud Storage into BigQuery. After applying detail changes, a scheduled GoogleSQL job recalculates only affected dates.",
+      "sources": [
+        {
+          "title": "Kimball Group aggregate facts and additivity",
+          "url": "https://www.kimballgroup.com/data-warehouse-business-intelligence-resources/kimball-techniques/dimensional-modeling-techniques/"
+        },
+        {
+          "title": "dbt Semantic Layer architecture",
+          "url": "https://docs.getdbt.com/docs/use-dbt-semantic-layer/sl-architecture"
+        },
+        {
+          "title": "BigQuery partitioned tables",
+          "url": "https://docs.cloud.google.com/bigquery/docs/creating-partitioned-tables"
+        },
+        {
+          "title": "BigQuery scheduled queries",
+          "url": "https://docs.cloud.google.com/bigquery/docs/scheduling-queries"
+        },
+        {
+          "title": "BigQuery logical views",
+          "url": "https://docs.cloud.google.com/bigquery/docs/views-intro"
+        },
+        {
+          "title": "Load CSV data from Cloud Storage",
+          "url": "https://docs.cloud.google.com/bigquery/docs/loading-data-cloud-storage-csv"
+        },
+        {
+          "title": "BigQuery multi-statement transactions",
+          "url": "https://docs.cloud.google.com/bigquery/docs/transactions"
+        },
+        {
+          "title": "BigQuery JOBS view",
+          "url": "https://docs.cloud.google.com/bigquery/docs/information-schema-jobs"
+        }
+      ],
+      "tiers": [
+        {
+          "id": "flow",
+          "label": "Architecture and processing flow",
+          "z": 0,
+          "size": [
+            16.5,
+            4.5
+          ]
+        },
+        {
+          "id": "implementation-setup",
+          "label": "Cloud Storage and BigQuery jobs",
+          "z": 1,
+          "size": [
+            26,
+            6
+          ]
+        }
+      ],
+      "nodes": {
+        "example-files": {
+          "label": "Cloud Storage (CSV files with late lines and corrections)",
+          "svc": "gcp:gcs",
+          "kind": "file",
+          "tier": "implementation-setup",
+          "x": 1,
+          "y": 1.5,
+          "description": "Holds CSV batches from operational systems or test data.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-dwh-aggregate-tables.md#§4"
+            }
+          ]
+        },
+        "example-load-job": {
+          "label": "BigQuery (CSV load job)",
+          "svc": "gcp:bigquery",
+          "kind": "worker",
+          "tier": "implementation-setup",
+          "x": 6,
+          "y": 1.5,
+          "description": "Load into BigQuery input tables from Cloud Storage in the same location.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-dwh-aggregate-tables.md#§4"
+            }
+          ]
+        },
+        "example-scheduler": {
+          "label": "BigQuery (scheduled queries)",
+          "svc": "gcp:bigquery",
+          "kind": "scheduler",
+          "tier": "implementation-setup",
+          "x": 11,
+          "y": 1.5,
+          "description": "Use Data Transfer Service to start GoogleSQL jobs under a service account.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-dwh-aggregate-tables.md#§4"
+            }
+          ]
+        },
+        "example-correction": {
+          "label": "landing.order_corrections",
+          "svc": "gcp:bigquery",
+          "kind": "table",
+          "tier": "implementation-setup",
+          "x": 16,
+          "y": 1.5,
+          "description": "Receive late order-line changes and affected order dates with a batch ID.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-dwh-aggregate-tables.md#§4"
+            }
+          ]
+        },
+        "example-apply": {
+          "label": "BigQuery (detail correction job)",
+          "svc": "gcp:bigquery",
+          "kind": "workflow",
+          "tier": "implementation-setup",
+          "x": 21,
+          "y": 1.5,
+          "description": "Apply changes to the fact table and record both the old and new affected dates in the same transaction.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-dwh-aggregate-tables.md#§4"
+            }
+          ]
+        },
+        "example-late": {
+          "label": "Affected-date records",
+          "kind": "table",
+          "tier": "flow",
+          "x": 0,
+          "y": 3,
+          "realizes": [
+            "late"
+          ],
+          "description": "Record which dates to recalculate based on late-arriving lines.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-dwh-aggregate-tables.md#§4"
+            }
+          ],
+          "svc": "gcp:bigquery"
+        },
+        "example-fact": {
+          "label": "sales.fact_order_line",
+          "kind": "table",
+          "tier": "flow",
+          "x": 4,
+          "y": 3,
+          "realizes": [
+            "fact"
+          ],
+          "description": "Detail table partitioned by order date.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-dwh-aggregate-tables.md#§4"
+            }
+          ],
+          "svc": "gcp:bigquery"
+        },
+        "example-refresh": {
+          "label": "BigQuery (aggregate refresh for affected dates)",
+          "kind": "workflow",
+          "tier": "flow",
+          "x": 7,
+          "y": 0,
+          "realizes": [
+            "refresh"
+          ],
+          "description": "Reaggregate facts for affected dates and replace only the aggregate rows for those dates.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-dwh-aggregate-tables.md#§4"
+            }
+          ],
+          "svc": "gcp:bigquery"
+        },
+        "example-aggregate": {
+          "label": "sales.daily_category_currency",
+          "kind": "table",
+          "tier": "flow",
+          "x": 11,
+          "y": 0,
+          "realizes": [
+            "aggregate"
+          ],
+          "description": "Store quantities and amounts at the order-date, category, and currency grain.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-dwh-aggregate-tables.md#§4"
+            }
+          ],
+          "svc": "gcp:bigquery"
+        },
+        "example-metrics": {
+          "label": "SQL views for aggregate and detail paths",
+          "kind": "table",
+          "tier": "flow",
+          "x": 12,
+          "y": 4,
+          "realizes": [
+            "metrics"
+          ],
+          "description": "Choose the source according to whether the metric can be rolled up; count distinct buyers from the detail.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-dwh-aggregate-tables.md#§4"
+            }
+          ],
+          "svc": "gcp:bigquery"
+        },
+        "example-bi": {
+          "label": "Daily sales and buyer report in BigQuery Studio",
+          "svc": "gcp:bigquery",
+          "kind": "client",
+          "tier": "flow",
+          "x": 16,
+          "y": 4,
+          "realizes": [
+            "bi"
+          ],
+          "description": "Review the defined metrics and the underlying data's as-of time.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-dwh-aggregate-tables.md#§4"
+            }
+          ]
+        },
+        "example-audit": {
+          "label": "Refresh history table",
+          "svc": "gcp:bigquery",
+          "kind": "monitor",
+          "tier": "implementation-setup",
+          "x": 1,
+          "y": 4.3,
+          "description": "Record the affected dates, detail data's read time, and recalculation completion time to show freshness.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-dwh-aggregate-tables.md#§4"
+            }
+          ]
+        }
+      },
+      "links": [
+        {
+          "id": "example-bq-files",
+          "from": "example-files",
+          "to": "example-load-job",
+          "label": "Read the CSV files"
+        },
+        {
+          "id": "example-bq-load",
+          "from": "example-load-job",
+          "to": "example-correction",
+          "label": "Write to BigQuery input tables"
+        },
+        {
+          "id": "example-bq-run",
+          "from": "example-scheduler",
+          "to": "example-refresh",
+          "label": "Start a GoogleSQL job on schedule"
+        },
+        {
+          "id": "example-bq-correct",
+          "from": "example-correction",
+          "to": "example-apply",
+          "label": "Read late-arriving lines from the selected batch"
+        },
+        {
+          "id": "example-bq-apply",
+          "from": "example-apply",
+          "to": "example-fact",
+          "label": "Insert or correct affected order lines"
+        },
+        {
+          "id": "example-bq-queue",
+          "from": "example-apply",
+          "to": "example-late",
+          "label": "Record affected dates"
+        },
+        {
+          "id": "example-audit-connection",
+          "from": "example-refresh",
+          "to": "example-audit",
+          "label": "Record the calculation completion time",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-dwh-aggregate-tables.md#§4"
+            }
+          ]
+        },
+        {
+          "id": "example-bq-apply-run",
+          "from": "example-scheduler",
+          "to": "example-apply",
+          "label": "Schedule detail correction SQL"
+        }
+      ],
+      "groups": [
+        {
+          "kind": "cloud",
+          "provider": "gcp",
+          "label": "Google Cloud project",
+          "tier": [
+            "flow",
+            "implementation-setup"
+          ]
+        }
+      ],
+      "layout2d": {
+        "tiers": [
+          {
+            "id": "platform",
+            "label": "Google Cloud project",
+            "z": 0,
+            "size": [
+              26,
+              13
+            ]
+          }
+        ],
+        "nodes": {
+          "example-files": {
+            "tier": "platform",
+            "x": 2,
+            "y": 2
+          },
+          "example-load-job": {
+            "tier": "platform",
+            "x": 8,
+            "y": 2
+          },
+          "example-correction": {
+            "tier": "platform",
+            "x": 14,
+            "y": 2
+          },
+          "example-scheduler": {
+            "tier": "platform",
+            "x": 20,
+            "y": 2
+          },
+          "example-apply": {
+            "tier": "platform",
+            "x": 2,
+            "y": 6
+          },
+          "example-late": {
+            "tier": "platform",
+            "x": 8,
+            "y": 6
+          },
+          "example-fact": {
+            "tier": "platform",
+            "x": 14,
+            "y": 6
+          },
+          "example-refresh": {
+            "tier": "platform",
+            "x": 20,
+            "y": 6
+          },
+          "example-aggregate": {
+            "tier": "platform",
+            "x": 2,
+            "y": 10
+          },
+          "example-metrics": {
+            "tier": "platform",
+            "x": 8,
+            "y": 10
+          },
+          "example-bi": {
+            "tier": "platform",
+            "x": 14,
+            "y": 10
+          },
+          "example-audit": {
+            "tier": "platform",
+            "x": 20,
+            "y": 10
+          }
+        },
+        "groups": [
+          {
+            "kind": "cloud",
+            "provider": "gcp",
+            "label": "Google Cloud project (logical service grouping)",
+            "tier": [
+              "platform"
+            ],
+            "nodes": [
+              "example-files",
+              "example-load-job",
+              "example-correction",
+              "example-scheduler",
+              "example-apply",
+              "example-late",
+              "example-fact",
+              "example-refresh",
+              "example-aggregate",
+              "example-metrics",
+              "example-bi",
+              "example-audit"
+            ]
+          }
+        ]
+      },
+      "layout3d": {
+        "tiers": [
+          {
+            "id": "platform",
+            "label": "Google Cloud services and data",
+            "z": 0,
+            "size": [
+              26,
+              13
+            ]
+          }
+        ],
+        "nodes": {
+          "example-files": {
+            "tier": "platform",
+            "x": 2,
+            "y": 2
+          },
+          "example-load-job": {
+            "tier": "platform",
+            "x": 8,
+            "y": 2
+          },
+          "example-correction": {
+            "tier": "platform",
+            "x": 14,
+            "y": 2
+          },
+          "example-scheduler": {
+            "tier": "platform",
+            "x": 20,
+            "y": 2
+          },
+          "example-apply": {
+            "tier": "platform",
+            "x": 2,
+            "y": 6
+          },
+          "example-late": {
+            "tier": "platform",
+            "x": 8,
+            "y": 6
+          },
+          "example-fact": {
+            "tier": "platform",
+            "x": 14,
+            "y": 6
+          },
+          "example-refresh": {
+            "tier": "platform",
+            "x": 20,
+            "y": 6
+          },
+          "example-aggregate": {
+            "tier": "platform",
+            "x": 2,
+            "y": 10
+          },
+          "example-metrics": {
+            "tier": "platform",
+            "x": 8,
+            "y": 10
+          },
+          "example-bi": {
+            "tier": "platform",
+            "x": 14,
+            "y": 10
+          },
+          "example-audit": {
+            "tier": "platform",
+            "x": 20,
+            "y": 10
+          }
+        },
+        "groups": [
+          {
+            "kind": "cloud",
+            "provider": "gcp",
+            "label": "Google Cloud project (logical service grouping)",
+            "tier": [
+              "platform"
+            ],
+            "nodes": [
+              "example-files",
+              "example-load-job",
+              "example-correction",
+              "example-scheduler",
+              "example-apply",
+              "example-late",
+              "example-fact",
+              "example-refresh",
+              "example-aggregate",
+              "example-metrics",
+              "example-bi",
+              "example-audit"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

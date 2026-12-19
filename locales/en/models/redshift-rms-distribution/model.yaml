@@ -1,0 +1,731 @@
+{
+  "name": "Amazon Redshift: Distribution Keys, Sort Keys, and Managed Storage",
+  "description": "Flow in which the table definition's distribution style determines each row's slice, and written blocks are persisted to RMS and cached on local SSD.",
+  "parent": {
+    "model": "redshift",
+    "node": "slice"
+  },
+  "reference": {
+    "objectives": [
+      "Distinguish how each distribution style (AUTO, EVEN, KEY, ALL) determines where rows are placed.",
+      "Explain that the distribution style affects data movement during joins.",
+      "Trace the relationship in which data is persisted to RMS and local SSD acts as a cache."
+    ],
+    "sources": [
+      {
+        "title": "Distribution styles",
+        "url": "https://docs.aws.amazon.com/redshift/latest/dg/c_choosing_dist_sort.html"
+      },
+      {
+        "title": "Data warehouse system architecture",
+        "url": "https://docs.aws.amazon.com/redshift/latest/dg/c_high_level_system_architecture.html"
+      },
+      {
+        "title": "Amazon Redshift provisioned clusters overview",
+        "url": "https://docs.aws.amazon.com/redshift/latest/mgmt/overview.html"
+      }
+    ]
+  },
+  "sources": [
+    "docs/reference-redshift-rms-distribution.md"
+  ],
+  "evidence": [
+    {
+      "type": "doc",
+      "ref": "docs/reference-redshift-rms-distribution.md#§1"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-redshift-rms-distribution.md#§2"
+    }
+  ],
+  "tiers": [
+    {
+      "id": "flow",
+      "label": "Row distribution and block persistence",
+      "z": 0,
+      "size": [
+        26,
+        11
+      ]
+    }
+  ],
+  "nodes": {
+    "ddl": {
+      "label": "Table definition (DISTSTYLE, DISTKEY, SORTKEY)",
+      "kind": "policy",
+      "tier": "flow",
+      "x": 0,
+      "y": 1,
+      "description": "Specifies the distribution style at creation time. If omitted, it defaults to AUTO.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-redshift-rms-distribution.md#§2"
+        }
+      ]
+    },
+    "loader": {
+      "label": "Load/INSERT requests",
+      "kind": "external",
+      "tier": "flow",
+      "x": 0,
+      "y": 5,
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-redshift-rms-distribution.md#§2"
+        }
+      ]
+    },
+    "query": {
+      "label": "Join/aggregation queries",
+      "kind": "external",
+      "tier": "flow",
+      "x": 0,
+      "y": 9,
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-redshift-rms-distribution.md#§2"
+        }
+      ]
+    },
+    "leader": {
+      "label": "Leader node",
+      "kind": "worker",
+      "tier": "flow",
+      "x": 7,
+      "y": 5,
+      "description": "Distributes rows to slices according to the distribution style and plans queries.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-redshift-rms-distribution.md#§3"
+        }
+      ]
+    },
+    "slices": {
+      "label": "Slices",
+      "kind": "worker",
+      "tier": "flow",
+      "x": 14,
+      "y": 5,
+      "parallel": "N",
+      "description": "Holds a portion of the rows within a compute node and processes its assigned share.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-redshift-rms-distribution.md#§3"
+        }
+      ]
+    },
+    "blocks": {
+      "label": "Per-column data blocks",
+      "kind": "file",
+      "tier": "flow",
+      "x": 14,
+      "y": 9,
+      "description": "Written in sort key order.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-redshift-rms-distribution.md#§4"
+        }
+      ]
+    },
+    "cache": {
+      "label": "Local SSD cache",
+      "kind": "db",
+      "tier": "flow",
+      "x": 20,
+      "y": 5,
+      "description": "Automatically used as a high-performance cache for RMS data.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-redshift-rms-distribution.md#§4"
+        }
+      ]
+    },
+    "rms": {
+      "label": "Redshift Managed Storage",
+      "kind": "db",
+      "tier": "flow",
+      "x": 24,
+      "y": 9,
+      "description": "Persists data separately from compute. It is backed by AWS-managed S3 and is separate from the customer’s COPY source bucket.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-redshift-rms-distribution.md#§4"
+        }
+      ]
+    },
+    "auto": {
+      "label": "Automatic table optimization",
+      "kind": "worker",
+      "tier": "flow",
+      "x": 7,
+      "y": 1,
+      "description": "Can optimize AUTO distribution or AUTO sort settings in the background based on factors including the query workload.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-redshift-rms-distribution.md#§2"
+        }
+      ]
+    }
+  },
+  "links": [
+    {
+      "id": "define",
+      "from": "ddl",
+      "to": "leader",
+      "label": "Consult the distribution style",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-redshift-rms-distribution.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "load",
+      "from": "loader",
+      "to": "leader",
+      "label": "Send rows",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-redshift-rms-distribution.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "route",
+      "from": "leader",
+      "to": "slices",
+      "label": "Route by distribution style",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-redshift-rms-distribution.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "sortwrite",
+      "from": "slices",
+      "to": "blocks",
+      "label": "Write blocks in sort key order",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-redshift-rms-distribution.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "persist",
+      "from": "blocks",
+      "to": "rms",
+      "label": "Persist to RMS",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-redshift-rms-distribution.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "cachefill",
+      "from": "rms",
+      "to": "cache",
+      "label": "Cache read blocks",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-redshift-rms-distribution.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "scan",
+      "from": "cache",
+      "to": "slices",
+      "label": "Read blocks",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-redshift-rms-distribution.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "ask",
+      "from": "query",
+      "to": "leader",
+      "label": "Send query",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-redshift-rms-distribution.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "alter",
+      "from": "auto",
+      "to": "ddl",
+      "label": "Change the distribution style",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-redshift-rms-distribution.md#§2"
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "load-and-join",
+      "label": "Distribute and store rows, then read them with a join query",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-redshift-rms-distribution.md#§3"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "define",
+            "load",
+            "route"
+          ],
+          "note": "The leader distributes rows to slices according to the table’s distribution style. With KEY, rows with the same distribution-key value are stored on the same slice. Matching rows from two tables are colocated when both tables are distributed on their actual join keys."
+        },
+        {
+          "links": [
+            "sortwrite",
+            "persist"
+          ],
+          "note": "Slices write blocks and persist them to RMS."
+        },
+        {
+          "links": [
+            "ask",
+            "scan",
+            "cachefill"
+          ],
+          "note": "When a query arrives, slices read blocks from the cache or from RMS."
+        },
+        {
+          "links": [
+            "alter"
+          ],
+          "note": "AUTO distribution may change based on factors including data size. An explicit KEY distribution is not eligible for this automatic change."
+        }
+      ]
+    }
+  ],
+  "unknowns": [
+    {
+      "id": "sortkey",
+      "text": "Sort key types (compound, interleaved), block size, and skipping via zone maps are not confirmed in the sources retrieved for this model.",
+      "refs": [
+        "blocks"
+      ]
+    },
+    {
+      "id": "cache-policy",
+      "text": "Cache eviction rules and the placement of RMS data on S3 are not public or not confirmed.",
+      "refs": [
+        "cache",
+        "rms"
+      ]
+    },
+    {
+      "id": "perf",
+      "text": "Redistribution volume and performance during joins have not been tested in a real environment.",
+      "refs": [
+        "route"
+      ]
+    }
+  ],
+  "implementations": [
+    {
+      "id": "ra3-rms",
+      "label": "KEY-distributed tables and RMS on an RA3 cluster",
+      "description": "On a provisioned RA3 cluster, create a table with the join key specified as the DISTKEY, and read it via RMS and the local SSD cache.",
+      "sources": [
+        {
+          "title": "Distribution styles",
+          "url": "https://docs.aws.amazon.com/redshift/latest/dg/c_choosing_dist_sort.html"
+        },
+        {
+          "title": "Data warehouse system architecture",
+          "url": "https://docs.aws.amazon.com/redshift/latest/dg/c_high_level_system_architecture.html"
+        },
+        {
+          "title": "Amazon Redshift provisioned clusters overview",
+          "url": "https://docs.aws.amazon.com/redshift/latest/mgmt/overview.html"
+        }
+      ],
+      "tiers": [
+        {
+          "id": "diagram",
+          "label": "RA3 cluster and RMS",
+          "z": 0,
+          "size": [
+            26,
+            11
+          ]
+        }
+      ],
+      "nodes": {
+        "sql-client": {
+          "label": "SQL client",
+          "kind": "external",
+          "tier": "diagram",
+          "x": 1,
+          "y": 5,
+          "realizes": [
+            "loader",
+            "query"
+          ],
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-redshift-rms-distribution.md#§5"
+            }
+          ]
+        },
+        "ra3-ddl": {
+          "label": "CREATE TABLE（DISTKEY・SORTKEY）",
+          "kind": "policy",
+          "tier": "diagram",
+          "x": 7,
+          "y": 1,
+          "realizes": [
+            "ddl"
+          ],
+          "description": "The user writes distribution and sort settings in SQL.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-redshift-rms-distribution.md#§5"
+            }
+          ],
+          "svc": "redshift",
+          "management": {
+            "type": "customer",
+            "scope": "The user designs tables and distribution/sort keys."
+          }
+        },
+        "ra3-leader": {
+          "label": "RA3 leader node",
+          "kind": "worker",
+          "tier": "diagram",
+          "x": 7,
+          "y": 5,
+          "realizes": [
+            "leader"
+          ],
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-redshift-rms-distribution.md#§5"
+            }
+          ],
+          "svc": "redshift",
+          "management": {
+            "type": "aws",
+            "scope": "AWS operates the leader node. Users do not log in to it directly."
+          }
+        },
+        "ra3-slices": {
+          "label": "RA3 compute node slices",
+          "kind": "worker",
+          "tier": "diagram",
+          "x": 13,
+          "y": 5,
+          "realizes": [
+            "slices",
+            "blocks"
+          ],
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-redshift-rms-distribution.md#§5"
+            }
+          ],
+          "svc": "redshift",
+          "management": {
+            "type": "aws",
+            "scope": "AWS operates the compute nodes. Users specify the node type and number of nodes."
+          }
+        },
+        "ra3-ssd": {
+          "label": "Local SSDs on RA3 nodes",
+          "kind": "db",
+          "tier": "diagram",
+          "x": 19,
+          "y": 5,
+          "realizes": [
+            "cache"
+          ],
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-redshift-rms-distribution.md#§5"
+            }
+          ],
+          "svc": "redshift",
+          "management": {
+            "type": "aws",
+            "scope": "AWS manages the cache automatically. Users do not operate it directly."
+          }
+        },
+        "ra3-rms": {
+          "label": "Redshift Managed Storage",
+          "kind": "db",
+          "tier": "diagram",
+          "x": 22,
+          "y": 9,
+          "realizes": [
+            "rms"
+          ],
+          "description": "Service-managed storage, separate from the user's S3 buckets.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-redshift-rms-distribution.md#§5"
+            }
+          ],
+          "svc": "redshift",
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the storage infrastructure; the user manages tables and data."
+          }
+        },
+        "ra3-ato": {
+          "label": "Automatic table optimization",
+          "kind": "worker",
+          "tier": "diagram",
+          "x": 13,
+          "y": 1,
+          "realizes": [
+            "auto"
+          ],
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-redshift-rms-distribution.md#§5"
+            }
+          ],
+          "svc": "redshift",
+          "management": {
+            "type": "aws",
+            "scope": "AWS can automatically tune distribution and sort settings that are set to AUTO. It does not change the explicit KEY distribution in this example."
+          }
+        }
+      },
+      "links": [],
+      "groups": [
+        {
+          "kind": "cloud",
+          "provider": "aws",
+          "label": "AWS analytics account",
+          "tier": "diagram",
+          "x0": 5,
+          "y0": -0.3,
+          "x1": 25.8,
+          "y1": 10.8,
+          "nodes": [
+            "ra3-ddl",
+            "ra3-leader",
+            "ra3-slices",
+            "ra3-ssd",
+            "ra3-rms",
+            "ra3-ato"
+          ]
+        },
+        {
+          "kind": "cluster",
+          "label": "RA3 cluster",
+          "tier": "diagram",
+          "x0": 5.6,
+          "y0": 0.2,
+          "x1": 20.6,
+          "y1": 6.8,
+          "nodes": [
+            "ra3-ddl",
+            "ra3-leader",
+            "ra3-slices",
+            "ra3-ssd",
+            "ra3-ato"
+          ]
+        }
+      ],
+      "layout2d": {
+        "tiers": [
+          {
+            "id": "diagram",
+            "label": "RA3 cluster and RMS",
+            "z": 0,
+            "size": [
+              26,
+              11
+            ]
+          }
+        ],
+        "nodes": {},
+        "groups": [
+          {
+            "kind": "cloud",
+            "provider": "aws",
+            "label": "AWS analytics account",
+            "tier": "diagram",
+            "x0": 5,
+            "y0": -0.3,
+            "x1": 25.8,
+            "y1": 10.8,
+            "nodes": [
+              "ra3-ddl",
+              "ra3-leader",
+              "ra3-slices",
+              "ra3-ssd",
+              "ra3-rms",
+              "ra3-ato"
+            ]
+          },
+          {
+            "kind": "cluster",
+            "label": "RA3 cluster",
+            "tier": "diagram",
+            "x0": 5.6,
+            "y0": 0.2,
+            "x1": 20.6,
+            "y1": 6.8,
+            "nodes": [
+              "ra3-ddl",
+              "ra3-leader",
+              "ra3-slices",
+              "ra3-ssd",
+              "ra3-ato"
+            ]
+          }
+        ]
+      },
+      "layout3d": {
+        "tiers": [
+          {
+            "id": "clients",
+            "label": "Client",
+            "kind": "origin",
+            "z": 0,
+            "size": [
+              3,
+              8
+            ]
+          },
+          {
+            "id": "cluster",
+            "label": "RA3 cluster",
+            "z": 0,
+            "origin": [
+              4,
+              0
+            ],
+            "size": [
+              14,
+              8
+            ]
+          },
+          {
+            "id": "store",
+            "label": "Managed storage",
+            "z": 0,
+            "origin": [
+              19,
+              0
+            ],
+            "size": [
+              5,
+              8
+            ]
+          }
+        ],
+        "nodes": {
+          "sql-client": {
+            "tier": "clients",
+            "x": 1,
+            "y": 4
+          },
+          "ra3-ddl": {
+            "tier": "cluster",
+            "x": 2,
+            "y": 1
+          },
+          "ra3-leader": {
+            "tier": "cluster",
+            "x": 2,
+            "y": 5
+          },
+          "ra3-slices": {
+            "tier": "cluster",
+            "x": 7,
+            "y": 5
+          },
+          "ra3-ssd": {
+            "tier": "cluster",
+            "x": 11,
+            "y": 5
+          },
+          "ra3-ato": {
+            "tier": "cluster",
+            "x": 7,
+            "y": 1
+          },
+          "ra3-rms": {
+            "tier": "store",
+            "x": 2.5,
+            "y": 4
+          }
+        },
+        "groups": [
+          {
+            "kind": "cloud",
+            "provider": "aws",
+            "label": "AWS analytics account",
+            "tier": [
+              "cluster",
+              "store"
+            ],
+            "nodes": [
+              "ra3-ddl",
+              "ra3-leader",
+              "ra3-slices",
+              "ra3-ssd",
+              "ra3-rms",
+              "ra3-ato"
+            ]
+          },
+          {
+            "kind": "cluster",
+            "tier": "cluster",
+            "nodes": [
+              "ra3-ddl",
+              "ra3-leader",
+              "ra3-slices",
+              "ra3-ssd",
+              "ra3-ato"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,605 @@
+{
+  "name": "Redis Cluster: Slot Placement and Asynchronous Replication",
+  "description": "Traces the path from key to hash slot, primary and replica, redirection, and resynchronization.",
+  "parent": {
+    "model": "redis",
+    "node": "replica"
+  },
+  "reference": {
+    "objectives": [
+      "Understand how data is stored and accessed.",
+      "Distinguish physical structure from operational assumptions and failure behavior."
+    ],
+    "sources": [
+      {
+        "title": "Redis Cluster specification",
+        "url": "https://redis.io/docs/latest/operate/oss_and_stack/reference/cluster-spec/"
+      },
+      {
+        "title": "Redis replication",
+        "url": "https://redis.io/docs/latest/operate/oss_and_stack/management/replication/"
+      },
+      {
+        "title": "Redis persistence",
+        "url": "https://redis.io/docs/latest/operate/oss_and_stack/management/persistence/"
+      }
+    ]
+  },
+  "sources": [
+    "docs/reference-redis-cluster-internals.md"
+  ],
+  "evidence": [
+    {
+      "type": "doc",
+      "ref": "docs/reference-redis-cluster-internals.md#§1"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-redis-cluster-internals.md#§3"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-redis-cluster-internals.md#§5"
+    }
+  ],
+  "tiers": [
+    {
+      "id": "access",
+      "label": "Operations and processing",
+      "z": 1,
+      "size": [
+        24,
+        4
+      ]
+    },
+    {
+      "id": "data",
+      "label": "Data and storage",
+      "z": 0,
+      "size": [
+        24,
+        4
+      ]
+    }
+  ],
+  "nodes": {
+    "client": {
+      "label": "Cluster-aware client",
+      "kind": "client",
+      "tier": "access",
+      "x": 0,
+      "y": 1.5,
+      "description": "Sends commands to nodes based on the slot mapping.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-redis-cluster-internals.md#§2"
+        }
+      ]
+    },
+    "slot": {
+      "label": "Compute slot from key",
+      "kind": "service",
+      "tier": "access",
+      "x": 5,
+      "y": 1.5,
+      "description": "Determines the slot using CRC16 and the hash tag rules.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-redis-cluster-internals.md#§2"
+        }
+      ]
+    },
+    "primaryA": {
+      "label": "primary A",
+      "kind": "db",
+      "tier": "data",
+      "x": 2,
+      "y": 1.5,
+      "description": "Holds the keys for its assigned slots.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-redis-cluster-internals.md#§2"
+        }
+      ]
+    },
+    "primaryB": {
+      "label": "primary B",
+      "kind": "db",
+      "tier": "data",
+      "x": 7,
+      "y": 1.5,
+      "description": "Serves a different slot range.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-redis-cluster-internals.md#§2"
+        }
+      ]
+    },
+    "primaryC": {
+      "label": "primary C",
+      "kind": "db",
+      "tier": "data",
+      "x": 12,
+      "y": 1.5,
+      "description": "Serves a different slot range.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-redis-cluster-internals.md#§2"
+        }
+      ]
+    },
+    "replica": {
+      "label": "replica A",
+      "kind": "db",
+      "tier": "data",
+      "x": 17,
+      "y": 1.5,
+      "description": "Asynchronously replicates the data of primary A.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-redis-cluster-internals.md#§2"
+        }
+      ]
+    },
+    "backlog": {
+      "label": "Replication backlog",
+      "kind": "file",
+      "tier": "data",
+      "x": 22,
+      "y": 1.5,
+      "description": "The range of the replication stream used for partial resynchronization.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-redis-cluster-internals.md#§2"
+        }
+      ]
+    }
+  },
+  "links": [
+    {
+      "id": "hash",
+      "from": "client",
+      "to": "slot",
+      "label": "Determine the key's slot",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-redis-cluster-internals.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "a",
+      "from": "slot",
+      "to": "primaryA",
+      "label": "Send request to the owning primary",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-redis-cluster-internals.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "b",
+      "from": "slot",
+      "to": "primaryB",
+      "label": "Route requests for another slot range",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-redis-cluster-internals.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "c",
+      "from": "slot",
+      "to": "primaryC",
+      "label": "Send requests for the remaining slots",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-redis-cluster-internals.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "replicate",
+      "from": "primaryA",
+      "to": "replica",
+      "label": "Replicate updates asynchronously",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-redis-cluster-internals.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "backlog",
+      "from": "primaryA",
+      "to": "backlog",
+      "label": "Retain updates for resynchronization",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-redis-cluster-internals.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "resync",
+      "from": "backlog",
+      "to": "replica",
+      "label": "Resynchronize partially when conditions are met",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-redis-cluster-internals.md#§2"
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "routing",
+      "label": "Slot routing",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-redis-cluster-internals.md#§2"
+        }
+      ],
+      "visual": "structure",
+      "steps": [
+        {
+          "links": [
+            "hash"
+          ],
+          "note": "Determine the key's slot.",
+          "highlight": [
+            "a1",
+            "b1",
+            "c1"
+          ]
+        },
+        {
+          "links": [
+            "a"
+          ],
+          "note": "Send the request to the owning primary.",
+          "highlight": [
+            "a1"
+          ]
+        },
+        {
+          "links": [
+            "b"
+          ],
+          "note": "Route requests for another slot range.",
+          "highlight": [
+            "b1"
+          ]
+        },
+        {
+          "links": [
+            "c"
+          ],
+          "note": "Send requests for the remaining slots.",
+          "highlight": [
+            "c1"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "resync",
+      "label": "Replication and resynchronization",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-redis-cluster-internals.md#§2"
+        }
+      ],
+      "visual": "structure",
+      "steps": [
+        {
+          "links": [
+            "replicate"
+          ],
+          "note": "Replicate updates asynchronously.",
+          "highlight": [
+            "a1",
+            "r1"
+          ]
+        },
+        {
+          "links": [
+            "backlog"
+          ],
+          "note": "Retain updates for resynchronization.",
+          "highlight": [
+            "log"
+          ]
+        },
+        {
+          "links": [
+            "resync"
+          ],
+          "note": "Resynchronize partially when conditions are met.",
+          "highlight": [
+            "log",
+            "r1"
+          ]
+        }
+      ]
+    }
+  ],
+  "implementations": [
+    {
+      "id": "linux",
+      "label": "Redis Cluster Test Environment on Linux",
+      "description": "This example runs multiple Redis processes on a single Linux host to illustrate how slots are assigned to primaries and how replicas are arranged. A single host provides no fault isolation.",
+      "sources": [
+        {
+          "title": "Redis Cluster specification",
+          "url": "https://redis.io/docs/latest/operate/oss_and_stack/reference/cluster-spec/"
+        },
+        {
+          "title": "Redis replication",
+          "url": "https://redis.io/docs/latest/operate/oss_and_stack/management/replication/"
+        },
+        {
+          "title": "Redis persistence",
+          "url": "https://redis.io/docs/latest/operate/oss_and_stack/management/persistence/"
+        }
+      ],
+      "tiers": [
+        {
+          "id": "access",
+          "label": "Operations and processing",
+          "z": 1,
+          "size": [
+            24,
+            4
+          ]
+        },
+        {
+          "id": "data",
+          "label": "Data and storage",
+          "z": 0,
+          "size": [
+            24,
+            4
+          ]
+        }
+      ],
+      "nodes": {
+        "ex-client": {
+          "label": "Cluster-aware client",
+          "kind": "client",
+          "tier": "access",
+          "x": 0,
+          "y": 1.5,
+          "description": "Sends commands to nodes based on the slot mapping.",
+          "realizes": [
+            "client"
+          ],
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-redis-cluster-internals.md#§4"
+            }
+          ]
+        },
+        "ex-slot": {
+          "label": "Compute slot from key",
+          "kind": "service",
+          "tier": "access",
+          "x": 5,
+          "y": 1.5,
+          "description": "Determines the slot using CRC16 and the hash tag rules.",
+          "realizes": [
+            "slot"
+          ],
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-redis-cluster-internals.md#§4"
+            }
+          ]
+        },
+        "ex-primaryA": {
+          "label": "primary A",
+          "kind": "db",
+          "tier": "data",
+          "x": 2,
+          "y": 1.5,
+          "description": "Holds the keys for its assigned slots.",
+          "realizes": [
+            "primaryA"
+          ],
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-redis-cluster-internals.md#§4"
+            }
+          ]
+        },
+        "ex-primaryB": {
+          "label": "primary B",
+          "kind": "db",
+          "tier": "data",
+          "x": 7,
+          "y": 1.5,
+          "description": "Serves a different slot range.",
+          "realizes": [
+            "primaryB"
+          ],
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-redis-cluster-internals.md#§4"
+            }
+          ]
+        },
+        "ex-primaryC": {
+          "label": "primary C",
+          "kind": "db",
+          "tier": "data",
+          "x": 12,
+          "y": 1.5,
+          "description": "Serves a different slot range.",
+          "realizes": [
+            "primaryC"
+          ],
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-redis-cluster-internals.md#§4"
+            }
+          ]
+        },
+        "ex-replica": {
+          "label": "replica A",
+          "kind": "db",
+          "tier": "data",
+          "x": 17,
+          "y": 1.5,
+          "description": "Asynchronously replicates the data of primary A.",
+          "realizes": [
+            "replica"
+          ],
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-redis-cluster-internals.md#§4"
+            }
+          ]
+        },
+        "ex-backlog": {
+          "label": "Replication backlog",
+          "kind": "file",
+          "tier": "data",
+          "x": 22,
+          "y": 1.5,
+          "description": "The range of the replication stream used for partial resynchronization.",
+          "realizes": [
+            "backlog"
+          ],
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-redis-cluster-internals.md#§4"
+            }
+          ]
+        }
+      },
+      "groups": [
+        {
+          "kind": "datacenter",
+          "provider": "onprem",
+          "label": "Self-managed Linux server",
+          "tier": [
+            "access",
+            "data"
+          ],
+          "nodes": [
+            "ex-client",
+            "ex-slot",
+            "ex-primaryA",
+            "ex-primaryB",
+            "ex-primaryC",
+            "ex-replica",
+            "ex-backlog"
+          ]
+        }
+      ]
+    }
+  ],
+  "blocks": [
+    {
+      "id": "structure",
+      "title": "Example slot and replica layout",
+      "note": "The slot ranges and topology are illustrative. A replica is a copy of a primary's data; it does not add slots.",
+      "hint": "Select an item to view its description. Related items are highlighted as the flow progresses.",
+      "lanes": [
+        {
+          "id": "pa",
+          "label": "primary A",
+          "node": "primaryA"
+        },
+        {
+          "id": "pb",
+          "label": "primary B",
+          "node": "primaryB"
+        },
+        {
+          "id": "pc",
+          "label": "primary C",
+          "node": "primaryC"
+        },
+        {
+          "id": "ra",
+          "label": "replica A",
+          "node": "replica"
+        },
+        {
+          "id": "back",
+          "label": "backlog",
+          "node": "backlog"
+        }
+      ],
+      "items": {
+        "pa": [
+          {
+            "id": "a1",
+            "label": "slot 0–5460",
+            "k": 0,
+            "note": "Simplified example of primary A's slot range."
+          }
+        ],
+        "pb": [
+          {
+            "id": "b1",
+            "label": "slot 5461–10922",
+            "k": 1,
+            "note": "Simplified example of primary B's slot range."
+          }
+        ],
+        "pc": [
+          {
+            "id": "c1",
+            "label": "slot 10923–16383",
+            "k": 4,
+            "note": "Simplified example of primary C's slot range."
+          }
+        ],
+        "ra": [
+          {
+            "id": "r1",
+            "label": "Copy of A",
+            "k": 2,
+            "note": "A copy of primary A that receives updates asynchronously."
+          }
+        ],
+        "back": [
+          {
+            "id": "log",
+            "label": "Offset range",
+            "k": 3,
+            "note": "The replication stream available for partial resynchronization."
+          }
+        ]
+      }
+    }
+  ]
+}

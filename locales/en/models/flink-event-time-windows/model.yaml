@@ -1,0 +1,533 @@
+{
+  "name": "Flink: Event Time, Watermarks, and Windows",
+  "description": "How watermarks advance with event time, and how windows emit initial results and updates from late firings.",
+  "reference": {
+    "objectives": [
+      "Distinguish event time from processing time.",
+      "Explain the watermark threshold for the initial firing and how the minimum across non-idle parallel inputs controls progress.",
+      "Distinguish the roles of allowed lateness and side outputs."
+    ],
+    "sources": [
+      {
+        "title": "Flink · Timely Stream Processing",
+        "url": "https://nightlies.apache.org/flink/flink-docs-stable/docs/concepts/time/"
+      },
+      {
+        "title": "Flink · Generating Watermarks",
+        "url": "https://nightlies.apache.org/flink/flink-docs-stable/docs/dev/datastream/event-time/generating_watermarks/"
+      },
+      {
+        "title": "Flink · Windows",
+        "url": "https://nightlies.apache.org/flink/flink-docs-stable/docs/dev/datastream/operators/windows/"
+      },
+      {
+        "title": "Flink · Kafka connector",
+        "url": "https://nightlies.apache.org/flink/flink-docs-stable/docs/connectors/datastream/kafka/"
+      },
+      {
+        "title": "Managed Service for Apache Flink · How it works",
+        "url": "https://docs.aws.amazon.com/managed-flink/latest/java/how-it-works.html"
+      }
+    ]
+  },
+  "sources": [
+    "docs/reference-flink-event-time-windows.md"
+  ],
+  "evidence": [
+    {
+      "type": "doc",
+      "ref": "docs/reference-flink-event-time-windows.md#§1"
+    }
+  ],
+  "tiers": [
+    {
+      "id": "flow",
+      "label": "Time and window processing",
+      "z": 0,
+      "size": [
+        28,
+        6
+      ]
+    }
+  ],
+  "nodes": {
+    "source": {
+      "label": "Kafka partitions (timestamped events)",
+      "kind": "queue",
+      "tier": "flow",
+      "x": 0,
+      "y": 1.5,
+      "partitions": 4,
+      "description": "With Kafka or Kinesis, the record's own timestamp can be used.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-flink-event-time-windows.md#§2"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-flink-event-time-windows.md#§3"
+        }
+      ]
+    },
+    "wmgen": {
+      "label": "WatermarkStrategy",
+      "kind": "service",
+      "tier": "flow",
+      "x": 6,
+      "y": 1.5,
+      "replicas": 2,
+      "description": "Combines timestamp extraction and watermark generation. forBoundedOutOfOrderness sets the expected out-of-order bound, and withIdleness excludes inputs marked idle from the minimum watermark calculation.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-flink-event-time-windows.md#§3"
+        }
+      ]
+    },
+    "window": {
+      "label": "Window assignment (Window Operator)",
+      "kind": "worker",
+      "tier": "flow",
+      "x": 12,
+      "y": 1.5,
+      "parallel": "N",
+      "description": "Collects events per key and per window. Assigners include Tumbling, Sliding, Session, and Global.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-flink-event-time-windows.md#§4"
+        }
+      ]
+    },
+    "state": {
+      "label": "Per-window state",
+      "kind": "db",
+      "tier": "flow",
+      "x": 12,
+      "y": 4.5,
+      "partitions": 4,
+      "description": "ReduceFunction and AggregateFunction aggregate incrementally; ProcessWindowFunction on its own buffers the elements. This time window is created by the first accepted element, and its state is cleared when the watermark reaches its maximum timestamp plus allowed lateness.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-flink-event-time-windows.md#§4"
+        }
+      ]
+    },
+    "trigger": {
+      "label": "Trigger（EventTimeTrigger）",
+      "kind": "service",
+      "tier": "flow",
+      "x": 18,
+      "y": 1.5,
+      "replicas": 2,
+      "description": "The default EventTimeTrigger emits the initial result when the watermark reaches the maximum window timestamp and fires again for accepted late elements. Use trigger() to replace the default trigger.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-flink-event-time-windows.md#§5"
+        }
+      ]
+    },
+    "late": {
+      "label": "Side output for late data",
+      "kind": "queue",
+      "tier": "flow",
+      "x": 18,
+      "y": 4.5,
+      "replicas": 2,
+      "description": "Elements too late for every assigned window (allowed lateness defaults to zero) go to a separate stream only when sideOutputLateData is configured. Otherwise they are dropped.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-flink-event-time-windows.md#§6"
+        }
+      ]
+    },
+    "sink": {
+      "label": "Sink (window results)",
+      "kind": "queue",
+      "tier": "flow",
+      "x": 24,
+      "y": 1.5,
+      "replicas": 2,
+      "description": "Writes initial window results and any updates from late firings to Kafka or another system.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-flink-event-time-windows.md#§5"
+        }
+      ]
+    }
+  },
+  "links": [
+    {
+      "id": "ingest",
+      "from": "source",
+      "to": "wmgen",
+      "label": "Pass events and timestamps",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-flink-event-time-windows.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "advance",
+      "from": "wmgen",
+      "to": "window",
+      "label": "Stream events and watermarks",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-flink-event-time-windows.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "accumulate",
+      "from": "window",
+      "to": "state",
+      "label": "Update window state",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-flink-event-time-windows.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "check",
+      "from": "window",
+      "to": "trigger",
+      "label": "Pass watermark",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-flink-event-time-windows.md#§5"
+        }
+      ]
+    },
+    {
+      "id": "fire",
+      "from": "trigger",
+      "to": "sink",
+      "label": "Emit initial or updated results",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-flink-event-time-windows.md#§5"
+        }
+      ]
+    },
+    {
+      "id": "late-out",
+      "from": "window",
+      "to": "late",
+      "label": "Data past allowed lateness",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-flink-event-time-windows.md#§6"
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "window-fire",
+      "label": "Watermark triggers the initial window firing",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-flink-event-time-windows.md#§7"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "ingest",
+            "advance"
+          ],
+          "note": "The source passes timestamped events along with watermarks. With multiple inputs, progress follows the minimum watermark among non-idle inputs."
+        },
+        {
+          "links": [
+            "accumulate"
+          ],
+          "note": "The Window Operator updates per-window state."
+        },
+        {
+          "links": [
+            "check",
+            "fire"
+          ],
+          "note": "When the watermark reaches the maximum window timestamp (1 ms before the exclusive end), the default trigger emits the first result."
+        },
+        {
+          "links": [
+            "late-out"
+          ],
+          "note": "Data arriving after the allowed lateness is dropped unless it is routed to a side output."
+        }
+      ]
+    }
+  ],
+  "unknowns": [
+    {
+      "id": "UNK-01",
+      "text": "For the configuration key of the periodic watermark generation interval (pipeline.auto-watermark-interval), the reviewed sources only showed the API name (setAutoWatermarkInterval).",
+      "refs": [
+        "wmgen"
+      ]
+    },
+    {
+      "id": "UNK-02",
+      "text": "The mapping between Flink SQL / Table API windowing table-valued functions (such as TUMBLE) and DataStream API windows is not covered.",
+      "refs": [
+        "window"
+      ]
+    },
+    {
+      "id": "UNK-03",
+      "text": "The reviewed sources do not state whether users can choose a state backend such as RocksDB in Managed Service for Apache Flink.",
+      "refs": [
+        "state"
+      ]
+    }
+  ],
+  "gates": {
+    "maxDrift": 0,
+    "maxHigh": 2
+  },
+  "implementations": [
+    {
+      "id": "msf",
+      "label": "Amazon Managed Service for Apache Flink with MSK",
+      "description": "Example setup in which a Managed Service for Apache Flink job aggregates an MSK orders topic using event-time windows and writes the results to a separate topic.",
+      "sources": [
+        {
+          "title": "Managed Service for Apache Flink · How it works",
+          "url": "https://docs.aws.amazon.com/managed-flink/latest/java/how-it-works.html"
+        },
+        {
+          "title": "Managed Service for Apache Flink · Application scaling",
+          "url": "https://docs.aws.amazon.com/managed-flink/latest/java/how-scaling.html"
+        },
+        {
+          "title": "Flink · Timely Stream Processing",
+          "url": "https://nightlies.apache.org/flink/flink-docs-stable/docs/concepts/time/"
+        },
+        {
+          "title": "Flink · Kafka connector",
+          "url": "https://nightlies.apache.org/flink/flink-docs-stable/docs/connectors/datastream/kafka/"
+        }
+      ],
+      "tiers": [
+        {
+          "id": "managed",
+          "label": "Flink execution (operated by the service)",
+          "z": 1,
+          "size": [
+            16,
+            4
+          ]
+        },
+        {
+          "id": "data",
+          "label": "Input and output",
+          "z": 0,
+          "size": [
+            16,
+            4
+          ]
+        }
+      ],
+      "nodes": {
+        "msf-app": {
+          "label": "Managed Service for Apache Flink application",
+          "kind": "service",
+          "tier": "managed",
+          "x": 3,
+          "y": 1.5,
+          "provider": "aws",
+          "realizes": [
+            "wmgen",
+            "window",
+            "state",
+            "trigger",
+            "late"
+          ],
+          "description": "Runs KafkaSource, WatermarkStrategy, and window aggregation as a single job. Parallelism defaults to 1, and ParallelismPerKPU defaults to 1 (maximum 8). Changing maxParallelism prevents resuming from earlier snapshots.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-flink-event-time-windows.md#§8"
+            }
+          ],
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the service's runtime infrastructure. The customer manages application code, parallelism, checkpoint settings, and permissions. The sources reviewed do not describe how the internal JobManager and TaskManagers are deployed or how much control the customer has over them."
+          }
+        },
+        "msf-source": {
+          "label": "MSK orders topic",
+          "kind": "queue",
+          "tier": "data",
+          "x": 3,
+          "y": 1.5,
+          "svc": "msk",
+          "realizes": [
+            "source"
+          ],
+          "description": "Holds events along with their record timestamps.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-flink-event-time-windows.md#§8"
+            }
+          ],
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the MSK infrastructure; users manage topics and access permissions."
+          }
+        },
+        "msf-sink": {
+          "label": "MSK aggregates topic",
+          "kind": "queue",
+          "tier": "data",
+          "x": 10,
+          "y": 1.5,
+          "svc": "msk",
+          "realizes": [
+            "sink"
+          ],
+          "description": "Holds window results.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-flink-event-time-windows.md#§8"
+            }
+          ],
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the MSK infrastructure; users manage topics and access permissions."
+          }
+        }
+      },
+      "links": [],
+      "groups": [
+        {
+          "kind": "cloud",
+          "label": "AWS account",
+          "provider": "aws",
+          "tier": [
+            "managed",
+            "data"
+          ],
+          "nodes": [
+            "msf-app",
+            "msf-source",
+            "msf-sink"
+          ]
+        }
+      ],
+      "layout2d": {
+        "tiers": [
+          {
+            "id": "diagram",
+            "label": "Managed Service for Apache Flink with MSK",
+            "z": 0,
+            "size": [
+              18,
+              7
+            ]
+          }
+        ],
+        "nodes": {
+          "msf-source": {
+            "tier": "diagram",
+            "x": 3,
+            "y": 3.5
+          },
+          "msf-app": {
+            "tier": "diagram",
+            "x": 9,
+            "y": 3.5
+          },
+          "msf-sink": {
+            "tier": "diagram",
+            "x": 15,
+            "y": 3.5
+          }
+        },
+        "groups": [
+          {
+            "kind": "cloud",
+            "label": "AWS account",
+            "provider": "aws",
+            "tier": [
+              "diagram"
+            ],
+            "x0": 0.5,
+            "y0": 0.5,
+            "x1": 17.5,
+            "y1": 6.5,
+            "nodes": [
+              "msf-source",
+              "msf-app",
+              "msf-sink"
+            ]
+          }
+        ]
+      },
+      "layout3d": {
+        "tiers": [
+          {
+            "id": "aws",
+            "label": "Managed Service for Apache Flink with MSK",
+            "z": 0,
+            "size": [
+              19,
+              7
+            ]
+          }
+        ],
+        "nodes": {
+          "msf-source": {
+            "tier": "aws",
+            "x": 3,
+            "y": 3.5
+          },
+          "msf-app": {
+            "tier": "aws",
+            "x": 9,
+            "y": 3.5
+          },
+          "msf-sink": {
+            "tier": "aws",
+            "x": 15,
+            "y": 3.5
+          }
+        },
+        "groups": [
+          {
+            "kind": "cloud",
+            "label": "AWS account",
+            "provider": "aws",
+            "tier": [
+              "aws"
+            ],
+            "nodes": [
+              "msf-source",
+              "msf-app",
+              "msf-sink"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

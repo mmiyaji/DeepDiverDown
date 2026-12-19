@@ -1,0 +1,646 @@
+{
+  "name": "Apache Airflow: Deferrable Tasks and the Triggerer",
+  "description": "A deferrable operator hands waiting off to the triggerer, releasing the worker slot, then returns to a worker when the completion event arrives.",
+  "parent": {
+    "model": "apache-airflow",
+    "node": "worker"
+  },
+  "reference": {
+    "objectives": [
+      "Trace how defer() hands waiting off from the worker to the triggerer.",
+      "Verify that waiting does not occupy a worker slot.",
+      "Trace the path from TriggerEvent to resumption at next_method."
+    ],
+    "sources": [
+      {
+        "title": "Deferring Operators and Triggers",
+        "url": "https://airflow.apache.org/docs/apache-airflow/stable/authoring-and-scheduling/deferring.html"
+      },
+      {
+        "title": "Airflow Tasks",
+        "url": "https://airflow.apache.org/docs/apache-airflow/stable/core-concepts/tasks.html"
+      },
+      {
+        "title": "Airflow Scheduler",
+        "url": "https://airflow.apache.org/docs/apache-airflow/stable/administration-and-deployment/scheduler.html"
+      }
+    ]
+  },
+  "sources": [
+    "docs/reference-apache-airflow-deferrable-triggerer.md"
+  ],
+  "evidence": [
+    {
+      "type": "doc",
+      "ref": "docs/reference-apache-airflow-deferrable-triggerer.md#§1"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-apache-airflow-deferrable-triggerer.md#§6"
+    }
+  ],
+  "tiers": [
+    {
+      "id": "flow",
+      "label": "Handing off the wait and resuming execution",
+      "z": 0,
+      "size": [
+        24,
+        9
+      ]
+    }
+  ],
+  "nodes": {
+    "first-run": {
+      "label": "Initial execution (worker)",
+      "kind": "worker",
+      "tier": "flow",
+      "x": 0,
+      "y": 1,
+      "description": "The operator calls defer() and exits, releasing its worker slot.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apache-airflow-deferrable-triggerer.md#§2"
+        }
+      ]
+    },
+    "meta": {
+      "label": "Metadata database",
+      "kind": "db",
+      "tier": "flow",
+      "x": 8,
+      "y": 4,
+      "description": "Stores deferred task instances and serialized triggers. For a normal resume event, the payload is saved in the task instance’s continuation arguments.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apache-airflow-deferrable-triggerer.md#§2"
+        }
+      ]
+    },
+    "triggerer": {
+      "label": "Triggerer",
+      "kind": "service",
+      "tier": "flow",
+      "x": 16,
+      "y": 1,
+      "description": "Runs many triggers on a single asyncio event loop.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apache-airflow-deferrable-triggerer.md#§3"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-apache-airflow-deferrable-triggerer.md#§5"
+        }
+      ]
+    },
+    "trigger": {
+      "label": "Asynchronous trigger execution",
+      "kind": "worker",
+      "tier": "flow",
+      "x": 20,
+      "y": 4,
+      "description": "Checks the wait condition with await and yields a TriggerEvent when it is met.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apache-airflow-deferrable-triggerer.md#§3"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-apache-airflow-deferrable-triggerer.md#§5"
+        }
+      ]
+    },
+    "external": {
+      "label": "External system being monitored",
+      "kind": "external",
+      "tier": "flow",
+      "x": 20,
+      "y": 8,
+      "description": "A job, file, API, or another target whose completion is awaited.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apache-airflow-deferrable-triggerer.md#§3"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-apache-airflow-deferrable-triggerer.md#§5"
+        }
+      ]
+    },
+    "scheduler": {
+      "label": "Scheduler",
+      "kind": "service",
+      "tier": "flow",
+      "x": 8,
+      "y": 8,
+      "description": "Reschedules the task instance when its event arrives.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apache-airflow-deferrable-triggerer.md#§4"
+        }
+      ]
+    },
+    "executor": {
+      "label": "Executor",
+      "kind": "worker",
+      "tier": "flow",
+      "x": 4,
+      "y": 6,
+      "description": "Assigns the task instance to a worker so it can resume.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apache-airflow-deferrable-triggerer.md#§4"
+        }
+      ]
+    },
+    "resume": {
+      "label": "Resumed execution (worker)",
+      "kind": "worker",
+      "tier": "flow",
+      "x": 0,
+      "y": 4,
+      "description": "Calls next_method with the event. The task completes when the method returns.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apache-airflow-deferrable-triggerer.md#§4"
+        }
+      ]
+    }
+  },
+  "links": [
+    {
+      "id": "defer",
+      "from": "first-run",
+      "to": "meta",
+      "label": "Record deferred state and trigger",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apache-airflow-deferrable-triggerer.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "assign",
+      "from": "meta",
+      "to": "triggerer",
+      "label": "Fetch the trigger",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apache-airflow-deferrable-triggerer.md#§3"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-apache-airflow-deferrable-triggerer.md#§5"
+        }
+      ]
+    },
+    {
+      "id": "run-trigger",
+      "from": "triggerer",
+      "to": "trigger",
+      "label": "Run with asyncio",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apache-airflow-deferrable-triggerer.md#§3"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-apache-airflow-deferrable-triggerer.md#§5"
+        }
+      ]
+    },
+    {
+      "id": "poll",
+      "from": "trigger",
+      "to": "external",
+      "label": "Check for completion asynchronously",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apache-airflow-deferrable-triggerer.md#§3"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-apache-airflow-deferrable-triggerer.md#§5"
+        }
+      ]
+    },
+    {
+      "id": "event",
+      "from": "trigger",
+      "to": "meta",
+      "label": "Save the event payload in continuation arguments",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apache-airflow-deferrable-triggerer.md#§3"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-apache-airflow-deferrable-triggerer.md#§5"
+        }
+      ]
+    },
+    {
+      "id": "wake",
+      "from": "meta",
+      "to": "scheduler",
+      "label": "Read the task instance whose event has arrived",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apache-airflow-deferrable-triggerer.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "resubmit",
+      "from": "scheduler",
+      "to": "executor",
+      "label": "Resubmit",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apache-airflow-deferrable-triggerer.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "assign-worker",
+      "from": "executor",
+      "to": "resume",
+      "label": "Assign for execution",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apache-airflow-deferrable-triggerer.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "finish",
+      "from": "resume",
+      "to": "meta",
+      "label": "Record completion state",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apache-airflow-deferrable-triggerer.md#§4"
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "defer-and-resume",
+      "label": "From handing off the wait to resuming execution",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-apache-airflow-deferrable-triggerer.md#§2"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "defer"
+          ],
+          "note": "The operator calls defer(), releases its worker slot, and enters the deferred state."
+        },
+        {
+          "links": [
+            "assign",
+            "run-trigger",
+            "poll"
+          ],
+          "note": "The triggerer runs the trigger with asyncio and checks the wait target."
+        },
+        {
+          "links": [
+            "event",
+            "wake"
+          ],
+          "note": "When the condition is met, the normal resume event’s payload is saved in the continuation arguments. The task instance becomes scheduled, and the scheduler queues it."
+        },
+        {
+          "links": [
+            "resubmit",
+            "assign-worker",
+            "finish"
+          ],
+          "note": "The worker calls next_method, and the task completes when the method returns."
+        }
+      ]
+    }
+  ],
+  "unknowns": [
+    {
+      "id": "unk-ver",
+      "text": "The path used to resume a task, including whether it goes through the API server, depends on the version and has not been verified.",
+      "refs": [
+        "event",
+        "finish"
+      ]
+    },
+    {
+      "id": "unk-cap",
+      "text": "The number of triggers one triggerer can handle is configurable (the documentation consulted gave a default of 1,000). The practical limit has not been tested.",
+      "refs": [
+        "assign",
+        "run-trigger"
+      ]
+    },
+    {
+      "id": "unk-ha",
+      "text": "How long reassignment takes after a triggerer stops has not been tested.",
+      "refs": [
+        "assign"
+      ]
+    }
+  ],
+  "gates": {
+    "maxDrift": 0,
+    "maxHigh": 0
+  },
+  "implementations": [
+    {
+      "id": "onprem",
+      "label": "Self-hosted CeleryExecutor, Triggerer, and PostgreSQL",
+      "description": "Run the scheduler, Celery worker, and triggerer in separate processes on self-managed Linux. PostgreSQL stores deferred state and continuation arguments. The example does not assume a separate, durable TriggerEvent log.",
+      "sources": [
+        {
+          "title": "Deferring Operators and Triggers",
+          "url": "https://airflow.apache.org/docs/apache-airflow/stable/authoring-and-scheduling/deferring.html"
+        },
+        {
+          "title": "Airflow Celery Executor",
+          "url": "https://airflow.apache.org/docs/apache-airflow-providers-celery/stable/celery_executor.html"
+        },
+        {
+          "title": "Airflow Architecture Overview",
+          "url": "https://airflow.apache.org/docs/apache-airflow/stable/core-concepts/overview.html"
+        }
+      ],
+      "tiers": [
+        {
+          "id": "diagram",
+          "label": "Deferrable task execution path",
+          "z": 0,
+          "size": [
+            25,
+            11
+          ]
+        }
+      ],
+      "nodes": {
+        "af-worker1": {
+          "label": "Celery worker (initial execution)",
+          "kind": "worker",
+          "tier": "diagram",
+          "x": 4,
+          "y": 2,
+          "realizes": [
+            "first-run"
+          ],
+          "parallel": "N",
+          "description": "Runs until defer() is called and then releases its slot.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apache-airflow-deferrable-triggerer.md#§7"
+            }
+          ]
+        },
+        "af-worker2": {
+          "label": "Celery worker (resumption)",
+          "kind": "worker",
+          "tier": "diagram",
+          "x": 4,
+          "y": 7,
+          "realizes": [
+            "resume"
+          ],
+          "parallel": "N",
+          "description": "Calls next_method to complete the task.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apache-airflow-deferrable-triggerer.md#§7"
+            }
+          ]
+        },
+        "af-db": {
+          "label": "PostgreSQL metadata database",
+          "svc": "postgresql:server",
+          "kind": "db",
+          "tier": "diagram",
+          "x": 11,
+          "y": 4.5,
+          "realizes": [
+            "meta"
+          ],
+          "description": "Stores deferred state, serialized triggers, and task instance continuation arguments.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apache-airflow-deferrable-triggerer.md#§7"
+            }
+          ]
+        },
+        "af-triggerer": {
+          "label": "Airflow Triggerer",
+          "kind": "service",
+          "tier": "diagram",
+          "x": 18,
+          "y": 2,
+          "realizes": [
+            "triggerer",
+            "trigger"
+          ],
+          "description": "Runs triggers on an asyncio event loop.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apache-airflow-deferrable-triggerer.md#§7"
+            }
+          ]
+        },
+        "af-target": {
+          "label": "External system being monitored",
+          "kind": "external",
+          "tier": "diagram",
+          "x": 18,
+          "y": 8,
+          "realizes": [
+            "external"
+          ],
+          "description": "Wait target in the operator's environment.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apache-airflow-deferrable-triggerer.md#§7"
+            }
+          ]
+        },
+        "af-scheduler": {
+          "label": "Airflow scheduler and CeleryExecutor",
+          "kind": "service",
+          "tier": "diagram",
+          "x": 11,
+          "y": 9,
+          "realizes": [
+            "scheduler",
+            "executor"
+          ],
+          "description": "Sends a task instance back to a worker after its event arrives.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-apache-airflow-deferrable-triggerer.md#§7"
+            }
+          ]
+        }
+      },
+      "links": [],
+      "groups": [
+        {
+          "kind": "datacenter",
+          "provider": "onprem",
+          "label": "Self-managed Linux servers",
+          "tier": "diagram",
+          "x0": -0.5,
+          "y0": -0.25,
+          "x1": 24.5,
+          "y1": 10.8,
+          "nodes": [
+            "af-worker1",
+            "af-worker2",
+            "af-db",
+            "af-triggerer",
+            "af-target",
+            "af-scheduler"
+          ]
+        }
+      ],
+      "layout2d": {
+        "tiers": [
+          {
+            "id": "diagram",
+            "label": "Deferrable task execution path",
+            "z": 0,
+            "size": [
+              25,
+              11
+            ]
+          }
+        ],
+        "nodes": {},
+        "groups": [
+          {
+            "kind": "datacenter",
+            "provider": "onprem",
+            "label": "Self-managed Linux servers",
+            "tier": "diagram",
+            "x0": -0.5,
+            "y0": -0.25,
+            "x1": 24.5,
+            "y1": 10.8,
+            "nodes": [
+              "af-worker1",
+              "af-worker2",
+              "af-db",
+              "af-triggerer",
+              "af-target",
+              "af-scheduler"
+            ]
+          }
+        ]
+      },
+      "layout3d": {
+        "tiers": [
+          {
+            "id": "app",
+            "label": "Airflow processes",
+            "z": 1,
+            "size": [
+              22,
+              8
+            ]
+          },
+          {
+            "id": "store",
+            "label": "State and wait targets",
+            "z": 0,
+            "size": [
+              22,
+              8
+            ]
+          }
+        ],
+        "nodes": {
+          "af-worker1": {
+            "tier": "app",
+            "x": 3,
+            "y": 2
+          },
+          "af-worker2": {
+            "tier": "app",
+            "x": 3,
+            "y": 6
+          },
+          "af-scheduler": {
+            "tier": "app",
+            "x": 10,
+            "y": 6
+          },
+          "af-triggerer": {
+            "tier": "app",
+            "x": 17,
+            "y": 2
+          },
+          "af-db": {
+            "tier": "store",
+            "x": 10,
+            "y": 3
+          },
+          "af-target": {
+            "tier": "store",
+            "x": 17,
+            "y": 5
+          }
+        },
+        "groups": [
+          {
+            "kind": "datacenter",
+            "provider": "onprem",
+            "label": "Self-managed Linux servers",
+            "tier": [
+              "app",
+              "store"
+            ],
+            "nodes": [
+              "af-worker1",
+              "af-worker2",
+              "af-db",
+              "af-triggerer",
+              "af-target",
+              "af-scheduler"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

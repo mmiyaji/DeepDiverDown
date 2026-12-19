@@ -1,0 +1,1078 @@
+{
+  "name": "Lance file architecture",
+  "description": "Trace how data pages, column metadata, and the footer are laid out in a Lance file, and how engines write and read that file in storage.",
+  "reference": {
+    "objectives": [
+      "Explain how reads proceed from the file tail to column metadata and pages.",
+      "Distinguish the roles of data pages, column metadata, offset tables, the footer, and external buffers.",
+      "Trace how writers, readers, and object storage interact."
+    ],
+    "sources": [
+      {
+        "title": "Lance File Format",
+        "url": "https://lance.org/format/file/"
+      },
+      {
+        "title": "Lance Encoding Strategy",
+        "url": "https://lance.org/format/file/encoding/"
+      },
+      {
+        "title": "LanceDB Blog",
+        "url": "https://lancedb.com/blog/lance-v2/"
+      }
+    ]
+  },
+  "sources": [
+    "docs/reference-lance-file-architecture.md"
+  ],
+  "evidence": [
+    {
+      "type": "doc",
+      "ref": "docs/reference-lance-file-architecture.md#§1"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-lance-file-architecture.md#§2"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-lance-file-architecture.md#§4"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-lance-file-architecture.md#§9"
+    }
+  ],
+  "tiers": [
+    {
+      "id": "engine",
+      "label": "Read/write engine",
+      "z": 2,
+      "size": [
+        18,
+        3
+      ]
+    },
+    {
+      "id": "file",
+      "label": "Inside the Lance file",
+      "z": 1,
+      "origin": [
+        0,
+        0
+      ],
+      "size": [
+        18,
+        6
+      ]
+    },
+    {
+      "id": "storage",
+      "label": "Storage",
+      "z": 0,
+      "origin": [
+        2,
+        0
+      ],
+      "size": [
+        14,
+        3
+      ]
+    }
+  ],
+  "nodes": {
+    "writer": {
+      "label": "Write engine",
+      "kind": "worker",
+      "tier": "engine",
+      "x": 3,
+      "y": 1.5,
+      "description": "Writes pages, column metadata, and the footer in sequence.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-lance-file-architecture.md#§6"
+        }
+      ]
+    },
+    "reader": {
+      "label": "Read engine",
+      "kind": "service",
+      "tier": "engine",
+      "x": 15,
+      "y": 1.5,
+      "description": "Starts at the footer and fetches only the ranges for the needed columns and pages.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-lance-file-architecture.md#§6"
+        }
+      ]
+    },
+    "cache": {
+      "label": "Search cache",
+      "kind": "cache",
+      "tier": "engine",
+      "x": 9,
+      "y": 1.5,
+      "description": "Keeps encoding and page locations in an LRU cache.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-lance-file-architecture.md#§6"
+        }
+      ]
+    },
+    "pages": {
+      "label": "Data pages (per column)",
+      "kind": "file",
+      "tier": "file",
+      "x": 2,
+      "y": 1.5,
+      "description": "Holds rows for one column. The recommended size is 8 MB. There are no row groups. See “Page structure and random access” for the details.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-lance-file-architecture.md#§3"
+        }
+      ]
+    },
+    "blob": {
+      "label": "External buffers and blobs",
+      "kind": "file",
+      "tier": "file",
+      "x": 2,
+      "y": 4.5,
+      "description": "Stores large values that would otherwise fit only a few rows per page; the page records their locations.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-lance-file-architecture.md#§5"
+        }
+      ]
+    },
+    "colmeta": {
+      "label": "Column metadata (protobuf)",
+      "kind": "file",
+      "tier": "file",
+      "x": 7,
+      "y": 1.5,
+      "description": "Lists the pages for each column. For each page it records buffer locations, row count, encoding, and the first row index.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-lance-file-architecture.md#§3"
+        }
+      ]
+    },
+    "global": {
+      "label": "Global buffers",
+      "kind": "file",
+      "tier": "file",
+      "x": 7,
+      "y": 4.5,
+      "description": "Auxiliary data such as schema, indexes, and statistics. The statistics format was not verified.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-lance-file-architecture.md#§5"
+        }
+      ]
+    },
+    "offsets": {
+      "label": "Offset tables (column metadata and global buffers)",
+      "kind": "file",
+      "tier": "file",
+      "x": 12,
+      "y": 1.5,
+      "description": "Lists absolute locations for column metadata and global buffers.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-lance-file-architecture.md#§2"
+        }
+      ]
+    },
+    "footer": {
+      "label": "Footer (LANC)",
+      "kind": "file",
+      "tier": "file",
+      "x": 16,
+      "y": 3,
+      "description": "A fixed-size footer with offset-table positions, column count, version, and magic value.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-lance-file-architecture.md#§2"
+        }
+      ]
+    },
+    "storage": {
+      "label": "File system / object storage",
+      "kind": "db",
+      "tier": "storage",
+      "x": 7,
+      "y": 1.5,
+      "description": "Stores a single object or file. Range reads fetch the needed portion of a page.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-lance-file-architecture.md#§6"
+        }
+      ]
+    }
+  },
+  "links": [
+    {
+      "id": "write-pages",
+      "from": "writer",
+      "to": "pages",
+      "label": "Write data pages",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-lance-file-architecture.md#§6"
+        }
+      ]
+    },
+    {
+      "id": "write-meta",
+      "from": "writer",
+      "to": "colmeta",
+      "label": "Write column metadata",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-lance-file-architecture.md#§6"
+        }
+      ]
+    },
+    {
+      "id": "write-footer",
+      "from": "writer",
+      "to": "footer",
+      "label": "Write the footer last",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-lance-file-architecture.md#§6"
+        }
+      ]
+    },
+    {
+      "id": "persist",
+      "from": "pages",
+      "to": "storage",
+      "label": "Save files",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-lance-file-architecture.md#§6"
+        }
+      ]
+    },
+    {
+      "id": "read-footer",
+      "from": "reader",
+      "to": "footer",
+      "label": "Read the final sector",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-lance-file-architecture.md#§6"
+        }
+      ]
+    },
+    {
+      "id": "footer-offsets",
+      "from": "footer",
+      "to": "offsets",
+      "label": "Point to the offset tables",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-lance-file-architecture.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "offsets-meta",
+      "from": "offsets",
+      "to": "colmeta",
+      "label": "Column metadata location",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-lance-file-architecture.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "offsets-global",
+      "from": "offsets",
+      "to": "global",
+      "label": "Global buffer location",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-lance-file-architecture.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "meta-pages",
+      "from": "colmeta",
+      "to": "pages",
+      "label": "Describe page location and encoding",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-lance-file-architecture.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "read-pages",
+      "from": "pages",
+      "to": "reader",
+      "label": "Read the needed page range",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-lance-file-architecture.md#§6"
+        }
+      ]
+    },
+    {
+      "id": "page-blob",
+      "from": "pages",
+      "to": "blob",
+      "label": "Follow external buffers for large values",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-lance-file-architecture.md#§5"
+        }
+      ]
+    },
+    {
+      "id": "keep-locations",
+      "from": "reader",
+      "to": "cache",
+      "label": "Keep page locations",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-lance-file-architecture.md#§6"
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "write-read",
+      "label": "Write and read a file",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-lance-file-architecture.md#§7"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "write-pages",
+            "write-meta",
+            "write-footer",
+            "persist"
+          ],
+          "note": "The engine writes pages, column metadata, and the footer in sequence, then stores the file."
+        },
+        {
+          "links": [
+            "read-footer",
+            "footer-offsets",
+            "offsets-meta",
+            "offsets-global"
+          ],
+          "note": "From the footer, the reader follows the offset tables to find column metadata and global buffers."
+        },
+        {
+          "links": [
+            "meta-pages",
+            "keep-locations",
+            "read-pages"
+          ],
+          "note": "Use column metadata to select pages for the needed columns, cache their locations, and read only the needed ranges."
+        },
+        {
+          "links": [
+            "page-blob"
+          ],
+          "note": "For large values, read the external buffers referenced by the page."
+        }
+      ]
+    }
+  ],
+  "unknowns": [
+    {
+      "id": "stats",
+      "text": "Column statistics and data-skipping formats are not defined in the File Format specification and were not verified.",
+      "refs": [
+        "offsets-global"
+      ]
+    },
+    {
+      "id": "blob",
+      "text": "File-layer external buffers and table-layer Blob v2 descriptors are separate mechanisms. Behavior and compatibility in the target environment have not been tested.",
+      "refs": [
+        "page-blob"
+      ]
+    },
+    {
+      "id": "runtime",
+      "text": "Real file sizes, S3 latency, and cache capacity were not tested. Performance figures are project-reported.",
+      "refs": [
+        "read-footer",
+        "read-pages"
+      ]
+    }
+  ],
+  "implementations": [
+    {
+      "id": "aws-emr-spark",
+      "label": "AWS：EMR on EC2 / Spark・Lance・S3",
+      "description": "Representative configuration: Spark executors on YARN on EMR on EC2 use the Lance library to read and write files in S3. Operation on EMR was not verified.",
+      "sources": [
+        {
+          "title": "Lance File Format",
+          "url": "https://lance.org/format/file/"
+        },
+        {
+          "title": "LanceDB Blog",
+          "url": "https://lancedb.com/blog/lance-v2/"
+        },
+        {
+          "title": "Apache Spark on Amazon EMR",
+          "url": "https://docs.aws.amazon.com/emr/latest/ReleaseGuide/emr-spark.html"
+        },
+        {
+          "title": "AWS shared responsibility",
+          "url": "https://docs.aws.amazon.com/wellarchitected/latest/security-pillar/shared-responsibility.html"
+        }
+      ],
+      "tiers": [
+        {
+          "id": "management",
+          "label": "Cluster management and storage",
+          "z": 2,
+          "size": [
+            20,
+            4
+          ]
+        },
+        {
+          "id": "compute",
+          "label": "Job execution",
+          "z": 1,
+          "size": [
+            20,
+            4
+          ]
+        },
+        {
+          "id": "files",
+          "label": "Inside the file",
+          "z": 0,
+          "size": [
+            20,
+            7
+          ]
+        }
+      ],
+      "groups": [
+        {
+          "kind": "cloud",
+          "label": "AWS account",
+          "provider": "aws",
+          "tier": [
+            "management",
+            "compute",
+            "files"
+          ],
+          "nodes": [
+            "aws-control",
+            "aws-host",
+            "aws-writer",
+            "aws-reader",
+            "aws-cache",
+            "aws-s3",
+            "aws-pages",
+            "aws-blob",
+            "aws-colmeta",
+            "aws-global",
+            "aws-offsets",
+            "aws-footer"
+          ]
+        },
+        {
+          "kind": "cluster",
+          "label": "EMR on EC2 cluster",
+          "tier": "compute",
+          "nodes": [
+            "aws-host",
+            "aws-writer",
+            "aws-reader",
+            "aws-cache"
+          ]
+        }
+      ],
+      "nodes": {
+        "aws-control": {
+          "label": "Amazon EMR",
+          "svc": "emr",
+          "kind": "service",
+          "tier": "management",
+          "x": 3,
+          "y": 1.5,
+          "description": "Creates and manages the EC2 cluster and accepts Spark job steps.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the EMR service; the customer configures clusters and steps."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-lance-file-architecture.md#§8"
+            }
+          ]
+        },
+        "aws-host": {
+          "label": "Amazon EC2 / YARN",
+          "svc": "ec2",
+          "kind": "host",
+          "tier": "compute",
+          "x": 17,
+          "y": 1.5,
+          "description": "YARN allocates executors on EMR EC2 nodes.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the EC2 infrastructure; the customer manages the cluster, guest OS, and software."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-lance-file-architecture.md#§8"
+            }
+          ]
+        },
+        "aws-writer": {
+          "label": "Spark executor / Lance writer",
+          "kind": "worker",
+          "tier": "compute",
+          "x": 4,
+          "y": 1.5,
+          "realizes": [
+            "writer"
+          ],
+          "description": "The Lance library in the executor writes pages, metadata, and the footer.",
+          "management": {
+            "type": "customer",
+            "scope": "The customer manages jobs and connector configuration."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-lance-file-architecture.md#§8"
+            }
+          ]
+        },
+        "aws-reader": {
+          "label": "Spark executor / Lance reader",
+          "kind": "worker",
+          "tier": "compute",
+          "x": 10,
+          "y": 1.5,
+          "realizes": [
+            "reader"
+          ],
+          "description": "The Lance library in the executor starts at the footer and issues range reads.",
+          "management": {
+            "type": "customer",
+            "scope": "The customer manages jobs and connector configuration."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-lance-file-architecture.md#§8"
+            }
+          ]
+        },
+        "aws-cache": {
+          "label": "Search cache in executor memory",
+          "kind": "cache",
+          "tier": "compute",
+          "x": 14,
+          "y": 1.5,
+          "realizes": [
+            "cache"
+          ],
+          "description": "Keeps page locations and encoding information in executor memory.",
+          "management": {
+            "type": "customer",
+            "scope": "The customer manages job memory settings."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-lance-file-architecture.md#§8"
+            }
+          ]
+        },
+        "aws-s3": {
+          "label": "Amazon S3 / Lance file",
+          "svc": "s3",
+          "kind": "db",
+          "tier": "management",
+          "x": 10,
+          "y": 1.5,
+          "realizes": [
+            "storage"
+          ],
+          "description": "Stores a Lance file as one object and retrieves portions with range reads.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the S3 infrastructure; the customer manages data and access permissions."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-lance-file-architecture.md#§8"
+            }
+          ]
+        },
+        "aws-pages": {
+          "label": "Data pages in the object",
+          "kind": "file",
+          "tier": "files",
+          "x": 3,
+          "y": 1.5,
+          "realizes": [
+            "pages"
+          ],
+          "description": "Per-column pages towards the beginning of the object.",
+          "management": {
+            "type": "customer",
+            "scope": "The customer manages data and retention policy."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-lance-file-architecture.md#§8"
+            }
+          ]
+        },
+        "aws-blob": {
+          "label": "External buffers in the object",
+          "kind": "file",
+          "tier": "files",
+          "x": 3,
+          "y": 5,
+          "realizes": [
+            "blob"
+          ],
+          "description": "Bytes for large values.",
+          "management": {
+            "type": "customer",
+            "scope": "The customer manages data and retention policy."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-lance-file-architecture.md#§8"
+            }
+          ]
+        },
+        "aws-colmeta": {
+          "label": "Column metadata in the object",
+          "kind": "file",
+          "tier": "files",
+          "x": 8,
+          "y": 1.5,
+          "realizes": [
+            "colmeta"
+          ],
+          "description": "Per-column protobuf messages stored after the pages.",
+          "management": {
+            "type": "customer",
+            "scope": "The customer manages metadata."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-lance-file-architecture.md#§8"
+            }
+          ]
+        },
+        "aws-global": {
+          "label": "Global buffers in the object",
+          "kind": "file",
+          "tier": "files",
+          "x": 8,
+          "y": 5,
+          "realizes": [
+            "global"
+          ],
+          "description": "Auxiliary data such as the schema.",
+          "management": {
+            "type": "customer",
+            "scope": "The customer manages metadata."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-lance-file-architecture.md#§8"
+            }
+          ]
+        },
+        "aws-offsets": {
+          "label": "Offset tables in the object",
+          "kind": "file",
+          "tier": "files",
+          "x": 13,
+          "y": 1.5,
+          "realizes": [
+            "offsets"
+          ],
+          "description": "Locations of column metadata and global buffers.",
+          "management": {
+            "type": "customer",
+            "scope": "The customer manages metadata."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-lance-file-architecture.md#§8"
+            }
+          ]
+        },
+        "aws-footer": {
+          "label": "Footer at the end of the object",
+          "kind": "file",
+          "tier": "files",
+          "x": 17,
+          "y": 3,
+          "realizes": [
+            "footer"
+          ],
+          "description": "Fixed-size region at the end, read first by the reader.",
+          "management": {
+            "type": "customer",
+            "scope": "The customer manages metadata."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-lance-file-architecture.md#§8"
+            }
+          ]
+        }
+      },
+      "links": [
+        {
+          "id": "aws-provision",
+          "from": "aws-control",
+          "to": "aws-host",
+          "label": "Create and manage cluster",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-lance-file-architecture.md#§8"
+            }
+          ]
+        },
+        {
+          "id": "aws-start",
+          "from": "aws-control",
+          "to": "aws-writer",
+          "label": "Start a Spark step",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-lance-file-architecture.md#§8"
+            }
+          ]
+        },
+        {
+          "id": "aws-persist",
+          "from": "aws-pages",
+          "to": "aws-s3",
+          "label": "Store the object in S3",
+          "realizes": [
+            "persist"
+          ],
+          "replace": true,
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-lance-file-architecture.md#§8"
+            }
+          ]
+        }
+      ],
+      "layout3d": {
+        "tiers": [
+          {
+            "id": "apps",
+            "label": "Running jobs",
+            "z": 1,
+            "size": [
+              12,
+              3
+            ]
+          },
+          {
+            "id": "cluster",
+            "label": "EMR EC2 / YARN",
+            "z": 0,
+            "size": [
+              12,
+              3
+            ]
+          },
+          {
+            "id": "services",
+            "label": "AWS-managed services and object contents",
+            "z": 0,
+            "origin": [
+              15,
+              0
+            ],
+            "size": [
+              20,
+              7
+            ]
+          }
+        ],
+        "nodes": {
+          "aws-host": {
+            "tier": "cluster",
+            "x": 5,
+            "y": 1.5
+          },
+          "aws-writer": {
+            "tier": "apps",
+            "x": 2,
+            "y": 1.5
+          },
+          "aws-reader": {
+            "tier": "apps",
+            "x": 6,
+            "y": 1.5
+          },
+          "aws-cache": {
+            "tier": "apps",
+            "x": 10,
+            "y": 1.5
+          },
+          "aws-control": {
+            "tier": "services",
+            "x": 2,
+            "y": 1.5
+          },
+          "aws-s3": {
+            "tier": "services",
+            "x": 6,
+            "y": 1.5
+          },
+          "aws-pages": {
+            "tier": "services",
+            "x": 2,
+            "y": 4.5
+          },
+          "aws-blob": {
+            "tier": "services",
+            "x": 6,
+            "y": 4.5
+          },
+          "aws-colmeta": {
+            "tier": "services",
+            "x": 10,
+            "y": 4.5
+          },
+          "aws-global": {
+            "tier": "services",
+            "x": 14,
+            "y": 4.5
+          },
+          "aws-offsets": {
+            "tier": "services",
+            "x": 10,
+            "y": 1.5
+          },
+          "aws-footer": {
+            "tier": "services",
+            "x": 14,
+            "y": 1.5
+          }
+        },
+        "groups": [
+          {
+            "kind": "cloud",
+            "label": "AWS account",
+            "provider": "aws",
+            "tier": [
+              "apps",
+              "cluster",
+              "services"
+            ],
+            "nodes": [
+              "aws-host",
+              "aws-writer",
+              "aws-reader",
+              "aws-cache",
+              "aws-control",
+              "aws-s3",
+              "aws-pages",
+              "aws-blob",
+              "aws-colmeta",
+              "aws-global",
+              "aws-offsets",
+              "aws-footer"
+            ]
+          },
+          {
+            "kind": "cluster",
+            "label": "EMR on EC2 cluster",
+            "tier": [
+              "apps",
+              "cluster"
+            ],
+            "nodes": [
+              "aws-host",
+              "aws-writer",
+              "aws-reader",
+              "aws-cache"
+            ]
+          }
+        ]
+      },
+      "layout2d": {
+        "tiers": [
+          {
+            "id": "diagram",
+            "label": "Implementation architecture",
+            "z": 0,
+            "size": [
+              27,
+              16
+            ]
+          }
+        ],
+        "nodes": {
+          "aws-host": {
+            "tier": "diagram",
+            "x": 7,
+            "y": 4
+          },
+          "aws-writer": {
+            "tier": "diagram",
+            "x": 3,
+            "y": 7
+          },
+          "aws-reader": {
+            "tier": "diagram",
+            "x": 7,
+            "y": 7
+          },
+          "aws-cache": {
+            "tier": "diagram",
+            "x": 11,
+            "y": 7
+          },
+          "aws-control": {
+            "tier": "diagram",
+            "x": 16,
+            "y": 1
+          },
+          "aws-s3": {
+            "tier": "diagram",
+            "x": 20,
+            "y": 1
+          },
+          "aws-pages": {
+            "tier": "diagram",
+            "x": 16,
+            "y": 5
+          },
+          "aws-blob": {
+            "tier": "diagram",
+            "x": 20,
+            "y": 5
+          },
+          "aws-colmeta": {
+            "tier": "diagram",
+            "x": 24,
+            "y": 5
+          },
+          "aws-global": {
+            "tier": "diagram",
+            "x": 16,
+            "y": 9
+          },
+          "aws-offsets": {
+            "tier": "diagram",
+            "x": 20,
+            "y": 9
+          },
+          "aws-footer": {
+            "tier": "diagram",
+            "x": 24,
+            "y": 9
+          }
+        },
+        "groups": [
+          {
+            "kind": "cloud",
+            "label": "AWS account",
+            "provider": "aws",
+            "tier": "diagram",
+            "x0": 1,
+            "y0": -1,
+            "x1": 26,
+            "y1": 11.5,
+            "nodes": [
+              "aws-host",
+              "aws-writer",
+              "aws-reader",
+              "aws-cache",
+              "aws-control",
+              "aws-s3",
+              "aws-pages",
+              "aws-blob",
+              "aws-colmeta",
+              "aws-global",
+              "aws-offsets",
+              "aws-footer"
+            ]
+          },
+          {
+            "kind": "cluster",
+            "label": "EMR on EC2 cluster",
+            "tier": "diagram",
+            "x0": 1.4,
+            "y0": 3,
+            "x1": 13,
+            "y1": 9,
+            "nodes": [
+              "aws-host",
+              "aws-writer",
+              "aws-reader",
+              "aws-cache"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

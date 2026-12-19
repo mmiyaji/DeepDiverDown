@@ -1,0 +1,738 @@
+{
+  "name": "Distributed SQL and range replication in CockroachDB",
+  "description": "Trace the SQL layer, transaction layer, ranges, Raft replication, leaseholders, and Pebble stores. Based on stable documentation with links to v26.4, retrieved November 28, 2026.",
+  "reference": {
+    "objectives": [
+      "Follow how SQL becomes KV operations and Raft writes to ranges.",
+      "Understand reads through leaseholders and closed timestamps.",
+      "Review the topology and licensing assumptions for self-hosting."
+    ],
+    "sources": [
+      {
+        "title": "Architecture overview",
+        "url": "https://docs.cockroachlabs.com/docs/stable/architecture/overview"
+      },
+      {
+        "title": "Transaction layer",
+        "url": "https://docs.cockroachlabs.com/docs/stable/architecture/transaction-layer"
+      },
+      {
+        "title": "Replication layer",
+        "url": "https://docs.cockroachlabs.com/docs/stable/architecture/replication-layer"
+      },
+      {
+        "title": "Storage layer",
+        "url": "https://docs.cockroachlabs.com/docs/stable/architecture/storage-layer"
+      },
+      {
+        "title": "Releases",
+        "url": "https://docs.cockroachlabs.com/docs/releases"
+      },
+      {
+        "title": "Licensing FAQs",
+        "url": "https://docs.cockroachlabs.com/docs/stable/licensing-faqs"
+      },
+      {
+        "title": "Deploy CockroachDB on-premises",
+        "url": "https://docs.cockroachlabs.com/docs/stable/deploy-cockroachdb-on-premises"
+      }
+    ]
+  },
+  "sources": [
+    "docs/reference-cockroachdb.md"
+  ],
+  "evidence": [
+    {
+      "type": "doc",
+      "ref": "docs/reference-cockroachdb.md#§1"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-cockroachdb.md#§5"
+    }
+  ],
+  "tiers": [
+    {
+      "id": "flow",
+      "label": "Clients, SQL, ranges, and storage",
+      "z": 0,
+      "size": [
+        32,
+        13
+      ]
+    }
+  ],
+  "nodes": {
+    "client": {
+      "label": "SQL client",
+      "kind": "client",
+      "tier": "flow",
+      "x": 1,
+      "y": 5,
+      "description": "Issues SQL. Connection details were not verified.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-cockroachdb.md#§1"
+        }
+      ]
+    },
+    "sql": {
+      "label": "SQL layer (gateway)",
+      "kind": "service",
+      "tier": "flow",
+      "x": 6,
+      "y": 5,
+      "description": "The gateway translates SQL into KV operations and forwards requests to the responsible nodes when necessary.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-cockroachdb.md#§1"
+        }
+      ]
+    },
+    "txn": {
+      "label": "Transaction layer",
+      "kind": "service",
+      "tier": "flow",
+      "x": 11,
+      "y": 5,
+      "description": "The default is SERIALIZABLE. Parallel Commits replicates the STAGING record concurrently with the remaining intents. This path acknowledges success only after all in-flight writes for the same transaction succeed with the required epoch and write timestamp.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-cockroachdb.md#§2"
+        }
+      ]
+    },
+    "hlc": {
+      "label": "Hybrid logical clock",
+      "kind": "service",
+      "tier": "flow",
+      "x": 11,
+      "y": 9,
+      "description": "The gateway chooses the transaction timestamp. A node shuts down if its offset exceeds the threshold.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-cockroachdb.md#§2"
+        }
+      ]
+    },
+    "ranges": {
+      "label": "Range",
+      "kind": "db",
+      "tier": "flow",
+      "x": 16,
+      "y": 5,
+      "description": "A contiguous interval in the sorted keyspace. It has three replicas by default. The split size was not verified.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-cockroachdb.md#§3"
+        }
+      ]
+    },
+    "lease": {
+      "label": "Leaseholder (Raft leader)",
+      "kind": "service",
+      "tier": "flow",
+      "x": 21,
+      "y": 2,
+      "description": "Serves range reads and proposes writes. With leader leases, it is the same replica as the Raft leader.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-cockroachdb.md#§3"
+        }
+      ]
+    },
+    "followers": {
+      "label": "Raft follower",
+      "kind": "service",
+      "tier": "flow",
+      "x": 21,
+      "y": 5.5,
+      "description": "Receives the Raft log and maintains a replica of the range. Committing a log entry with a majority of voters is per range, distinct from committing the entire SQL transaction.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-cockroachdb.md#§3"
+        }
+      ]
+    },
+    "closed": {
+      "label": "Closed timestamp",
+      "kind": "service",
+      "tier": "flow",
+      "x": 21,
+      "y": 9,
+      "description": "A timestamp at or before which the leaseholder promises no more writes. A follower that has applied the required log can serve eligible reads at or before this timestamp.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-cockroachdb.md#§3"
+        }
+      ]
+    },
+    "pebble": {
+      "label": "Pebble store",
+      "kind": "db",
+      "tier": "flow",
+      "x": 27,
+      "y": 5,
+      "description": "Embedded LSM-tree KV storage with a WAL per memtable and MVCC versions.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-cockroachdb.md#§4"
+        }
+      ]
+    }
+  },
+  "links": [
+    {
+      "id": "c-sql",
+      "from": "client",
+      "to": "sql",
+      "label": "Send SQL",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-cockroachdb.md#§1"
+        }
+      ]
+    },
+    {
+      "id": "sql-txn",
+      "from": "sql",
+      "to": "txn",
+      "label": "Translate to KV operations",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-cockroachdb.md#§1"
+        }
+      ]
+    },
+    {
+      "id": "txn-hlc",
+      "from": "txn",
+      "to": "hlc",
+      "label": "Get a timestamp",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-cockroachdb.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "txn-range",
+      "from": "txn",
+      "to": "ranges",
+      "label": "Send the request to the key’s range",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-cockroachdb.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "range-lease",
+      "from": "ranges",
+      "to": "lease",
+      "label": "Send to the responsible replica",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-cockroachdb.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "lease-raft",
+      "from": "lease",
+      "to": "followers",
+      "label": "Replicate the Raft log",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-cockroachdb.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "lease-closed",
+      "from": "lease",
+      "to": "closed",
+      "label": "Advance the timestamp closed to writes",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-cockroachdb.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "closed-fol",
+      "from": "closed",
+      "to": "followers",
+      "label": "Allow eligible historical follower reads",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-cockroachdb.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "lease-store",
+      "from": "lease",
+      "to": "pebble",
+      "label": "Store agreed writes",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-cockroachdb.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "raft-store",
+      "from": "followers",
+      "to": "pebble",
+      "label": "Apply and store the log",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-cockroachdb.md#§4"
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "write-commit",
+      "label": "Reach consensus and commit a write",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-cockroachdb.md#§2"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "c-sql",
+            "sql-txn",
+            "txn-hlc"
+          ],
+          "note": "The gateway translates SQL into KV operations and chooses the transaction timestamp."
+        },
+        {
+          "links": [
+            "txn-range",
+            "range-lease"
+          ],
+          "note": "Send the write intent to the leaseholder for the key’s range."
+        },
+        {
+          "links": [
+            "lease-raft",
+            "lease-store",
+            "raft-store"
+          ],
+          "note": "Persist the range’s Raft log on a majority and apply it on the replicas. With Parallel Commits, STAGING alone is insufficient; verify that all corresponding intents succeeded before acknowledging success."
+        }
+      ]
+    }
+  ],
+  "requirements": [
+    {
+      "id": "CR-01",
+      "kind": "usecase",
+      "title": "Use SERIALIZABLE isolation for SQL data distributed across nodes",
+      "text": "Replicate ranges with Raft and tolerate one node failure (three nodes, replication factor three).",
+      "links": [
+        "txn",
+        "ranges",
+        "lease-raft"
+      ],
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-cockroachdb.md#§3"
+        }
+      ]
+    }
+  ],
+  "unknowns": [
+    {
+      "id": "UNK-01",
+      "text": "PostgreSQL-compatible connection methods and distributed execution through DistSQL were not verified in the material consulted.",
+      "refs": [
+        "client",
+        "sql"
+      ]
+    },
+    {
+      "id": "UNK-02",
+      "text": "Default range split sizes and key lookup through meta ranges were not verified.",
+      "refs": [
+        "ranges"
+      ]
+    },
+    {
+      "id": "UNK-03",
+      "text": "The exact 24.3.0 date, open-source status, feature-specific license requirements, and survival goal configuration were not verified. The documentation did not identify a v26.4 patch version.",
+      "refs": [
+        "lease",
+        "pebble"
+      ]
+    }
+  ],
+  "gates": {
+    "maxDrift": 0,
+    "maxHigh": 0
+  },
+  "implementations": [
+    {
+      "id": "onprem-cluster",
+      "label": "Self-managed Linux cluster behind HAProxy",
+      "description": "The customer runs one cockroach node on each machine, initializes the cluster, places HAProxy in front, and stores data in each node’s local Pebble store. Two nodes are shown for simplicity. A representative design, not a documented case study.",
+      "sources": [
+        {
+          "title": "Deploy CockroachDB on-premises",
+          "url": "https://docs.cockroachlabs.com/docs/stable/deploy-cockroachdb-on-premises"
+        },
+        {
+          "title": "Replication layer",
+          "url": "https://docs.cockroachlabs.com/docs/stable/architecture/replication-layer"
+        },
+        {
+          "title": "Storage layer",
+          "url": "https://docs.cockroachlabs.com/docs/stable/architecture/storage-layer"
+        }
+      ],
+      "tiers": [
+        {
+          "id": "diagram",
+          "label": "Clients, nodes, and disks",
+          "z": 0,
+          "size": [
+            30,
+            12
+          ]
+        }
+      ],
+      "nodes": {
+        "cr-client": {
+          "label": "SQL client",
+          "kind": "client",
+          "tier": "diagram",
+          "x": 1,
+          "y": 5,
+          "realizes": [
+            "client"
+          ],
+          "description": "A SQL client such as cockroach sql connects to the load balancer’s address.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-cockroachdb.md#§6"
+            }
+          ]
+        },
+        "cr-lb": {
+          "label": "HAProxy",
+          "kind": "service",
+          "tier": "diagram",
+          "x": 8,
+          "y": 5,
+          "description": "The configuration from cockroach gen haproxy routes over TCP on port 26257 and checks health using /health?ready=1.",
+          "management": {
+            "type": "customer",
+            "scope": "Customer operates the HAProxy host and configuration."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-cockroachdb.md#§6"
+            }
+          ]
+        },
+        "cr-node-a": {
+          "svc": "oss:cockroachdb",
+          "label": "cockroach node A",
+          "kind": "service",
+          "tier": "diagram",
+          "x": 15,
+          "y": 3,
+          "realizes": [
+            "sql",
+            "txn",
+            "hlc",
+            "ranges",
+            "lease",
+            "closed"
+          ],
+          "description": "The cockroach process handles SQL parsing, transactions, HLC, range leases, and closed timestamps.",
+          "management": {
+            "type": "customer",
+            "scope": "Customer operates the host, cockroach process, certificates, NTP and upgrades."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-cockroachdb.md#§6"
+            }
+          ]
+        },
+        "cr-node-b": {
+          "svc": "oss:cockroachdb",
+          "label": "cockroach node B (replica)",
+          "kind": "service",
+          "tier": "diagram",
+          "x": 15,
+          "y": 8,
+          "realizes": [
+            "followers"
+          ],
+          "description": "A cockroach process on another machine with a Raft follower for the range. Two replicas of one range do not share a node.",
+          "management": {
+            "type": "customer",
+            "scope": "Customer operates the host, cockroach process, certificates, NTP and upgrades."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-cockroachdb.md#§6"
+            }
+          ]
+        },
+        "cr-disk": {
+          "label": "Local disk (Pebble store)",
+          "kind": "db",
+          "tier": "diagram",
+          "x": 23,
+          "y": 5.5,
+          "realizes": [
+            "pebble"
+          ],
+          "description": "A store on each node that holds LSM SSTs and WAL.",
+          "management": {
+            "type": "customer",
+            "scope": "Customer operates the disks and backups."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-cockroachdb.md#§6"
+            }
+          ]
+        }
+      },
+      "links": [
+        {
+          "id": "cr-req",
+          "from": "cr-client",
+          "to": "cr-lb",
+          "label": "Send SQL",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-cockroachdb.md#§6"
+            }
+          ]
+        },
+        {
+          "id": "cr-route",
+          "from": "cr-lb",
+          "to": "cr-node-a",
+          "label": "Route traffic to a node",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-cockroachdb.md#§6"
+            }
+          ]
+        },
+        {
+          "id": "cr-raft",
+          "from": "cr-node-a",
+          "to": "cr-node-b",
+          "label": "Replicate the Raft log",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-cockroachdb.md#§6"
+            }
+          ]
+        },
+        {
+          "id": "cr-save-a",
+          "from": "cr-node-a",
+          "to": "cr-disk",
+          "label": "Write to Pebble",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-cockroachdb.md#§6"
+            }
+          ]
+        },
+        {
+          "id": "cr-save-b",
+          "from": "cr-node-b",
+          "to": "cr-disk",
+          "label": "Write to Pebble",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-cockroachdb.md#§6"
+            }
+          ]
+        }
+      ],
+      "groups": [
+        {
+          "kind": "datacenter",
+          "label": "Self-managed servers",
+          "provider": "onprem",
+          "tier": "diagram",
+          "nodes": [
+            "cr-lb",
+            "cr-node-a",
+            "cr-node-b",
+            "cr-disk"
+          ]
+        }
+      ],
+      "layout2d": {
+        "tiers": [
+          {
+            "id": "diagram",
+            "label": "Clients, nodes, and disks",
+            "z": 0,
+            "size": [
+              30,
+              12
+            ]
+          }
+        ],
+        "nodes": {
+          "cr-client": {
+            "tier": "diagram",
+            "x": 1,
+            "y": 5
+          },
+          "cr-lb": {
+            "tier": "diagram",
+            "x": 8,
+            "y": 5
+          },
+          "cr-node-a": {
+            "tier": "diagram",
+            "x": 15,
+            "y": 3
+          },
+          "cr-node-b": {
+            "tier": "diagram",
+            "x": 15,
+            "y": 8
+          },
+          "cr-disk": {
+            "tier": "diagram",
+            "x": 23,
+            "y": 5.5
+          }
+        },
+        "groups": [
+          {
+            "kind": "datacenter",
+            "label": "Self-managed servers",
+            "provider": "onprem",
+            "tier": "diagram",
+            "nodes": [
+              "cr-lb",
+              "cr-node-a",
+              "cr-node-b",
+              "cr-disk"
+            ]
+          }
+        ]
+      },
+      "layout3d": {
+        "tiers": [
+          {
+            "id": "clients",
+            "label": "Client",
+            "z": 0,
+            "size": [
+              6,
+              11
+            ]
+          },
+          {
+            "id": "servers",
+            "label": "HAProxy, nodes, and disks",
+            "z": 0,
+            "origin": [
+              8,
+              0
+            ],
+            "size": [
+              24,
+              11
+            ]
+          }
+        ],
+        "nodes": {
+          "cr-client": {
+            "tier": "clients",
+            "x": 3,
+            "y": 5
+          },
+          "cr-lb": {
+            "tier": "servers",
+            "x": 3,
+            "y": 5
+          },
+          "cr-node-a": {
+            "tier": "servers",
+            "x": 10,
+            "y": 3
+          },
+          "cr-node-b": {
+            "tier": "servers",
+            "x": 10,
+            "y": 8
+          },
+          "cr-disk": {
+            "tier": "servers",
+            "x": 18,
+            "y": 5.5
+          }
+        },
+        "groups": [
+          {
+            "kind": "datacenter",
+            "label": "Self-managed servers",
+            "provider": "onprem",
+            "tier": [
+              "servers"
+            ],
+            "nodes": [
+              "cr-lb",
+              "cr-node-a",
+              "cr-node-b",
+              "cr-disk"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

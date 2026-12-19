@@ -1,0 +1,1454 @@
+{
+  "name": "ClickHouse: MergeTree parts and sparse indexes",
+  "parent": {
+    "model": "clickhouse",
+    "node": "granules"
+  },
+  "description": "Uses orders from the fixed seven-day interval starting on 2026-01-25 and ending before 2026-02-01 to show how monthly partitions and a sparse primary index narrow reads, and how background merges replace parts.",
+  "reference": {
+    "objectives": [
+      "Explain the relationship between partitions, parts, granules, and marks.",
+      "Trace part candidate selection and granule pruning by the sparse primary index.",
+      "Explain how part merges affect physical layout and query results."
+    ],
+    "sources": [
+      {
+        "title": "ClickHouse MergeTree table engine",
+        "url": "https://clickhouse.com/docs/reference/engines/table-engines/mergetree-family/mergetree"
+      },
+      {
+        "title": "ClickHouse EXPLAIN",
+        "url": "https://clickhouse.com/docs/reference/statements/explain"
+      },
+      {
+        "title": "ClickHouse system.parts",
+        "url": "https://clickhouse.com/docs/operations/system-tables/parts"
+      }
+    ]
+  },
+  "sources": [
+    "docs/reference-clickhouse-mergetree.md"
+  ],
+  "evidence": [
+    {
+      "type": "doc",
+      "ref": "docs/reference-clickhouse-mergetree.md#§1"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-clickhouse-mergetree.md#§2"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-clickhouse-mergetree.md#§3"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-clickhouse-mergetree.md#§4"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-clickhouse-mergetree.md#§5"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-clickhouse-mergetree.md#§6"
+    }
+  ],
+  "tiers": [
+    {
+      "id": "engine",
+      "label": "Writes and queries",
+      "z": 1,
+      "origin": [
+        0,
+        0
+      ],
+      "size": [
+        15,
+        3
+      ]
+    },
+    {
+      "id": "storage",
+      "label": "MergeTree storage units",
+      "z": 0,
+      "origin": [
+        0,
+        0
+      ],
+      "size": [
+        15,
+        3
+      ]
+    }
+  ],
+  "nodes": {
+    "insert": {
+      "label": "Order data ingestion source",
+      "kind": "actor",
+      "tier": "engine",
+      "x": 1,
+      "y": 1.5,
+      "description": "Writes batches of orders.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-clickhouse-mergetree.md#§2"
+        }
+      ]
+    },
+    "planner": {
+      "label": "SQL read plan",
+      "kind": "service",
+      "tier": "engine",
+      "x": 5,
+      "y": 1.5,
+      "description": "Plans candidate ranges from the date and customer predicates.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-clickhouse-mergetree.md#§3"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-clickhouse-mergetree.md#§5"
+        }
+      ]
+    },
+    "scan": {
+      "label": "Column scan of candidate ranges",
+      "kind": "worker",
+      "tier": "engine",
+      "x": 9,
+      "y": 1.5,
+      "description": "Reads the required columns of candidate granules and evaluates row predicates.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-clickhouse-mergetree.md#§3"
+        }
+      ]
+    },
+    "result": {
+      "label": "Amounts per order",
+      "kind": "external",
+      "tier": "engine",
+      "x": 14,
+      "y": 1.5,
+      "description": "Returns order_id and amount for orders that meet the conditions.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-clickhouse-mergetree.md#§1"
+        }
+      ]
+    },
+    "partition": {
+      "label": "Monthly partition",
+      "kind": "db",
+      "tier": "storage",
+      "x": 1,
+      "y": 1.5,
+      "description": "Separates parts by the month of the order date.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-clickhouse-mergetree.md#§2"
+        }
+      ]
+    },
+    "parts": {
+      "label": "Data part",
+      "kind": "db",
+      "tier": "storage",
+      "x": 5,
+      "y": 1.5,
+      "description": "Immutable unit with sorted column data and indexes.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-clickhouse-mergetree.md#§2"
+        }
+      ]
+    },
+    "granules": {
+      "label": "Sparse primary index and marks",
+      "kind": "segment",
+      "tier": "storage",
+      "x": 9,
+      "y": 1.5,
+      "description": "Determines the read range using keys at granule boundaries and positions in the column data.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-clickhouse-mergetree.md#§3"
+        }
+      ]
+    },
+    "merger": {
+      "label": "Data consolidation within the same partition",
+      "kind": "worker",
+      "tier": "storage",
+      "x": 14,
+      "y": 1.5,
+      "description": "Combines selected parts from the same partition into a new part.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-clickhouse-mergetree.md#§4"
+        }
+      ]
+    }
+  },
+  "links": [
+    {
+      "id": "store",
+      "from": "insert",
+      "to": "partition",
+      "label": "Route rows by month",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-clickhouse-mergetree.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "sort",
+      "from": "partition",
+      "to": "parts",
+      "label": "Create sorted parts",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-clickhouse-mergetree.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "partition-prune",
+      "from": "planner",
+      "to": "partition",
+      "label": "Select candidates for target months",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-clickhouse-mergetree.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "index-prune",
+      "from": "planner",
+      "to": "granules",
+      "label": "Search the sparse index",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-clickhouse-mergetree.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "read",
+      "from": "granules",
+      "to": "scan",
+      "label": "Read candidate column data",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-clickhouse-mergetree.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "return",
+      "from": "scan",
+      "to": "result",
+      "label": "Return rows that meet the conditions",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-clickhouse-mergetree.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "pick",
+      "from": "parts",
+      "to": "merger",
+      "label": "Select parts from the same month",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-clickhouse-mergetree.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "replace",
+      "from": "merger",
+      "to": "parts",
+      "label": "Activate the new part",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-clickhouse-mergetree.md#§4"
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "query-week",
+      "label": "Find customer 42 (2026-01-25 inclusive to 2026-02-01 exclusive)",
+      "visual": "tree",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-clickhouse-mergetree.md#§3"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "partition-prune"
+          ],
+          "note": "Because the range is January 25 to before February 1, prune the December and February branches.",
+          "prune": [
+            "dec",
+            "feb"
+          ]
+        },
+        {
+          "links": [
+            "index-prune"
+          ],
+          "note": "Check the sparse primary index in each January part and keep granules that may contain the target dates and customer.",
+          "prune": [
+            "a-older",
+            "b-other"
+          ]
+        },
+        {
+          "links": [
+            "read",
+            "return"
+          ],
+          "note": "Use marks to determine read positions in the column data, then apply the date and customer conditions to candidate rows.",
+          "read": [
+            "a-match",
+            "b-match"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "merge-parts",
+      "label": "Merge two January parts",
+      "visual": "merge",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-clickhouse-mergetree.md#§4"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "store",
+            "sort"
+          ],
+          "note": "Two INSERTs into January produce A and B, each sorted independently.",
+          "highlight": [
+            "part-a",
+            "part-b"
+          ]
+        },
+        {
+          "links": [
+            "pick"
+          ],
+          "note": "A background task selects A and B from the same month. February's C belongs to a different partition.",
+          "highlight": [
+            "part-a",
+            "part-b"
+          ]
+        },
+        {
+          "links": [
+            "replace"
+          ],
+          "note": "Merges the two inputs in key order and builds the granule boundaries and index for the new part M.",
+          "blocks": {
+            "january": [
+              {
+                "id": "part-m",
+                "label": "Part M",
+                "k": 2,
+                "from": [
+                  "part-a",
+                  "part-b"
+                ]
+              }
+            ],
+            "february": [
+              {
+                "id": "part-c",
+                "label": "Part C",
+                "k": 1
+              }
+            ]
+          },
+          "highlight": [
+            "part-m"
+          ]
+        }
+      ]
+    }
+  ],
+  "requirements": [
+    {
+      "id": "BR-01",
+      "kind": "usecase",
+      "title": "Return orders in the target period",
+      "text": "Return only orders that meet the date and customer conditions.",
+      "links": [
+        "read",
+        "return"
+      ],
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-clickhouse-mergetree.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "BR-02",
+      "kind": "rule",
+      "title": "Reorganize physical layout within the same month",
+      "text": "Combine selected parts within the same month while preserving order rows.",
+      "links": [
+        "pick",
+        "replace"
+      ],
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-clickhouse-mergetree.md#§4"
+        }
+      ]
+    }
+  ],
+  "unknowns": [
+    {
+      "id": "UNK-01",
+      "text": "Actual part counts, granule boundaries, number of granules excluded by the index, and merge timing in a real environment are unverified.",
+      "refs": [
+        "parts",
+        "granules",
+        "merger"
+      ]
+    }
+  ],
+  "gates": {
+    "maxDrift": 0,
+    "maxHigh": 0
+  },
+  "treeLayout": {
+    "title": "From monthly partitions to granules",
+    "levels": [
+      "Table",
+      "Month",
+      "Parts",
+      "Candidate granules"
+    ],
+    "note": "Illustrative layout. Each leaf is an example granule.",
+    "root": {
+      "id": "orders",
+      "label": "orders",
+      "kind": "meta",
+      "node": "partition",
+      "children": [
+        {
+          "id": "dec",
+          "label": "2025-12",
+          "kind": "snapshot",
+          "node": "partition",
+          "children": [
+            {
+              "id": "dec-part",
+              "label": "Part D",
+              "kind": "manifest",
+              "node": "parts",
+              "children": [
+                {
+                  "id": "dec-granule",
+                  "label": "Out of range",
+                  "kind": "data",
+                  "node": "granules"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "jan",
+          "label": "2026-01",
+          "kind": "snapshot",
+          "node": "partition",
+          "children": [
+            {
+              "id": "a",
+              "label": "Part A",
+              "kind": "manifest",
+              "node": "parts",
+              "children": [
+                {
+                  "id": "a-older",
+                  "label": "Out of range",
+                  "kind": "data",
+                  "node": "granules",
+                  "description": "Leading key is (42, 2026-01-01). The next granule starts at (42, 2026-01-20), which is before the period."
+                },
+                {
+                  "id": "a-match",
+                  "label": "Candidate granule for customer 42",
+                  "kind": "data",
+                  "node": "granules",
+                  "description": "Leading key is (42, 2026-01-20). May overlap the target period."
+                }
+              ]
+            },
+            {
+              "id": "b",
+              "label": "Part B",
+              "kind": "manifest",
+              "node": "parts",
+              "children": [
+                {
+                  "id": "b-match",
+                  "label": "Candidate granule for customer 42",
+                  "kind": "data",
+                  "node": "granules",
+                  "description": "Leading key is (42, 2026-01-25). Contains rows matching customer 42 and the target period."
+                },
+                {
+                  "id": "b-other",
+                  "label": "Outside customer range",
+                  "kind": "data",
+                  "node": "granules",
+                  "description": "Leading key is (43, 2026-01-01). Customer 42 comes before this boundary in sort order."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "feb",
+          "label": "2026-02",
+          "kind": "snapshot",
+          "node": "partition",
+          "children": [
+            {
+              "id": "feb-part",
+              "label": "Part C",
+              "kind": "manifest",
+              "node": "parts",
+              "children": [
+                {
+                  "id": "feb-granule",
+                  "label": "Out of range",
+                  "kind": "data",
+                  "node": "granules"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "unit": "Granules in the diagram"
+  },
+  "blocks": {
+    "id": "merge",
+    "title": "Background merge within a monthly partition",
+    "note": "Blocks are illustrative data parts.",
+    "legend": {
+      "0": "January inputs",
+      "1": "February part",
+      "2": "January output"
+    },
+    "lanes": [
+      {
+        "id": "january",
+        "label": "2026-01",
+        "node": "parts"
+      },
+      {
+        "id": "february",
+        "label": "2026-02",
+        "node": "partition"
+      }
+    ],
+    "items": {
+      "january": [
+        {
+          "id": "part-a",
+          "label": "Part A",
+          "k": 0
+        },
+        {
+          "id": "part-b",
+          "label": "Part B",
+          "k": 0
+        }
+      ],
+      "february": [
+        {
+          "id": "part-c",
+          "label": "Part C",
+          "k": 1
+        }
+      ]
+    }
+  },
+  "implementations": [
+    {
+      "id": "mergetree",
+      "label": "MergeTree on a single ClickHouse server",
+      "description": "An example that stores fictional orders in a MergeTree with `PARTITION BY toYYYYMM(order_date)` and `ORDER BY (customer_id, order_date)`. Clients, the server, and physical components on disk are shown separately.",
+      "sources": [
+        {
+          "title": "Installing ClickHouse on Debian/Ubuntu",
+          "url": "https://clickhouse.com/docs/get-started/setup/self-managed/debian-ubuntu"
+        },
+        {
+          "title": "ClickHouse MergeTree table engine",
+          "url": "https://clickhouse.com/docs/reference/engines/table-engines/mergetree-family/mergetree"
+        },
+        {
+          "title": "ClickHouse EXPLAIN",
+          "url": "https://clickhouse.com/docs/reference/statements/explain"
+        },
+        {
+          "title": "ClickHouse system.parts",
+          "url": "https://clickhouse.com/docs/operations/system-tables/parts"
+        }
+      ],
+      "tiers": [
+        {
+          "id": "processing",
+          "label": "Data processing and storage",
+          "z": 0,
+          "size": [
+            14,
+            5
+          ]
+        },
+        {
+          "id": "setup",
+          "label": "Runtime configuration and artifacts",
+          "z": 1,
+          "size": [
+            14,
+            3
+          ]
+        }
+      ],
+      "groups": [
+        {
+          "kind": "datacenter",
+          "label": "Self-managed servers",
+          "provider": "onprem",
+          "tier": [
+            "processing",
+            "setup"
+          ],
+          "nodes": [
+            "mergetree-host",
+            "mergetree-server",
+            "mergetree-data",
+            "mergetree-merge",
+            "mergetree-system"
+          ]
+        }
+      ],
+      "nodes": {
+        "mergetree-host": {
+          "label": "Self-hosted Linux server",
+          "kind": "host",
+          "tier": "processing",
+          "x": 3,
+          "y": 0,
+          "description": "The user operates ClickHouse Server and the local file system.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-clickhouse-mergetree.md#§6"
+            }
+          ]
+        },
+        "mergetree-insert": {
+          "label": "INSERT from clickhouse-client",
+          "kind": "client",
+          "tier": "processing",
+          "x": 1,
+          "y": 1.15,
+          "realizes": [
+            "insert"
+          ],
+          "description": "Loads orders in batches.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-clickhouse-mergetree.md#§6"
+            }
+          ]
+        },
+        "mergetree-server": {
+          "label": "ClickHouse Server SELECT and MergeTree reads",
+          "kind": "service",
+          "tier": "processing",
+          "x": 1,
+          "y": 3.65,
+          "realizes": [
+            "planner",
+            "scan"
+          ],
+          "description": "Checks the sparse index to narrow read candidates.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-clickhouse-mergetree.md#§6"
+            }
+          ]
+        },
+        "mergetree-data": {
+          "label": "MergeTree monthly parts and marks",
+          "kind": "db",
+          "tier": "processing",
+          "x": 5,
+          "y": 1.15,
+          "realizes": [
+            "partition",
+            "parts",
+            "granules"
+          ],
+          "description": "Each part holds column data, a sparse primary index, and marks.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-clickhouse-mergetree.md#§6"
+            }
+          ]
+        },
+        "mergetree-merge": {
+          "label": "MergeTree background merges",
+          "kind": "worker",
+          "tier": "processing",
+          "x": 5,
+          "y": 3.65,
+          "realizes": [
+            "merger"
+          ],
+          "description": "Merges input parts from the same partition.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-clickhouse-mergetree.md#§6"
+            }
+          ]
+        },
+        "mergetree-result": {
+          "label": "Order results in clickhouse-client",
+          "kind": "external",
+          "tier": "processing",
+          "x": 9,
+          "y": 1.15,
+          "realizes": [
+            "result"
+          ],
+          "description": "Displays rows that match the conditions.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-clickhouse-mergetree.md#§6"
+            }
+          ]
+        },
+        "mergetree-system": {
+          "label": "system.parts",
+          "kind": "table",
+          "tier": "setup",
+          "x": 1,
+          "y": 1.5,
+          "description": "System table for inspecting active, rows, marks, and more.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-clickhouse-mergetree.md#§6"
+            }
+          ]
+        }
+      },
+      "links": [
+        {
+          "id": "mergetree-host-run",
+          "from": "mergetree-host",
+          "to": "mergetree-server",
+          "label": "Run ClickHouse"
+        },
+        {
+          "id": "mergetree-host-storage",
+          "from": "mergetree-host",
+          "to": "mergetree-data",
+          "label": "Provide data directory"
+        },
+        {
+          "id": "mergetree-system-connection",
+          "from": "mergetree-system",
+          "to": "mergetree-server",
+          "label": "Observe part state"
+        }
+      ],
+      "layout2d": {
+        "tiers": [
+          {
+            "id": "diagram",
+            "label": "Self-hosted ClickHouse",
+            "z": 0,
+            "size": [
+              21,
+              13
+            ]
+          }
+        ],
+        "nodes": {
+          "mergetree-insert": {
+            "tier": "diagram",
+            "x": 2,
+            "y": 2
+          },
+          "mergetree-result": {
+            "tier": "diagram",
+            "x": 2,
+            "y": 8
+          },
+          "mergetree-host": {
+            "tier": "diagram",
+            "x": 8,
+            "y": 2
+          },
+          "mergetree-server": {
+            "tier": "diagram",
+            "x": 8,
+            "y": 6
+          },
+          "mergetree-merge": {
+            "tier": "diagram",
+            "x": 13,
+            "y": 6
+          },
+          "mergetree-data": {
+            "tier": "diagram",
+            "x": 17,
+            "y": 3
+          },
+          "mergetree-system": {
+            "tier": "diagram",
+            "x": 13,
+            "y": 10
+          }
+        },
+        "groups": [
+          {
+            "kind": "datacenter",
+            "label": "Self-managed servers",
+            "provider": "onprem",
+            "tier": [
+              "diagram"
+            ],
+            "x0": 4.5,
+            "y0": -1.3,
+            "x1": 20.3,
+            "y1": 12.5,
+            "nodes": [
+              "mergetree-host",
+              "mergetree-server",
+              "mergetree-data",
+              "mergetree-merge",
+              "mergetree-system"
+            ]
+          },
+          {
+            "kind": "nodegroup",
+            "label": "Self-hosted Linux server",
+            "tier": [
+              "diagram"
+            ],
+            "x0": 5.3,
+            "y0": -0.5,
+            "x1": 19.5,
+            "y1": 11.7,
+            "nodes": [
+              "mergetree-host",
+              "mergetree-server",
+              "mergetree-merge",
+              "mergetree-data",
+              "mergetree-system"
+            ]
+          }
+        ]
+      },
+      "layout3d": {
+        "tiers": [
+          {
+            "id": "clients",
+            "label": "Client",
+            "kind": "origin",
+            "z": 0,
+            "origin": [
+              -5,
+              0
+            ],
+            "size": [
+              3,
+              7
+            ]
+          },
+          {
+            "id": "host",
+            "label": "Linux server",
+            "z": 0,
+            "size": [
+              12,
+              5
+            ]
+          },
+          {
+            "id": "process",
+            "label": "ClickHouse Server",
+            "z": 1,
+            "size": [
+              12,
+              5
+            ]
+          }
+        ],
+        "nodes": {
+          "mergetree-insert": {
+            "tier": "clients",
+            "x": 1,
+            "y": 1
+          },
+          "mergetree-result": {
+            "tier": "clients",
+            "x": 1,
+            "y": 5
+          },
+          "mergetree-host": {
+            "tier": "host",
+            "x": 2,
+            "y": 2
+          },
+          "mergetree-data": {
+            "tier": "host",
+            "x": 8,
+            "y": 2
+          },
+          "mergetree-server": {
+            "tier": "process",
+            "x": 2,
+            "y": 2
+          },
+          "mergetree-merge": {
+            "tier": "process",
+            "x": 6,
+            "y": 2
+          },
+          "mergetree-system": {
+            "tier": "process",
+            "x": 10,
+            "y": 2
+          }
+        },
+        "groups": [
+          {
+            "kind": "datacenter",
+            "label": "Self-managed servers",
+            "provider": "onprem",
+            "tier": [
+              "host",
+              "process"
+            ],
+            "nodes": [
+              "mergetree-host",
+              "mergetree-server",
+              "mergetree-data",
+              "mergetree-merge",
+              "mergetree-system"
+            ]
+          },
+          {
+            "kind": "nodegroup",
+            "label": "Self-hosted Linux server",
+            "tier": [
+              "host",
+              "process"
+            ],
+            "nodes": [
+              "mergetree-host",
+              "mergetree-server",
+              "mergetree-merge",
+              "mergetree-data",
+              "mergetree-system"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "aws-ec2-mergetree",
+      "label": "AWS（ClickHouse on EC2・Amazon EBS）",
+      "description": "Example where a self-managed ClickHouse Server on EC2 performs MergeTree reads and background merges.",
+      "sources": [
+        {
+          "title": "Installing ClickHouse on Debian/Ubuntu",
+          "url": "https://clickhouse.com/docs/get-started/setup/self-managed/debian-ubuntu"
+        },
+        {
+          "title": "ClickHouse MergeTree",
+          "url": "https://clickhouse.com/docs/reference/engines/table-engines/mergetree-family/mergetree"
+        },
+        {
+          "title": "Attaching an Amazon EBS volume",
+          "url": "https://docs.aws.amazon.com/ebs/latest/userguide/ebs-attaching-volume.html"
+        }
+      ],
+      "tiers": [
+        {
+          "id": "entry",
+          "label": "SQL client",
+          "z": 0,
+          "size": [
+            5,
+            5
+          ]
+        },
+        {
+          "id": "process",
+          "label": "ClickHouse Server on EC2",
+          "z": 1,
+          "size": [
+            21,
+            5
+          ]
+        },
+        {
+          "id": "storage",
+          "label": "Data volume",
+          "z": 0,
+          "size": [
+            21,
+            4
+          ]
+        }
+      ],
+      "groups": [
+        {
+          "kind": "cloud",
+          "provider": "aws",
+          "label": "AWS account",
+          "tier": [
+            "process",
+            "storage"
+          ],
+          "nodes": [
+            "aws-ec2",
+            "aws-server",
+            "aws-merge",
+            "aws-ebs",
+            "aws-parts"
+          ]
+        },
+        {
+          "kind": "cluster",
+          "label": "Single EC2 instance",
+          "tier": "process",
+          "nodes": [
+            "aws-ec2",
+            "aws-server",
+            "aws-merge"
+          ]
+        }
+      ],
+      "nodes": {
+        "aws-client": {
+          "label": "clickhouse-client (ingestion and result display)",
+          "kind": "client",
+          "tier": "entry",
+          "x": 2,
+          "y": 2,
+          "realizes": [
+            "insert",
+            "result"
+          ],
+          "description": "Runs INSERT and SELECT from allowed sources.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-clickhouse-mergetree.md#§7"
+            }
+          ]
+        },
+        "aws-ec2": {
+          "label": "Amazon EC2（Linux）",
+          "svc": "ec2",
+          "kind": "host",
+          "tier": "process",
+          "x": 2,
+          "y": 2,
+          "description": "Runs the user-managed ClickHouse Server.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the EC2 physical infrastructure; the user manages the OS and instance."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-clickhouse-mergetree.md#§7"
+            }
+          ]
+        },
+        "aws-server": {
+          "label": "ClickHouse Server (SQL and MergeTree reads)",
+          "kind": "service",
+          "tier": "process",
+          "x": 9,
+          "y": 1.5,
+          "realizes": [
+            "planner",
+            "scan"
+          ],
+          "description": "Builds the query plan and reads the selected column data.",
+          "management": {
+            "type": "customer",
+            "scope": "The user manages ClickHouse configuration, updates, and access."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-clickhouse-mergetree.md#§7"
+            }
+          ]
+        },
+        "aws-merge": {
+          "label": "MergeTree background merge",
+          "kind": "worker",
+          "tier": "process",
+          "x": 16,
+          "y": 1.5,
+          "realizes": [
+            "merger"
+          ],
+          "description": "Merges immutable parts from the same month and writes the result as a new part.",
+          "management": {
+            "type": "customer",
+            "scope": "The user manages MergeTree configuration and operation."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-clickhouse-mergetree.md#§7"
+            }
+          ]
+        },
+        "aws-ebs": {
+          "label": "Amazon EBS (data volume)",
+          "svc": "ebs",
+          "kind": "db",
+          "tier": "storage",
+          "x": 3,
+          "y": 1.5,
+          "description": "Block device that stores the ClickHouse data directory.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the EBS infrastructure; the user manages volumes and backups."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-clickhouse-mergetree.md#§7"
+            }
+          ]
+        },
+        "aws-parts": {
+          "label": "MergeTree data parts on EBS",
+          "kind": "file",
+          "tier": "storage",
+          "x": 12,
+          "y": 1.5,
+          "realizes": [
+            "partition",
+            "parts",
+            "granules"
+          ],
+          "description": "Holds monthly parts, each part's column files, the sparse primary index, and marks.",
+          "management": {
+            "type": "customer",
+            "scope": "The user manages data, permissions, and recovery."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-clickhouse-mergetree.md#§7"
+            }
+          ]
+        }
+      },
+      "links": [
+        {
+          "id": "aws-run",
+          "from": "aws-ec2",
+          "to": "aws-server",
+          "label": "Start ClickHouse Server"
+        },
+        {
+          "id": "aws-attach",
+          "from": "aws-ec2",
+          "to": "aws-ebs",
+          "label": "Mount data volume"
+        },
+        {
+          "id": "aws-insert",
+          "from": "aws-client",
+          "to": "aws-server",
+          "label": "Send INSERT batches",
+          "realizes": [
+            "store"
+          ],
+          "replace": true
+        },
+        {
+          "id": "aws-write",
+          "from": "aws-server",
+          "to": "aws-parts",
+          "label": "Create monthly parts",
+          "realizes": [
+            "store",
+            "sort"
+          ],
+          "replace": true
+        },
+        {
+          "id": "aws-select",
+          "from": "aws-client",
+          "to": "aws-server",
+          "label": "Send SELECT and EXPLAIN"
+        }
+      ],
+      "layout2d": {
+        "tiers": [
+          {
+            "id": "diagram",
+            "label": "ClickHouse on EC2",
+            "z": 0,
+            "size": [
+              22,
+              12
+            ]
+          }
+        ],
+        "nodes": {
+          "aws-client": {
+            "tier": "diagram",
+            "x": 1,
+            "y": 3
+          },
+          "aws-ec2": {
+            "tier": "diagram",
+            "x": 7,
+            "y": 2
+          },
+          "aws-server": {
+            "tier": "diagram",
+            "x": 7,
+            "y": 6
+          },
+          "aws-merge": {
+            "tier": "diagram",
+            "x": 12,
+            "y": 6
+          },
+          "aws-ebs": {
+            "tier": "diagram",
+            "x": 17,
+            "y": 2
+          },
+          "aws-parts": {
+            "tier": "diagram",
+            "x": 17,
+            "y": 6
+          }
+        },
+        "groups": [
+          {
+            "kind": "cloud",
+            "label": "AWS account",
+            "provider": "aws",
+            "tier": [
+              "diagram"
+            ],
+            "x0": 4,
+            "y0": -0.5,
+            "x1": 20.5,
+            "y1": 10,
+            "nodes": [
+              "aws-ec2",
+              "aws-server",
+              "aws-merge",
+              "aws-ebs",
+              "aws-parts"
+            ]
+          },
+          {
+            "kind": "vpc",
+            "label": "User VPC for EC2",
+            "provider": "aws",
+            "tier": [
+              "diagram"
+            ],
+            "x0": 4.5,
+            "y0": -0.1,
+            "x1": 14.7,
+            "y1": 8.5,
+            "nodes": [
+              "aws-ec2",
+              "aws-server",
+              "aws-merge"
+            ]
+          },
+          {
+            "kind": "nodegroup",
+            "label": "Single EC2 instance",
+            "tier": [
+              "diagram"
+            ],
+            "x0": 4.7,
+            "y0": 0.1,
+            "x1": 14.5,
+            "y1": 8.3,
+            "nodes": [
+              "aws-ec2",
+              "aws-server",
+              "aws-merge"
+            ]
+          }
+        ]
+      },
+      "layout3d": {
+        "tiers": [
+          {
+            "id": "client",
+            "label": "SQL client",
+            "kind": "origin",
+            "z": 0,
+            "origin": [
+              -5,
+              0
+            ],
+            "size": [
+              3,
+              5
+            ]
+          },
+          {
+            "id": "platform",
+            "label": "EC2 and EBS",
+            "z": 0,
+            "size": [
+              12,
+              5
+            ]
+          },
+          {
+            "id": "process",
+            "label": "ClickHouse Server",
+            "z": 1,
+            "size": [
+              12,
+              5
+            ]
+          }
+        ],
+        "nodes": {
+          "aws-client": {
+            "tier": "client",
+            "x": 1,
+            "y": 2
+          },
+          "aws-ec2": {
+            "tier": "platform",
+            "x": 2,
+            "y": 2
+          },
+          "aws-ebs": {
+            "tier": "platform",
+            "x": 7,
+            "y": 2
+          },
+          "aws-parts": {
+            "tier": "platform",
+            "x": 11,
+            "y": 2
+          },
+          "aws-server": {
+            "tier": "process",
+            "x": 2,
+            "y": 2
+          },
+          "aws-merge": {
+            "tier": "process",
+            "x": 7,
+            "y": 2
+          }
+        },
+        "groups": [
+          {
+            "kind": "cloud",
+            "label": "AWS account",
+            "provider": "aws",
+            "tier": [
+              "platform",
+              "process"
+            ],
+            "nodes": [
+              "aws-ec2",
+              "aws-server",
+              "aws-merge",
+              "aws-ebs",
+              "aws-parts"
+            ]
+          },
+          {
+            "kind": "vpc",
+            "label": "User VPC for EC2",
+            "provider": "aws",
+            "tier": [
+              "platform",
+              "process"
+            ],
+            "nodes": [
+              "aws-ec2",
+              "aws-server",
+              "aws-merge"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

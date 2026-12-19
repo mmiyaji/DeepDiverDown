@@ -1,0 +1,988 @@
+{
+  "name": "Trino: Stages, Tasks, Splits, and Exchange",
+  "description": "Traces how a distributed SQL plan is divided into stages, how worker tasks process splits through drivers, and how stages pass data through exchanges.",
+  "reference": {
+    "objectives": [
+      "Distinguish Statement, Query, Stage, Task, Split, Driver, Operator, and Exchange.",
+      "Explain that a Stage is a unit of the plan and that Tasks are what actually execute.",
+      "Trace how Splits are the read unit for leaf Stages, while intermediate Stages read from Exchanges."
+    ],
+    "sources": [
+      {
+        "title": "Trino · Concepts",
+        "url": "https://trino.io/docs/current/overview/concepts.html"
+      },
+      {
+        "title": "Trino · EXPLAIN",
+        "url": "https://trino.io/docs/current/sql/explain.html"
+      },
+      {
+        "title": "Trino · Task properties",
+        "url": "https://trino.io/docs/current/admin/properties-task.html"
+      },
+      {
+        "title": "Trino · Query management properties",
+        "url": "https://trino.io/docs/current/admin/properties-query-management.html"
+      },
+      {
+        "title": "Trino · Cost-based optimizations",
+        "url": "https://trino.io/docs/current/optimizer/cost-based-optimizations.html"
+      },
+      {
+        "title": "Trino · Iceberg connector",
+        "url": "https://trino.io/docs/current/connector/iceberg.html"
+      }
+    ]
+  },
+  "sources": [
+    "docs/reference-trino-query-execution.md"
+  ],
+  "evidence": [
+    {
+      "type": "doc",
+      "ref": "docs/reference-trino-query-execution.md#§1"
+    }
+  ],
+  "tiers": [
+    {
+      "id": "flow",
+      "label": "From planning to execution",
+      "z": 0,
+      "size": [
+        30,
+        7
+      ]
+    }
+  ],
+  "nodes": {
+    "stmt": {
+      "label": "Client (statement)",
+      "kind": "client",
+      "tier": "flow",
+      "x": 0,
+      "y": 1.5,
+      "replicas": 2,
+      "description": "Sends a SQL statement. A Statement is the text of the SQL; a Query is the execution created by parsing it.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-trino-query-execution.md#§2"
+        }
+      ]
+    },
+    "plan": {
+      "label": "Distributed plan (tree of Stages)",
+      "kind": "file",
+      "tier": "flow",
+      "x": 5,
+      "y": 1.5,
+      "replicas": 2,
+      "description": "The root Stage collects the output of the other Stages. A Stage is a unit of the plan and does not run directly on Workers.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-trino-query-execution.md#§3"
+        }
+      ]
+    },
+    "sched": {
+      "label": "Coordinator scheduler",
+      "kind": "scheduler",
+      "tier": "flow",
+      "x": 10,
+      "y": 1.5,
+      "replicas": 1,
+      "description": "Divides Stages into Tasks and manages Split assignment. query.execution-policy changes the order in which Stages start.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-trino-query-execution.md#§4"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-trino-query-execution.md#§7"
+        }
+      ]
+    },
+    "connector": {
+      "label": "Connector",
+      "kind": "service",
+      "tier": "flow",
+      "x": 10,
+      "y": 5,
+      "replicas": 2,
+      "description": "Returns the list of Splits for the target table and reads the data for each Split.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-trino-query-execution.md#§4"
+        }
+      ]
+    },
+    "source": {
+      "label": "Data source",
+      "kind": "db",
+      "tier": "flow",
+      "x": 16,
+      "y": 5,
+      "replicas": 2,
+      "description": "External data read by the Connector. A Split is a portion of it.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-trino-query-execution.md#§4"
+        }
+      ]
+    },
+    "leaf": {
+      "label": "Leaf Stage Tasks",
+      "kind": "worker",
+      "tier": "flow",
+      "x": 16,
+      "y": 1.5,
+      "parallel": "N",
+      "description": "Processes Splits on a Worker, running multiple Drivers in parallel.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-trino-query-execution.md#§5"
+        }
+      ]
+    },
+    "driver": {
+      "label": "Drivers and Operators",
+      "kind": "worker",
+      "tier": "flow",
+      "x": 22,
+      "y": 5,
+      "parallel": "N",
+      "description": "A sequence of Operators (scan, filter, and so on). The smallest unit of parallelism, with one input and one output.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-trino-query-execution.md#§5"
+        }
+      ]
+    },
+    "exchange": {
+      "label": "Exchange (output buffer)",
+      "kind": "queue",
+      "tier": "flow",
+      "x": 22,
+      "y": 1.5,
+      "replicas": 2,
+      "description": "A Task writes its output to a buffer, and other Tasks read it with an exchange client.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-trino-query-execution.md#§6"
+        }
+      ]
+    },
+    "mid": {
+      "label": "Intermediate and root Stage Tasks",
+      "kind": "worker",
+      "tier": "flow",
+      "x": 27,
+      "y": 1.5,
+      "parallel": "N",
+      "description": "Read the output of other Stages to join and aggregate it; the root Stage assembles the final result.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-trino-query-execution.md#§3"
+        }
+      ]
+    }
+  },
+  "links": [
+    {
+      "id": "submit",
+      "from": "stmt",
+      "to": "plan",
+      "label": "Parse into a distributed plan",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-trino-query-execution.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "schedule",
+      "from": "plan",
+      "to": "sched",
+      "label": "Expand Stages into Tasks",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-trino-query-execution.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "list-splits",
+      "from": "sched",
+      "to": "connector",
+      "label": "Request the Split list",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-trino-query-execution.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "assign",
+      "from": "sched",
+      "to": "leaf",
+      "label": "Assign Splits to Tasks",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-trino-query-execution.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "read",
+      "from": "source",
+      "to": "leaf",
+      "label": "Read Split data",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-trino-query-execution.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "run",
+      "from": "leaf",
+      "to": "driver",
+      "label": "Run Drivers in parallel",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-trino-query-execution.md#§5"
+        }
+      ]
+    },
+    {
+      "id": "write-buffer",
+      "from": "leaf",
+      "to": "exchange",
+      "label": "Write output to the buffer",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-trino-query-execution.md#§6"
+        }
+      ]
+    },
+    {
+      "id": "exchange-read",
+      "from": "exchange",
+      "to": "mid",
+      "label": "Read with an exchange client",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-trino-query-execution.md#§6"
+        }
+      ]
+    },
+    {
+      "id": "result",
+      "from": "mid",
+      "to": "stmt",
+      "label": "Return the final result to the client",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-trino-query-execution.md#§3"
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "stages",
+      "label": "One query becomes Stages and Tasks",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-trino-query-execution.md#§3"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "submit",
+            "schedule"
+          ],
+          "note": "Parse the Statement into a distributed plan and expand the tree of Stages into Tasks."
+        },
+        {
+          "links": [
+            "list-splits",
+            "assign"
+          ],
+          "note": "Request the Split list from the Connector and assign Splits to leaf Stage Tasks."
+        },
+        {
+          "links": [
+            "read",
+            "run"
+          ],
+          "note": "Tasks read Splits and process them with the Operators inside Drivers."
+        },
+        {
+          "links": [
+            "write-buffer",
+            "exchange-read"
+          ],
+          "note": "Output is written to a buffer, and Tasks in the next Stage read it through the Exchange."
+        },
+        {
+          "links": [
+            "result"
+          ],
+          "note": "The root Stage's output becomes the final result and is returned to the client."
+        }
+      ]
+    }
+  ],
+  "unknowns": [
+    {
+      "id": "UNK-01",
+      "text": "The sources reviewed do not describe how split counts are determined, the details of split assignment, or automatic driver-count tuning.",
+      "refs": [
+        "sched",
+        "driver"
+      ]
+    }
+  ],
+  "gates": {
+    "maxDrift": 0,
+    "maxHigh": 1
+  },
+  "implementations": [
+    {
+      "id": "trino-iceberg",
+      "label": "Trino on EKS with Glue Catalog and S3",
+      "description": "Example configuration that runs the Trino Coordinator and Workers on EC2 nodes in EKS and reads Iceberg tables stored in S3 via the Glue Data Catalog.",
+      "sources": [
+        {
+          "title": "Trino · Concepts",
+          "url": "https://trino.io/docs/current/overview/concepts.html"
+        },
+        {
+          "title": "Trino · Iceberg connector",
+          "url": "https://trino.io/docs/current/connector/iceberg.html"
+        },
+        {
+          "title": "Trino file system support",
+          "url": "https://trino.io/docs/current/object-storage/file-system-s3.html"
+        },
+        {
+          "title": "Trino on Kubernetes with Helm",
+          "url": "https://trino.io/docs/current/installation/kubernetes.html"
+        },
+        {
+          "title": "Amazon EKS managed node groups",
+          "url": "https://docs.aws.amazon.com/eks/latest/userguide/managed-node-groups.html"
+        },
+        {
+          "title": "IAM roles for service accounts",
+          "url": "https://docs.aws.amazon.com/eks/latest/userguide/iam-roles-for-service-accounts.html"
+        }
+      ],
+      "tiers": [
+        {
+          "id": "entry",
+          "label": "Users",
+          "kind": "origin",
+          "z": 2,
+          "size": [
+            18,
+            3
+          ]
+        },
+        {
+          "id": "control-plane",
+          "label": "AWS management and authentication",
+          "z": 1,
+          "size": [
+            18,
+            3
+          ]
+        },
+        {
+          "id": "processing",
+          "label": "Trino runtime on EKS",
+          "z": 0,
+          "size": [
+            18,
+            3
+          ]
+        },
+        {
+          "id": "storage",
+          "label": "Table storage",
+          "z": -1,
+          "size": [
+            18,
+            3
+          ]
+        }
+      ],
+      "nodes": {
+        "trino-iceberg-client": {
+          "label": "Trino CLI",
+          "kind": "client",
+          "tier": "entry",
+          "x": 1,
+          "y": 1.5,
+          "realizes": [
+            "stmt"
+          ],
+          "description": "Sends SQL and retrieves results.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-trino-query-execution.md#§8"
+            }
+          ]
+        },
+        "trino-iceberg-coordinator": {
+          "label": "Trino Coordinator Pod",
+          "kind": "service",
+          "tier": "processing",
+          "x": 3,
+          "y": 1.5,
+          "realizes": [
+            "plan",
+            "sched",
+            "connector"
+          ],
+          "description": "The Coordinator uses the Iceberg connector and catalog configuration to query Glue and plan distributed queries.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-trino-query-execution.md#§8"
+            }
+          ],
+          "management": {
+            "type": "customer",
+            "scope": "The customer manages Trino, the catalog configuration, and SQL access."
+          }
+        },
+        "trino-iceberg-workers": {
+          "label": "Trino Worker Pods",
+          "kind": "worker",
+          "tier": "processing",
+          "x": 9,
+          "y": 1.5,
+          "realizes": [
+            "leaf",
+            "driver",
+            "exchange",
+            "mid",
+            "connector"
+          ],
+          "description": "Worker pods on EC2 nodes read S3 files in parallel and aggregate the data.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-trino-query-execution.md#§8"
+            }
+          ],
+          "management": {
+            "type": "customer",
+            "scope": "The customer manages Trino deployment, capacity, and upgrades."
+          }
+        },
+        "trino-iceberg-data": {
+          "label": "S3 / Iceberg tables",
+          "kind": "db",
+          "tier": "storage",
+          "x": 9,
+          "y": 1.5,
+          "svc": "s3",
+          "realizes": [
+            "source"
+          ],
+          "description": "Stores the physical files referenced by snapshots.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-trino-query-execution.md#§8"
+            }
+          ],
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the S3 infrastructure; the user manages data and permissions."
+          }
+        },
+        "trino-iceberg-glue": {
+          "label": "AWS Glue Data Catalog",
+          "kind": "catalog",
+          "tier": "control-plane",
+          "x": 3,
+          "y": 1.5,
+          "description": "Provides the location of table metadata.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-trino-query-execution.md#§8"
+            }
+          ],
+          "svc": "glue",
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the Glue infrastructure, and the user manages the catalog and permissions."
+          }
+        },
+        "trino-iceberg-eks": {
+          "label": "Amazon EKS / Kubernetes API",
+          "svc": "eks",
+          "kind": "service",
+          "tier": "control-plane",
+          "x": 9,
+          "y": 1.5,
+          "description": "The Kubernetes control plane manages placement of Trino Pods.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-trino-query-execution.md#§8"
+            }
+          ],
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the control plane; the customer uses the Kubernetes API and manages cluster configuration."
+          }
+        },
+        "trino-iceberg-ec2": {
+          "label": "EC2 / EKS node group",
+          "svc": "ec2",
+          "kind": "host",
+          "tier": "processing",
+          "x": 15,
+          "y": 1.5,
+          "description": "EC2 instances in a managed node group run the Coordinator and Worker Pods.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-trino-query-execution.md#§8"
+            }
+          ],
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the EC2 infrastructure; the customer manages node groups and updates."
+          }
+        },
+        "trino-iceberg-iam": {
+          "label": "IAM / Pod roles",
+          "svc": "iam",
+          "kind": "policy",
+          "tier": "control-plane",
+          "x": 15,
+          "y": 1.5,
+          "description": "Grants access to Glue and S3 through IAM roles mapped to service accounts.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-trino-query-execution.md#§8"
+            }
+          ],
+          "management": {
+            "type": "customer",
+            "scope": "The customer configures service accounts and IAM roles and policies."
+          }
+        }
+      },
+      "links": [
+        {
+          "id": "trino-host-coordinator",
+          "from": "trino-iceberg-ec2",
+          "to": "trino-iceberg-coordinator",
+          "label": "Run the coordinator pod"
+        },
+        {
+          "id": "trino-glue",
+          "from": "trino-iceberg-coordinator",
+          "to": "trino-iceberg-glue",
+          "label": "Fetch table metadata",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-trino-query-execution.md#§8"
+            }
+          ]
+        },
+        {
+          "id": "trino-eks-schedule",
+          "from": "trino-iceberg-eks",
+          "to": "trino-iceberg-workers",
+          "label": "Schedule Worker Pods",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-trino-query-execution.md#§8"
+            }
+          ]
+        },
+        {
+          "id": "trino-ec2-runtime",
+          "from": "trino-iceberg-ec2",
+          "to": "trino-iceberg-workers",
+          "label": "Run Pod",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-trino-query-execution.md#§8"
+            }
+          ]
+        },
+        {
+          "id": "trino-iam-role",
+          "from": "trino-iceberg-iam",
+          "to": "trino-iceberg-coordinator",
+          "label": "Grant AWS access",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-trino-query-execution.md#§8"
+            }
+          ]
+        },
+        {
+          "id": "trino-iam-workers",
+          "from": "trino-iceberg-iam",
+          "to": "trino-iceberg-workers",
+          "label": "Grant S3 read permissions",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-trino-query-execution.md#§8"
+            }
+          ]
+        }
+      ],
+      "groups": [
+        {
+          "kind": "cloud",
+          "label": "AWS account",
+          "provider": "aws",
+          "tier": [
+            "control-plane",
+            "processing",
+            "storage"
+          ],
+          "nodes": [
+            "trino-iceberg-glue",
+            "trino-iceberg-eks",
+            "trino-iceberg-iam",
+            "trino-iceberg-coordinator",
+            "trino-iceberg-workers",
+            "trino-iceberg-ec2",
+            "trino-iceberg-data"
+          ]
+        },
+        {
+          "kind": "cluster",
+          "label": "EKS cluster / Trino",
+          "tier": [
+            "processing"
+          ],
+          "nodes": [
+            "trino-iceberg-coordinator",
+            "trino-iceberg-workers",
+            "trino-iceberg-ec2"
+          ]
+        }
+      ],
+      "layout2d": {
+        "tiers": [
+          {
+            "id": "diagram",
+            "label": "Trino on AWS",
+            "z": 0,
+            "size": [
+              25,
+              13
+            ]
+          }
+        ],
+        "nodes": {
+          "trino-iceberg-client": {
+            "tier": "diagram",
+            "x": 1,
+            "y": 2
+          },
+          "trino-iceberg-eks": {
+            "tier": "diagram",
+            "x": 4.5,
+            "y": 2
+          },
+          "trino-iceberg-ec2": {
+            "tier": "diagram",
+            "x": 11,
+            "y": 2
+          },
+          "trino-iceberg-coordinator": {
+            "tier": "diagram",
+            "x": 9,
+            "y": 6
+          },
+          "trino-iceberg-workers": {
+            "tier": "diagram",
+            "x": 13,
+            "y": 6
+          },
+          "trino-iceberg-iam": {
+            "tier": "diagram",
+            "x": 7,
+            "y": 10
+          },
+          "trino-iceberg-glue": {
+            "tier": "diagram",
+            "x": 19,
+            "y": 3
+          },
+          "trino-iceberg-data": {
+            "tier": "diagram",
+            "x": 19,
+            "y": 8
+          }
+        },
+        "groups": [
+          {
+            "kind": "cloud",
+            "label": "AWS account",
+            "provider": "aws",
+            "tier": [
+              "diagram"
+            ],
+            "x0": 2.8,
+            "y0": -0.3,
+            "x1": 22,
+            "y1": 12,
+            "nodes": [
+              "trino-iceberg-eks",
+              "trino-iceberg-ec2",
+              "trino-iceberg-coordinator",
+              "trino-iceberg-workers",
+              "trino-iceberg-iam",
+              "trino-iceberg-glue",
+              "trino-iceberg-data"
+            ]
+          },
+          {
+            "kind": "vpc",
+            "label": "Customer VPC for EKS workers",
+            "provider": "aws",
+            "tier": [
+              "diagram"
+            ],
+            "x0": 6.8,
+            "y0": 0.7,
+            "x1": 15.5,
+            "y1": 8.5,
+            "nodes": [
+              "trino-iceberg-ec2",
+              "trino-iceberg-coordinator",
+              "trino-iceberg-workers"
+            ]
+          },
+          {
+            "kind": "cluster",
+            "label": "EKS cluster (worker side)",
+            "provider": "k8s",
+            "tier": [
+              "diagram"
+            ],
+            "x0": 6.8,
+            "y0": 0.7,
+            "x1": 15.5,
+            "y1": 8.5,
+            "nodes": [
+              "trino-iceberg-ec2",
+              "trino-iceberg-coordinator",
+              "trino-iceberg-workers"
+            ]
+          },
+          {
+            "kind": "namespace",
+            "label": "Trino namespace",
+            "provider": "k8s",
+            "tier": [
+              "diagram"
+            ],
+            "x0": 6.8,
+            "y0": 4.2,
+            "x1": 15.5,
+            "y1": 8.5,
+            "nodes": [
+              "trino-iceberg-coordinator",
+              "trino-iceberg-workers"
+            ]
+          }
+        ]
+      },
+      "layout3d": {
+        "tiers": [
+          {
+            "id": "client",
+            "label": "Trino CLI",
+            "kind": "origin",
+            "z": 0,
+            "origin": [
+              -5,
+              0
+            ],
+            "size": [
+              3,
+              5
+            ]
+          },
+          {
+            "id": "platform",
+            "label": "EKS compute nodes",
+            "z": 0,
+            "size": [
+              10,
+              5
+            ]
+          },
+          {
+            "id": "pods",
+            "label": "Trino Pods",
+            "z": 1,
+            "size": [
+              10,
+              5
+            ]
+          },
+          {
+            "id": "services",
+            "label": "AWS managed services",
+            "z": 0,
+            "origin": [
+              14,
+              0
+            ],
+            "size": [
+              16,
+              5
+            ]
+          }
+        ],
+        "nodes": {
+          "trino-iceberg-client": {
+            "tier": "client",
+            "x": 1,
+            "y": 2
+          },
+          "trino-iceberg-ec2": {
+            "tier": "platform",
+            "x": 5,
+            "y": 2
+          },
+          "trino-iceberg-coordinator": {
+            "tier": "pods",
+            "x": 2,
+            "y": 2
+          },
+          "trino-iceberg-workers": {
+            "tier": "pods",
+            "x": 7,
+            "y": 2
+          },
+          "trino-iceberg-eks": {
+            "tier": "services",
+            "x": 2,
+            "y": 2
+          },
+          "trino-iceberg-iam": {
+            "tier": "services",
+            "x": 6,
+            "y": 2
+          },
+          "trino-iceberg-glue": {
+            "tier": "services",
+            "x": 10,
+            "y": 2
+          },
+          "trino-iceberg-data": {
+            "tier": "services",
+            "x": 14,
+            "y": 2
+          }
+        },
+        "groups": [
+          {
+            "kind": "cloud",
+            "label": "AWS account",
+            "provider": "aws",
+            "tier": [
+              "platform",
+              "pods",
+              "services"
+            ],
+            "nodes": [
+              "trino-iceberg-eks",
+              "trino-iceberg-ec2",
+              "trino-iceberg-coordinator",
+              "trino-iceberg-workers",
+              "trino-iceberg-iam",
+              "trino-iceberg-glue",
+              "trino-iceberg-data"
+            ]
+          },
+          {
+            "kind": "vpc",
+            "label": "Customer VPC for EKS workers",
+            "provider": "aws",
+            "tier": [
+              "platform",
+              "pods"
+            ],
+            "nodes": [
+              "trino-iceberg-ec2",
+              "trino-iceberg-coordinator",
+              "trino-iceberg-workers"
+            ]
+          },
+          {
+            "kind": "cluster",
+            "label": "EKS cluster (worker side)",
+            "provider": "k8s",
+            "tier": [
+              "platform",
+              "pods"
+            ],
+            "nodes": [
+              "trino-iceberg-ec2",
+              "trino-iceberg-coordinator",
+              "trino-iceberg-workers"
+            ]
+          },
+          {
+            "kind": "namespace",
+            "label": "Trino namespace",
+            "provider": "k8s",
+            "tier": [
+              "pods"
+            ],
+            "nodes": [
+              "trino-iceberg-coordinator",
+              "trino-iceberg-workers"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

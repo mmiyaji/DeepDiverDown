@@ -1,0 +1,769 @@
+{
+  "name": "PostgreSQL: Handoff from Snapshot to Change Streaming",
+  "description": "Traces the conditions for moving from the initial copy to the change stream, using a snapshot and a streaming start position that correspond to the same boundary.",
+  "parent": {
+    "model": "postgresql",
+    "node": "subscriber"
+  },
+  "reference": {
+    "objectives": [
+      "Explain how the visibility of the initial copy corresponds to the start position of change streaming.",
+      "Confirm the conditions under which a snapshot can be passed to a separate SQL transaction.",
+      "Explain why the same logical slot is used after the copy completes."
+    ],
+    "sources": [
+      {
+        "title": "PostgreSQL 18 Exported Snapshots",
+        "url": "https://www.postgresql.org/docs/18/logicaldecoding-explanation.html#LOGICALDECODING-EXPORTED-SNAPSHOTS"
+      },
+      {
+        "title": "PostgreSQL 18 Streaming Replication Protocol",
+        "url": "https://www.postgresql.org/docs/18/protocol-replication.html"
+      },
+      {
+        "title": "PostgreSQL 18 SET TRANSACTION",
+        "url": "https://www.postgresql.org/docs/18/sql-set-transaction.html"
+      }
+    ]
+  },
+  "sources": [
+    "docs/reference-postgresql-snapshot-handoff.md"
+  ],
+  "evidence": [
+    {
+      "type": "doc",
+      "ref": "docs/reference-postgresql-snapshot-handoff.md#§1"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-postgresql-snapshot-handoff.md#§6"
+    }
+  ],
+  "tiers": [
+    {
+      "id": "flow",
+      "label": "From initial copy to change streaming",
+      "z": 0,
+      "size": [
+        27,
+        13
+      ]
+    }
+  ],
+  "nodes": {
+    "boundary": {
+      "label": "Copy/stream boundary",
+      "kind": "service",
+      "tier": "flow",
+      "x": 9,
+      "y": 2,
+      "description": "Establishes the visibility for reading tables and the start position for change streaming together.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-postgresql-snapshot-handoff.md#§2"
+        }
+      ]
+    },
+    "controller": {
+      "label": "Ingestion control",
+      "kind": "workflow",
+      "tier": "flow",
+      "x": 18,
+      "y": 2,
+      "description": "Passes the snapshot identifier to the initial copy and starts change streaming after it completes.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-postgresql-snapshot-handoff.md#§4"
+        }
+      ]
+    },
+    "rows": {
+      "label": "Table to copy",
+      "kind": "table",
+      "tier": "flow",
+      "x": 2,
+      "y": 6,
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-postgresql-snapshot-handoff.md#§3"
+        }
+      ]
+    },
+    "read-session": {
+      "label": "Initial copy read session",
+      "kind": "worker",
+      "tier": "flow",
+      "x": 9,
+      "y": 6,
+      "description": "Imports the specified visibility before reading data.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-postgresql-snapshot-handoff.md#§3"
+        }
+      ]
+    },
+    "copy-client": {
+      "label": "Initial copy client",
+      "kind": "client",
+      "tier": "flow",
+      "x": 18,
+      "y": 6,
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-postgresql-snapshot-handoff.md#§3"
+        }
+      ]
+    },
+    "log": {
+      "label": "Change log",
+      "kind": "file",
+      "tier": "flow",
+      "x": 2,
+      "y": 11,
+      "description": "Retains changes after the initial copy boundary so they can be streamed.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-postgresql-snapshot-handoff.md#§4"
+        }
+      ]
+    },
+    "stream": {
+      "label": "Change streaming",
+      "kind": "service",
+      "tier": "flow",
+      "x": 9,
+      "y": 11,
+      "description": "Streams changes from the retained log using the same initial boundary.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-postgresql-snapshot-handoff.md#§4"
+        }
+      ]
+    },
+    "output": {
+      "label": "Ingested data storage",
+      "kind": "file",
+      "tier": "flow",
+      "x": 24,
+      "y": 9,
+      "description": "Stores the initial copy and the subsequent change data.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-postgresql-snapshot-handoff.md#§4"
+        }
+      ]
+    }
+  },
+  "links": [
+    {
+      "id": "establish",
+      "from": "controller",
+      "to": "boundary",
+      "label": "Establish initial boundary",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-postgresql-snapshot-handoff.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "return-boundary",
+      "from": "boundary",
+      "to": "controller",
+      "label": "Return identifier and start position",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-postgresql-snapshot-handoff.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "share",
+      "from": "controller",
+      "to": "copy-client",
+      "label": "Pass snapshot identifier",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-postgresql-snapshot-handoff.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "import",
+      "from": "copy-client",
+      "to": "read-session",
+      "label": "Import before reading",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-postgresql-snapshot-handoff.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "read-table",
+      "from": "rows",
+      "to": "read-session",
+      "label": "Read rows visible in snapshot",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-postgresql-snapshot-handoff.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "copy-rows",
+      "from": "read-session",
+      "to": "copy-client",
+      "label": "Return initial data",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-postgresql-snapshot-handoff.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "save-base",
+      "from": "copy-client",
+      "to": "output",
+      "label": "Save initial copy",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-postgresql-snapshot-handoff.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "copy-complete",
+      "from": "copy-client",
+      "to": "controller",
+      "label": "Report copy completion",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-postgresql-snapshot-handoff.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "begin-stream",
+      "from": "controller",
+      "to": "stream",
+      "label": "Request streaming from corresponding position",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-postgresql-snapshot-handoff.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "read-changes",
+      "from": "log",
+      "to": "stream",
+      "label": "Read retained changes",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-postgresql-snapshot-handoff.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "push-changes",
+      "from": "stream",
+      "to": "controller",
+      "label": "Stream committed changes",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-postgresql-snapshot-handoff.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "save-changes",
+      "from": "controller",
+      "to": "output",
+      "label": "Save change data",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-postgresql-snapshot-handoff.md#§4"
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "copy-to-stream",
+      "label": "Establish boundary, copy, and stream changes",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-postgresql-snapshot-handoff.md#§2"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-postgresql-snapshot-handoff.md#§3"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-postgresql-snapshot-handoff.md#§4"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "establish",
+            "return-boundary"
+          ],
+          "note": "Establish the initial copy's visibility and the streaming start position together."
+        },
+        {
+          "links": [
+            "share",
+            "import",
+            "read-table",
+            "copy-rows",
+            "save-base"
+          ],
+          "note": "While the identifier is valid, pass it to a separate read transaction and save the target rows."
+        },
+        {
+          "links": [
+            "copy-complete",
+            "begin-stream",
+            "read-changes",
+            "push-changes",
+            "save-changes"
+          ],
+          "note": "Confirm the initial copy has completed, then receive changes from the corresponding position."
+        }
+      ]
+    },
+    {
+      "id": "expired-snapshot",
+      "label": "Snapshot identifier expires before import",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-postgresql-snapshot-handoff.md#§3"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "establish",
+            "return-boundary"
+          ],
+          "note": "After the identifier is obtained, the issuing connection closes before the reader imports it."
+        },
+        {
+          "links": [
+            "share",
+            "import"
+          ],
+          "note": "Import with the stale identifier fails. Re-establish the copy and streaming position pair."
+        }
+      ]
+    }
+  ],
+  "unknowns": [
+    {
+      "id": "unverified",
+      "text": "Behavior on real systems, initial copy duration, and required log capacity are unverified.",
+      "refs": [
+        "read-table",
+        "read-changes"
+      ]
+    }
+  ],
+  "implementations": [
+    {
+      "id": "onprem",
+      "label": "PostgreSQL 18, pg_dump, and logical streaming client",
+      "description": "pg_dump on a separate Linux host retrieves the initial data from a self-managed PostgreSQL 18 host. An ingestion program on that same host receives the corresponding changes over a libpq replication connection.",
+      "sources": [
+        {
+          "title": "PostgreSQL 18 Exported Snapshots",
+          "url": "https://www.postgresql.org/docs/18/logicaldecoding-explanation.html#LOGICALDECODING-EXPORTED-SNAPSHOTS"
+        },
+        {
+          "title": "PostgreSQL 18 Streaming Replication Protocol",
+          "url": "https://www.postgresql.org/docs/18/protocol-replication.html"
+        },
+        {
+          "title": "PostgreSQL 18 SET TRANSACTION",
+          "url": "https://www.postgresql.org/docs/18/sql-set-transaction.html"
+        },
+        {
+          "title": "PostgreSQL 18 pg_dump",
+          "url": "https://www.postgresql.org/docs/18/app-pgdump.html"
+        },
+        {
+          "title": "PostgreSQL 18 libpq Connection Control",
+          "url": "https://www.postgresql.org/docs/18/libpq-connect.html"
+        },
+        {
+          "title": "PostgreSQL 18 Logical Streaming Replication Protocol",
+          "url": "https://www.postgresql.org/docs/18/protocol-logical-replication.html"
+        },
+        {
+          "title": "PostgreSQL 18 Logical Replication Security",
+          "url": "https://www.postgresql.org/docs/18/logical-replication-security.html"
+        },
+        {
+          "title": "PostgreSQL 18 pg_hba.conf",
+          "url": "https://www.postgresql.org/docs/18/auth-pg-hba-conf.html"
+        },
+        {
+          "title": "PostgreSQL 18 Password Authentication",
+          "url": "https://www.postgresql.org/docs/18/auth-password.html"
+        },
+        {
+          "title": "PostgreSQL 18 Replication Slots",
+          "url": "https://www.postgresql.org/docs/18/view-pg-replication-slots.html"
+        }
+      ],
+      "tiers": [
+        {
+          "id": "diagram",
+          "label": "Ingestion between self-managed Linux hosts",
+          "z": 0,
+          "size": [
+            34,
+            17
+          ]
+        }
+      ],
+      "nodes": {
+        "ex-slot": {
+          "label": "WAL sender slot creation",
+          "kind": "service",
+          "tier": "diagram",
+          "x": 11.5,
+          "y": 3,
+          "realizes": [
+            "boundary"
+          ],
+          "description": "Includes snapshot_name and consistent_point in the CREATE_REPLICATION_SLOT result.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-postgresql-snapshot-handoff.md#§5"
+            }
+          ]
+        },
+        "ex-table": {
+          "label": "PostgreSQL orders table",
+          "kind": "table",
+          "tier": "diagram",
+          "x": 4,
+          "y": 8,
+          "realizes": [
+            "rows"
+          ],
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-postgresql-snapshot-handoff.md#§5"
+            }
+          ]
+        },
+        "ex-backend": {
+          "label": "SQL backend",
+          "kind": "worker",
+          "tier": "diagram",
+          "x": 11.5,
+          "y": 8,
+          "realizes": [
+            "read-session"
+          ],
+          "description": "A transaction on an SQL connection uses the exported snapshot.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-postgresql-snapshot-handoff.md#§5"
+            }
+          ]
+        },
+        "ex-wal": {
+          "label": "PGDATA/pg_wal",
+          "kind": "file",
+          "tier": "diagram",
+          "x": 4,
+          "y": 13,
+          "realizes": [
+            "log"
+          ],
+          "description": "Retains the WAL that the logical slot needs to read.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-postgresql-snapshot-handoff.md#§5"
+            }
+          ]
+        },
+        "ex-sender": {
+          "label": "WAL sender and pgoutput",
+          "kind": "service",
+          "tier": "diagram",
+          "x": 11.5,
+          "y": 13,
+          "realizes": [
+            "stream"
+          ],
+          "description": "Processes START_REPLICATION on the connection that created the slot and streams only what the publication covers.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-postgresql-snapshot-handoff.md#§5"
+            }
+          ]
+        },
+        "ex-app": {
+          "label": "libpq ingestion program",
+          "kind": "workflow",
+          "tier": "diagram",
+          "x": 22,
+          "y": 3,
+          "realizes": [
+            "controller"
+          ],
+          "description": "Keeps the replication connection open and receives changes through the same slot after the initial dump.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-postgresql-snapshot-handoff.md#§5"
+            }
+          ]
+        },
+        "ex-dump": {
+          "label": "pg_dump",
+          "kind": "client",
+          "tier": "diagram",
+          "x": 22,
+          "y": 8,
+          "realizes": [
+            "copy-client"
+          ],
+          "description": "Imports the visibility specified by --snapshot into a separate SQL connection.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-postgresql-snapshot-handoff.md#§5"
+            }
+          ]
+        },
+        "ex-files": {
+          "label": "Dump and change data files",
+          "kind": "file",
+          "tier": "diagram",
+          "x": 29.5,
+          "y": 11,
+          "realizes": [
+            "output"
+          ],
+          "description": "Stores the dump, the corresponding slot name and start position, and the change data on the ingestion host's persistent storage.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-postgresql-snapshot-handoff.md#§5"
+            }
+          ]
+        }
+      },
+      "groups": [
+        {
+          "kind": "datacenter",
+          "provider": "onprem",
+          "label": "Self-managed Linux DB host",
+          "tier": "diagram",
+          "x0": 0.25,
+          "y0": 0.25,
+          "x1": 15.6,
+          "y1": 16,
+          "nodes": [
+            "ex-slot",
+            "ex-table",
+            "ex-backend",
+            "ex-wal",
+            "ex-sender"
+          ]
+        },
+        {
+          "kind": "datacenter",
+          "provider": "onprem",
+          "label": "Self-managed Linux ingestion host",
+          "tier": "diagram",
+          "x0": 17.4,
+          "y0": 0.25,
+          "x1": 33.7,
+          "y1": 16,
+          "nodes": [
+            "ex-app",
+            "ex-dump",
+            "ex-files"
+          ]
+        }
+      ],
+      "layout2d": {
+        "tiers": [
+          {
+            "id": "diagram",
+            "label": "Ingestion between self-managed Linux hosts",
+            "z": 0,
+            "size": [
+              34,
+              17
+            ]
+          }
+        ],
+        "nodes": {},
+        "groups": [
+          {
+            "kind": "datacenter",
+            "provider": "onprem",
+            "label": "Self-managed Linux DB host",
+            "tier": "diagram",
+            "x0": 0.25,
+            "y0": 0.25,
+            "x1": 15.6,
+            "y1": 16,
+            "nodes": [
+              "ex-slot",
+              "ex-table",
+              "ex-backend",
+              "ex-wal",
+              "ex-sender"
+            ]
+          },
+          {
+            "kind": "datacenter",
+            "provider": "onprem",
+            "label": "Self-managed Linux ingestion host",
+            "tier": "diagram",
+            "x0": 17.4,
+            "y0": 0.25,
+            "x1": 33.7,
+            "y1": 16,
+            "nodes": [
+              "ex-app",
+              "ex-dump",
+              "ex-files"
+            ]
+          }
+        ]
+      },
+      "layout3d": {
+        "tiers": [
+          {
+            "id": "db",
+            "label": "PostgreSQL 18",
+            "z": 0,
+            "size": [
+              15,
+              14
+            ]
+          },
+          {
+            "id": "intake",
+            "label": "Ingestion and file storage",
+            "z": 0,
+            "origin": [
+              19,
+              0
+            ],
+            "size": [
+              15,
+              12
+            ]
+          }
+        ],
+        "nodes": {
+          "ex-slot": {
+            "tier": "db",
+            "x": 10,
+            "y": 2.5
+          },
+          "ex-table": {
+            "tier": "db",
+            "x": 3,
+            "y": 6.2
+          },
+          "ex-backend": {
+            "tier": "db",
+            "x": 9.6,
+            "y": 6.5
+          },
+          "ex-wal": {
+            "tier": "db",
+            "x": 3,
+            "y": 11.7
+          },
+          "ex-sender": {
+            "tier": "db",
+            "x": 10.2,
+            "y": 11.4
+          },
+          "ex-app": {
+            "tier": "intake",
+            "x": 3.3,
+            "y": 2
+          },
+          "ex-dump": {
+            "tier": "intake",
+            "x": 3.3,
+            "y": 7
+          },
+          "ex-files": {
+            "tier": "intake",
+            "x": 10,
+            "y": 8.5
+          }
+        },
+        "groups": [
+          {
+            "kind": "datacenter",
+            "provider": "onprem",
+            "label": "Self-managed Linux DB host",
+            "tier": "db",
+            "nodes": [
+              "ex-slot",
+              "ex-table",
+              "ex-backend",
+              "ex-wal",
+              "ex-sender"
+            ]
+          },
+          {
+            "kind": "datacenter",
+            "provider": "onprem",
+            "label": "Self-managed Linux ingestion host",
+            "tier": "intake",
+            "nodes": [
+              "ex-app",
+              "ex-dump",
+              "ex-files"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

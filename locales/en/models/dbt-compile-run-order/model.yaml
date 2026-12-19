@@ -1,0 +1,775 @@
+{
+  "name": "dbt: Parsing, compilation, and execution order",
+  "description": "Parses the project, builds the dependency graph, and sends SQL for each model to the warehouse. The warehouse processes the data.",
+  "parent": {
+    "model": "dbt",
+    "node": "dag"
+  },
+  "reference": {
+    "objectives": [
+      "Follow how ref and source produce the manifest and dependency graph.",
+      "Distinguish the SQL dbt generates for different materializations.",
+      "Verify that dbt sends SQL and the warehouse processes rows."
+    ],
+    "sources": [
+      {
+        "title": "About dbt compile command",
+        "url": "https://docs.getdbt.com/reference/commands/compile"
+      },
+      {
+        "title": "Manifest JSON file",
+        "url": "https://docs.getdbt.com/reference/artifacts/manifest-json"
+      },
+      {
+        "title": "Materializations",
+        "url": "https://docs.getdbt.com/docs/build/materializations"
+      },
+      {
+        "title": "ref function",
+        "url": "https://docs.getdbt.com/reference/dbt-jinja-functions/ref"
+      }
+    ]
+  },
+  "sources": [
+    "docs/reference-dbt-compile-run-order.md"
+  ],
+  "evidence": [
+    {
+      "type": "doc",
+      "ref": "docs/reference-dbt-compile-run-order.md#§1"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-dbt-compile-run-order.md#§6"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-dbt-compile-run-order.md#§8"
+    }
+  ],
+  "tiers": [
+    {
+      "id": "dbt",
+      "label": "dbt control process",
+      "z": 1,
+      "size": [
+        24,
+        6
+      ]
+    },
+    {
+      "id": "wh",
+      "label": "Warehouse (SQL and data)",
+      "z": 0,
+      "size": [
+        24,
+        5
+      ]
+    }
+  ],
+  "nodes": {
+    "files": {
+      "label": "Model SQL and YAML",
+      "kind": "file",
+      "tier": "dbt",
+      "x": 1,
+      "y": 1,
+      "description": "Contains SELECT models, source declarations, tests, and materialization settings.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-dbt-compile-run-order.md#§2"
+        }
+      ]
+    },
+    "parser": {
+      "label": "Project parsing",
+      "kind": "worker",
+      "tier": "dbt",
+      "x": 5,
+      "y": 1,
+      "description": "Collects Jinja ref and source references. ref can reference seeds and snapshots as well as models.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-dbt-compile-run-order.md#§2"
+        }
+      ]
+    },
+    "manifest": {
+      "label": "manifest.json",
+      "kind": "file",
+      "tier": "dbt",
+      "x": 9,
+      "y": 1,
+      "description": "Artifact that stores nodes and dependencies from parsing.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-dbt-compile-run-order.md#§2"
+        }
+      ]
+    },
+    "graph": {
+      "label": "Dependency graph",
+      "kind": "service",
+      "tier": "dbt",
+      "x": 13,
+      "y": 1,
+      "description": "Builds a directed graph from ref and source references to determine execution order.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-dbt-compile-run-order.md#§2"
+        }
+      ]
+    },
+    "planner": {
+      "label": "Execution scheduling",
+      "kind": "worker",
+      "tier": "dbt",
+      "x": 17,
+      "y": 1,
+      "description": "Schedules selected nodes in dependency order and runs them in parallel up to the threads limit.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-dbt-compile-run-order.md#§3"
+        }
+      ]
+    },
+    "compiler": {
+      "label": "Model compilation",
+      "kind": "worker",
+      "tier": "dbt",
+      "x": 21,
+      "y": 1,
+      "description": "Expands Jinja and generates a SELECT, replacing ref with schema-qualified relation names.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-dbt-compile-run-order.md#§3"
+        }
+      ]
+    },
+    "adapter": {
+      "label": "Adapter and connection",
+      "kind": "service",
+      "tier": "dbt",
+      "x": 21,
+      "y": 4,
+      "description": "Builds the materialization’s DDL and DML and sends them to the warehouse.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-dbt-compile-run-order.md#§4"
+        }
+      ]
+    },
+    "engine": {
+      "label": "Warehouse SQL execution",
+      "kind": "service",
+      "tier": "wh",
+      "x": 17,
+      "y": 1.5,
+      "description": "Executes the received SQL, processes rows, and creates result tables.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-dbt-compile-run-order.md#§5"
+        }
+      ]
+    },
+    "upstream": {
+      "label": "Source and upstream model tables",
+      "kind": "db",
+      "tier": "wh",
+      "x": 8,
+      "y": 1.5,
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-dbt-compile-run-order.md#§5"
+        }
+      ]
+    },
+    "built": {
+      "label": "View and table models",
+      "kind": "db",
+      "tier": "wh",
+      "x": 1,
+      "y": 1.5,
+      "description": "A view stores only a definition; a table stores the SELECT result.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-dbt-compile-run-order.md#§5"
+        }
+      ]
+    }
+  },
+  "links": [
+    {
+      "id": "read-files",
+      "from": "files",
+      "to": "parser",
+      "label": "Load files",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-dbt-compile-run-order.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "write-manifest",
+      "from": "parser",
+      "to": "manifest",
+      "label": "Record parsing results",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-dbt-compile-run-order.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "build-graph",
+      "from": "manifest",
+      "to": "graph",
+      "label": "Build dependencies from references",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-dbt-compile-run-order.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "order",
+      "from": "graph",
+      "to": "planner",
+      "label": "Schedule in dependency order",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-dbt-compile-run-order.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "compile",
+      "from": "planner",
+      "to": "compiler",
+      "label": "Pass nodes in order",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-dbt-compile-run-order.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "submit",
+      "from": "compiler",
+      "to": "adapter",
+      "label": "Pass the SELECT",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-dbt-compile-run-order.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "send-sql",
+      "from": "adapter",
+      "to": "engine",
+      "label": "Send as a CREATE statement",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-dbt-compile-run-order.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "read-upstream",
+      "from": "upstream",
+      "to": "engine",
+      "label": "Read upstream rows",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-dbt-compile-run-order.md#§5"
+        }
+      ]
+    },
+    {
+      "id": "create-relation",
+      "from": "engine",
+      "to": "built",
+      "label": "Create views and tables",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-dbt-compile-run-order.md#§5"
+        }
+      ]
+    },
+    {
+      "id": "status",
+      "from": "engine",
+      "to": "planner",
+      "label": "Return success or failure",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-dbt-compile-run-order.md#§5"
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "dbt-run",
+      "label": "One dbt run",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-dbt-compile-run-order.md#§3"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "read-files",
+            "write-manifest",
+            "build-graph"
+          ],
+          "note": "Parses files and builds the manifest and dependency graph."
+        },
+        {
+          "links": [
+            "order",
+            "compile"
+          ],
+          "note": "Processes selected models in dependency order and generates a SELECT for each. Models with satisfied dependencies can run concurrently within the configured threads limit."
+        },
+        {
+          "links": [
+            "submit",
+            "send-sql",
+            "read-upstream",
+            "create-relation"
+          ],
+          "note": "Sends the corresponding materialization statements to the warehouse, which processes rows and creates relations."
+        },
+        {
+          "links": [
+            "status"
+          ],
+          "note": "Receives results and skips downstream models dependent on a failed model."
+        }
+      ]
+    }
+  ],
+  "unknowns": [
+    {
+      "id": "unverified",
+      "text": "Real-world runtime, the optimal threads setting, and warehouse costs have not been verified.",
+      "refs": [
+        "order",
+        "create-relation"
+      ]
+    }
+  ],
+  "implementations": [
+    {
+      "id": "core-postgres",
+      "label": "dbt Core in self-hosted CI with PostgreSQL",
+      "description": "Runs dbt Core on a self-hosted CI runner. dbt-postgres sends SQL to PostgreSQL, and the PostgreSQL server processes the rows.",
+      "sources": [
+        {
+          "title": "Connect Postgres to dbt",
+          "url": "https://docs.getdbt.com/docs/local/connect-data-platform/postgres-setup"
+        },
+        {
+          "title": "Manifest JSON file",
+          "url": "https://docs.getdbt.com/reference/artifacts/manifest-json"
+        },
+        {
+          "title": "Materializations",
+          "url": "https://docs.getdbt.com/docs/build/materializations"
+        },
+        {
+          "title": "About dbt compile command",
+          "url": "https://docs.getdbt.com/reference/commands/compile"
+        }
+      ],
+      "tiers": [
+        {
+          "id": "diagram",
+          "label": "CI runner and PostgreSQL",
+          "z": 0,
+          "size": [
+            26,
+            11
+          ]
+        }
+      ],
+      "nodes": {
+        "ci-files": {
+          "label": "Project checked out from Git",
+          "kind": "file",
+          "tier": "diagram",
+          "x": 2,
+          "y": 2,
+          "realizes": [
+            "files"
+          ],
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-dbt-compile-run-order.md#§7"
+            }
+          ]
+        },
+        "ci-dbt": {
+          "label": "dbt Core parsing and compilation",
+          "kind": "worker",
+          "tier": "diagram",
+          "x": 7,
+          "y": 2,
+          "realizes": [
+            "parser",
+            "graph",
+            "planner",
+            "compiler"
+          ],
+          "description": "dbt Core builds the manifest and generates SELECT statements in dependency order.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-dbt-compile-run-order.md#§7"
+            }
+          ]
+        },
+        "ci-manifest": {
+          "label": "target/manifest.json",
+          "kind": "file",
+          "tier": "diagram",
+          "x": 7,
+          "y": 5,
+          "realizes": [
+            "manifest"
+          ],
+          "description": "Writes the artifact to the target directory on the CI runner’s disk.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-dbt-compile-run-order.md#§7"
+            }
+          ]
+        },
+        "ci-adapter": {
+          "label": "dbt-postgres adapter",
+          "kind": "service",
+          "tier": "diagram",
+          "x": 12,
+          "y": 2,
+          "realizes": [
+            "adapter"
+          ],
+          "description": "Connects to the destination in profiles.yml and sends DDL and DML.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-dbt-compile-run-order.md#§7"
+            }
+          ]
+        },
+        "pg-engine": {
+          "label": "PostgreSQL server",
+          "svc": "postgresql:server",
+          "kind": "db",
+          "tier": "diagram",
+          "x": 19,
+          "y": 2,
+          "realizes": [
+            "engine"
+          ],
+          "description": "Executes the SQL it receives and processes rows.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-dbt-compile-run-order.md#§7"
+            }
+          ]
+        },
+        "pg-raw": {
+          "label": "raw and upstream schemas",
+          "kind": "db",
+          "tier": "diagram",
+          "x": 19,
+          "y": 6.5,
+          "realizes": [
+            "upstream"
+          ],
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-dbt-compile-run-order.md#§7"
+            }
+          ]
+        },
+        "pg-built": {
+          "label": "staging and mart schemas",
+          "kind": "db",
+          "tier": "diagram",
+          "x": 23,
+          "y": 6.5,
+          "realizes": [
+            "built"
+          ],
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-dbt-compile-run-order.md#§7"
+            }
+          ]
+        }
+      },
+      "links": [
+        {
+          "id": "ci-load",
+          "from": "ci-files",
+          "to": "ci-dbt",
+          "label": "Parse files",
+          "realizes": [
+            "read-files"
+          ],
+          "replace": true
+        },
+        {
+          "id": "ci-write",
+          "from": "ci-dbt",
+          "to": "ci-manifest",
+          "label": "Write the manifest",
+          "realizes": [
+            "write-manifest"
+          ],
+          "replace": true
+        },
+        {
+          "id": "ci-submit",
+          "from": "ci-dbt",
+          "to": "ci-adapter",
+          "label": "Pass the SELECT",
+          "realizes": [
+            "submit"
+          ],
+          "replace": true
+        },
+        {
+          "id": "ci-send",
+          "from": "ci-adapter",
+          "to": "pg-engine",
+          "label": "Submit SQL",
+          "realizes": [
+            "send-sql"
+          ],
+          "replace": true
+        },
+        {
+          "id": "ci-read",
+          "from": "pg-raw",
+          "to": "pg-engine",
+          "label": "Read upstream rows",
+          "realizes": [
+            "read-upstream"
+          ],
+          "replace": true
+        },
+        {
+          "id": "ci-create",
+          "from": "pg-engine",
+          "to": "pg-built",
+          "label": "Create views and tables",
+          "realizes": [
+            "create-relation"
+          ],
+          "replace": true
+        }
+      ],
+      "groups": [
+        {
+          "kind": "datacenter",
+          "provider": "onprem",
+          "label": "Self-hosted CI runner",
+          "tier": "diagram",
+          "x0": 0.5,
+          "y0": 0.5,
+          "x1": 14.5,
+          "y1": 8,
+          "nodes": [
+            "ci-files",
+            "ci-dbt",
+            "ci-manifest",
+            "ci-adapter"
+          ]
+        },
+        {
+          "kind": "datacenter",
+          "provider": "onprem",
+          "label": "Self-managed PostgreSQL server",
+          "tier": "diagram",
+          "x0": 16.5,
+          "y0": 0.5,
+          "x1": 25.5,
+          "y1": 9,
+          "nodes": [
+            "pg-engine",
+            "pg-raw",
+            "pg-built"
+          ]
+        }
+      ],
+      "layout2d": {
+        "tiers": [
+          {
+            "id": "diagram",
+            "label": "CI runner and PostgreSQL",
+            "z": 0,
+            "size": [
+              26,
+              11
+            ]
+          }
+        ],
+        "nodes": {},
+        "groups": [
+          {
+            "kind": "datacenter",
+            "provider": "onprem",
+            "label": "Self-hosted CI runner",
+            "tier": "diagram",
+            "x0": 0.5,
+            "y0": 0.5,
+            "x1": 14.5,
+            "y1": 8,
+            "nodes": [
+              "ci-files",
+              "ci-dbt",
+              "ci-manifest",
+              "ci-adapter"
+            ]
+          },
+          {
+            "kind": "datacenter",
+            "provider": "onprem",
+            "label": "Self-managed PostgreSQL server",
+            "tier": "diagram",
+            "x0": 16.5,
+            "y0": 0.5,
+            "x1": 25.5,
+            "y1": 9,
+            "nodes": [
+              "pg-engine",
+              "pg-raw",
+              "pg-built"
+            ]
+          }
+        ]
+      },
+      "layout3d": {
+        "tiers": [
+          {
+            "id": "ci",
+            "label": "CI runner",
+            "z": 0,
+            "size": [
+              10,
+              8
+            ]
+          },
+          {
+            "id": "db",
+            "label": "PostgreSQL server",
+            "z": 0,
+            "origin": [
+              12,
+              0
+            ],
+            "size": [
+              10,
+              8
+            ]
+          }
+        ],
+        "nodes": {
+          "ci-files": {
+            "tier": "ci",
+            "x": 2,
+            "y": 1.5
+          },
+          "ci-dbt": {
+            "tier": "ci",
+            "x": 5,
+            "y": 3
+          },
+          "ci-manifest": {
+            "tier": "ci",
+            "x": 2,
+            "y": 5.5
+          },
+          "ci-adapter": {
+            "tier": "ci",
+            "x": 8,
+            "y": 5.5
+          },
+          "pg-engine": {
+            "tier": "db",
+            "x": 3,
+            "y": 2
+          },
+          "pg-raw": {
+            "tier": "db",
+            "x": 2,
+            "y": 5.5
+          },
+          "pg-built": {
+            "tier": "db",
+            "x": 7,
+            "y": 5.5
+          }
+        },
+        "groups": [
+          {
+            "kind": "datacenter",
+            "provider": "onprem",
+            "label": "Self-hosted CI runner",
+            "tier": "ci",
+            "nodes": [
+              "ci-files",
+              "ci-dbt",
+              "ci-manifest",
+              "ci-adapter"
+            ]
+          },
+          {
+            "kind": "datacenter",
+            "provider": "onprem",
+            "label": "Self-managed PostgreSQL server",
+            "tier": "db",
+            "nodes": [
+              "pg-engine",
+              "pg-raw",
+              "pg-built"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

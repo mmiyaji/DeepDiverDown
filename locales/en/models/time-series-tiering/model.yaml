@@ -1,0 +1,414 @@
+{
+  "name": "Time-Series Data Retention and Tiering",
+  "description": "Distinguish the roles of hot, warm, and cold storage; aggregation; archiving; and recovery.",
+  "reference": {
+    "objectives": [
+      "Separate storage tiers according to access frequency and retention requirements.",
+      "Consider raw and aggregate retention periods and late-arriving data.",
+      "Identify who or what moves or restores data between tiers."
+    ],
+    "sources": [
+      {
+        "title": "Timescale hypertables",
+        "url": "https://www.tigerdata.com/docs/learn/hypertables/understand-hypertables"
+      },
+      {
+        "title": "Timescale continuous aggregates",
+        "url": "https://www.tigerdata.com/docs/learn/continuous-aggregates"
+      },
+      {
+        "title": "PostgreSQL COPY",
+        "url": "https://www.postgresql.org/docs/current/sql-copy.html"
+      }
+    ]
+  },
+  "sources": [
+    "docs/reference-time-series-tiering.md"
+  ],
+  "evidence": [
+    {
+      "type": "doc",
+      "ref": "docs/reference-time-series-tiering.md#§1"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-time-series-tiering.md#§3"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-time-series-tiering.md#§5"
+    }
+  ],
+  "tiers": [
+    {
+      "id": "flow",
+      "label": "Processing flow",
+      "z": 0,
+      "size": [
+        20,
+        4
+      ]
+    }
+  ],
+  "nodes": {
+    "source": {
+      "label": "Time-Series Observations",
+      "kind": "client",
+      "tier": "flow",
+      "x": 0,
+      "y": 1.5,
+      "description": "Accepts timestamped raw data.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-time-series-tiering.md#§2"
+        }
+      ]
+    },
+    "hot": {
+      "label": "Hot: Recent Raw Data",
+      "kind": "db",
+      "tier": "flow",
+      "x": 4,
+      "y": 1.5,
+      "description": "Supports frequent writes and recent queries.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-time-series-tiering.md#§2"
+        }
+      ]
+    },
+    "rollup": {
+      "label": "Aggregates by Time Bucket",
+      "kind": "service",
+      "tier": "flow",
+      "x": 8,
+      "y": 1.5,
+      "description": "Produces aggregates at a granularity suited to the workload.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-time-series-tiering.md#§2"
+        }
+      ]
+    },
+    "warm": {
+      "label": "Warm: Aggregated Data",
+      "kind": "db",
+      "tier": "flow",
+      "x": 12,
+      "y": 1.5,
+      "description": "Supports analysis of older periods.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-time-series-tiering.md#§2"
+        }
+      ]
+    },
+    "cold": {
+      "label": "Cold: Long-Term Storage",
+      "kind": "file",
+      "tier": "flow",
+      "x": 16,
+      "y": 1.5,
+      "description": "Archives selected data and restores it when needed.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-time-series-tiering.md#§2"
+        }
+      ]
+    }
+  },
+  "links": [
+    {
+      "id": "step-1",
+      "from": "source",
+      "to": "hot",
+      "label": "Store Observations",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-time-series-tiering.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "step-2",
+      "from": "hot",
+      "to": "rollup",
+      "label": "Aggregate by Time Bucket",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-time-series-tiering.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "step-3",
+      "from": "rollup",
+      "to": "warm",
+      "label": "Store Aggregates",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-time-series-tiering.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "step-4",
+      "from": "warm",
+      "to": "cold",
+      "label": "Retain Selected Data Long Term",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-time-series-tiering.md#§2"
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "flow",
+      "label": "From input to results",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-time-series-tiering.md#§2"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "step-1"
+          ],
+          "note": "Store observations.",
+          "highlight": [
+            "raw"
+          ]
+        },
+        {
+          "links": [
+            "step-2"
+          ],
+          "note": "Aggregate by time bucket.",
+          "highlight": [
+            "raw",
+            "sum"
+          ]
+        },
+        {
+          "links": [
+            "step-3"
+          ],
+          "note": "Store aggregates.",
+          "highlight": [
+            "sum"
+          ]
+        },
+        {
+          "links": [
+            "step-4"
+          ],
+          "note": "Retain selected data long term.",
+          "highlight": [
+            "sum",
+            "arch"
+          ]
+        }
+      ],
+      "visual": "detail-map"
+    }
+  ],
+  "implementations": [
+    {
+      "id": "timescaledb-export",
+      "label": "TimescaleDB and Explicit File Exports",
+      "description": "Use self-managed PostgreSQL and TimescaleDB for raw data and continuous aggregates, and export selected data explicitly. SQL COPY with a filename writes on the database server. To save a file on the client, read the stream from COPY TO STDOUT on the client.",
+      "sources": [
+        {
+          "title": "Timescale hypertables",
+          "url": "https://www.tigerdata.com/docs/learn/hypertables/understand-hypertables"
+        },
+        {
+          "title": "Timescale continuous aggregates",
+          "url": "https://www.tigerdata.com/docs/learn/continuous-aggregates"
+        },
+        {
+          "title": "PostgreSQL COPY",
+          "url": "https://www.postgresql.org/docs/current/sql-copy.html"
+        }
+      ],
+      "tiers": [
+        {
+          "id": "runtime",
+          "label": "User-managed environment",
+          "z": 0,
+          "size": [
+            20,
+            4
+          ]
+        }
+      ],
+      "nodes": {
+        "impl-source": {
+          "label": "SQL Client",
+          "kind": "client",
+          "tier": "runtime",
+          "x": 0,
+          "y": 1.5,
+          "realizes": [
+            "source"
+          ],
+          "description": "Use self-managed PostgreSQL and TimescaleDB for raw data and continuous aggregates, and export selected data explicitly. SQL COPY with a filename writes on the database server. To save a file on the client, read the stream from COPY TO STDOUT on the client.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-time-series-tiering.md#§4"
+            }
+          ]
+        },
+        "impl-hot": {
+          "label": "Raw Data Hypertable",
+          "kind": "db",
+          "tier": "runtime",
+          "x": 4,
+          "y": 1.5,
+          "realizes": [
+            "hot"
+          ],
+          "description": "You manage PostgreSQL, continuous aggregate refreshes, starting COPY, storage and restoration of files, and retention. Data does not move between tiers automatically.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-time-series-tiering.md#§4"
+            }
+          ]
+        },
+        "impl-rollup": {
+          "label": "Continuous Aggregate Refresh",
+          "kind": "service",
+          "tier": "runtime",
+          "x": 8,
+          "y": 1.5,
+          "realizes": [
+            "rollup"
+          ],
+          "description": "Use self-managed PostgreSQL and TimescaleDB for raw data and continuous aggregates, and export selected data explicitly. SQL COPY with a filename writes on the database server. To save a file on the client, read the stream from COPY TO STDOUT on the client.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-time-series-tiering.md#§4"
+            }
+          ]
+        },
+        "impl-warm": {
+          "label": "Continuous Aggregate View and Internal Materialization",
+          "kind": "db",
+          "tier": "runtime",
+          "x": 12,
+          "y": 1.5,
+          "realizes": [
+            "warm"
+          ],
+          "description": "Use self-managed PostgreSQL and TimescaleDB for raw data and continuous aggregates, and export selected data explicitly. SQL COPY with a filename writes on the database server. To save a file on the client, read the stream from COPY TO STDOUT on the client.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-time-series-tiering.md#§4"
+            }
+          ]
+        },
+        "impl-cold": {
+          "label": "User-Exported Archive Files",
+          "kind": "file",
+          "tier": "runtime",
+          "x": 16,
+          "y": 1.5,
+          "realizes": [
+            "cold"
+          ],
+          "description": "Use self-managed PostgreSQL and TimescaleDB for raw data and continuous aggregates, and export selected data explicitly. SQL COPY with a filename writes on the database server. To save a file on the client, read the stream from COPY TO STDOUT on the client.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-time-series-tiering.md#§4"
+            }
+          ]
+        }
+      },
+      "groups": [
+        {
+          "kind": "cluster",
+          "label": "User environment (logical boundary)",
+          "tier": [
+            "runtime"
+          ],
+          "nodes": [
+            "impl-source",
+            "impl-hot",
+            "impl-rollup",
+            "impl-warm",
+            "impl-cold"
+          ]
+        }
+      ]
+    }
+  ],
+  "blocks": [
+    {
+      "id": "detail-map",
+      "title": "Example Retention Periods and Data Granularities",
+      "note": "Tier placement and retention periods are illustrative. Aggregation does not automatically move data between tiers. Design storage and recovery separately.",
+      "hint": "Select an item to view its description. Related items are highlighted as the flow progresses.",
+      "lanes": [
+        {
+          "id": "hot",
+          "label": "Hot",
+          "node": "hot"
+        },
+        {
+          "id": "warm",
+          "label": "Warm",
+          "node": "warm"
+        },
+        {
+          "id": "cold",
+          "label": "Cold",
+          "node": "cold"
+        }
+      ],
+      "items": {
+        "hot": [
+          {
+            "id": "raw",
+            "label": "High-Frequency Raw Values",
+            "k": 0,
+            "note": "Recent observations. To preserve older aggregates, align retention and refresh so that the refresh window does not include raw data already removed."
+          }
+        ],
+        "warm": [
+          {
+            "id": "sum",
+            "label": "Hourly Aggregates",
+            "k": 2,
+            "note": "Example of grouping data into time buckets for analysis."
+          }
+        ],
+        "cold": [
+          {
+            "id": "arch",
+            "label": "Long-Term Retention",
+            "k": 3,
+            "note": "Example of selecting, exporting, and retaining data."
+          }
+        ]
+      }
+    }
+  ]
+}

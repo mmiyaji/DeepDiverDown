@@ -1,0 +1,793 @@
+{
+  "name": "Arrow IPC: Stream and file format differences",
+  "description": "The stream reader consumes messages sequentially from the beginning. The file reader looks up message positions in the footer at the end.",
+  "parent": {
+    "model": "arrow-ipc-architecture",
+    "node": "footer"
+  },
+  "reference": {
+    "objectives": [
+      "Describe the sequence of messages shared by the stream and file formats.",
+      "Distinguish the roles of magic bytes, the footer, and footer length, all specific to files.",
+      "Compare sequential and random-access reading paths."
+    ],
+    "sources": [
+      {
+        "title": "Arrow Columnar Format（IPC）",
+        "url": "https://arrow.apache.org/docs/format/Columnar.html"
+      },
+      {
+        "title": "PyArrow Streaming",
+        "Serialization": null,
+        "and IPC": null,
+        "url": "https://arrow.apache.org/docs/python/ipc.html"
+      }
+    ]
+  },
+  "sources": [
+    "docs/reference-arrow-ipc-stream-file.md"
+  ],
+  "evidence": [
+    {
+      "type": "doc",
+      "ref": "docs/reference-arrow-ipc-stream-file.md#§1"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-arrow-ipc-stream-file.md#§3"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-arrow-ipc-stream-file.md#§4"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-arrow-ipc-stream-file.md#§7"
+    }
+  ],
+  "tiers": [
+    {
+      "id": "flow",
+      "label": "Byte layout and reading",
+      "z": 0,
+      "size": [
+        26,
+        10
+      ]
+    }
+  ],
+  "nodes": {
+    "producer": {
+      "label": "Writer",
+      "kind": "worker",
+      "tier": "flow",
+      "x": 0,
+      "y": 4,
+      "description": "Opens with new_stream or new_file, appends batches, then closes.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-arrow-ipc-stream-file.md#§2"
+        }
+      ]
+    },
+    "head": {
+      "label": "Leading ARROW1 magic (file only)",
+      "kind": "file",
+      "tier": "flow",
+      "x": 6,
+      "y": 0.5,
+      "description": "ARROW1 and padding to the next eight-byte boundary.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-arrow-ipc-stream-file.md#§2"
+        }
+      ]
+    },
+    "stream": {
+      "label": "Message sequence",
+      "kind": "file",
+      "tier": "flow",
+      "x": 11,
+      "y": 4,
+      "description": "This diagram places dictionary and record batches after the Schema. Both formats share message framing, but dictionary placement rules differ. Metadata length includes the Message and padding; the Message separately records body length.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-arrow-ipc-stream-file.md#§2"
+        }
+      ]
+    },
+    "eos": {
+      "label": "End marker",
+      "kind": "file",
+      "tier": "flow",
+      "x": 16,
+      "y": 0.5,
+      "description": "0xFFFFFFFF followed by length zero. A stream can also end when the connection closes.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-arrow-ipc-stream-file.md#§2"
+        }
+      ]
+    },
+    "footer": {
+      "label": "Footer (file only)",
+      "kind": "file",
+      "tier": "flow",
+      "x": 16,
+      "y": 4,
+      "description": "A copy of the Schema and the offsets and sizes of all data blocks.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-arrow-ipc-stream-file.md#§2"
+        }
+      ]
+    },
+    "tail": {
+      "label": "Footer length and trailing magic (file only)",
+      "kind": "file",
+      "tier": "flow",
+      "x": 21,
+      "y": 4,
+      "description": "Footer size and ARROW1. This is the first location the reader checks.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-arrow-ipc-stream-file.md#§2"
+        }
+      ]
+    },
+    "seq-reader": {
+      "label": "Stream reader",
+      "kind": "service",
+      "tier": "flow",
+      "x": 11,
+      "y": 8.5,
+      "description": "Reads sequentially from the beginning, in fixed batch order, with no random access.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-arrow-ipc-stream-file.md#§2"
+        }
+      ]
+    },
+    "rand-reader": {
+      "label": "File reader",
+      "kind": "service",
+      "tier": "flow",
+      "x": 21,
+      "y": 8.5,
+      "description": "Uses the footer at the end to seek to a batch by number. The input must be seekable.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-arrow-ipc-stream-file.md#§2"
+        }
+      ]
+    }
+  },
+  "links": [
+    {
+      "id": "put-head",
+      "from": "producer",
+      "to": "head",
+      "label": "Write at the beginning of the file",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-arrow-ipc-stream-file.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "put-msgs",
+      "from": "producer",
+      "to": "stream",
+      "label": "Append messages",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-arrow-ipc-stream-file.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "follow",
+      "from": "head",
+      "to": "stream",
+      "label": "Continue after padding",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-arrow-ipc-stream-file.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "put-eos",
+      "from": "stream",
+      "to": "eos",
+      "label": "Write the end marker on close",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-arrow-ipc-stream-file.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "put-footer",
+      "from": "eos",
+      "to": "footer",
+      "label": "Add a footer after the file's end marker",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-arrow-ipc-stream-file.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "put-tail",
+      "from": "footer",
+      "to": "tail",
+      "label": "Append the length and magic",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-arrow-ipc-stream-file.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "seq-read",
+      "from": "stream",
+      "to": "seq-reader",
+      "label": "Read sequentially from the beginning",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-arrow-ipc-stream-file.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "seq-end",
+      "from": "eos",
+      "to": "seq-reader",
+      "label": "Stop reading at the end",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-arrow-ipc-stream-file.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "rand-tail",
+      "from": "tail",
+      "to": "rand-reader",
+      "label": "Get footer length from the file end",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-arrow-ipc-stream-file.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "rand-footer",
+      "from": "footer",
+      "to": "rand-reader",
+      "label": "Get block locations",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-arrow-ipc-stream-file.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "rand-seek",
+      "from": "stream",
+      "to": "rand-reader",
+      "label": "Seek and read one batch",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-arrow-ipc-stream-file.md#§2"
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "stream-vs-file",
+      "label": "Read the same batch sequentially or by random access",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-arrow-ipc-stream-file.md#§5"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "put-head",
+            "put-msgs",
+            "follow",
+            "put-eos"
+          ],
+          "note": "A file places messages with the same framing and an end marker after its leading magic. Dictionary batches may be placed after record batches that reference them."
+        },
+        {
+          "links": [
+            "put-footer",
+            "put-tail"
+          ],
+          "note": "Only the file format adds a footer with block locations, its length, and trailing magic."
+        },
+        {
+          "links": [
+            "seq-read",
+            "seq-end"
+          ],
+          "note": "The stream reader starts at the beginning and stops at the marker or connection close."
+        },
+        {
+          "links": [
+            "rand-tail",
+            "rand-footer",
+            "rand-seek"
+          ],
+          "note": "The file reader starts at the footer and seeks to the needed batch."
+        }
+      ]
+    }
+  ],
+  "unknowns": [
+    {
+      "id": "layout",
+      "text": "The footer's FlatBuffers details, including the Block struct, are specified in File.fbs and were not verified for this diagram.",
+      "refs": [
+        "rand-footer"
+      ]
+    },
+    {
+      "id": "range",
+      "text": "Range-read counts and speeds on object storage such as S3 were not tested.",
+      "refs": [
+        "rand-tail",
+        "rand-seek"
+      ]
+    }
+  ],
+  "implementations": [
+    {
+      "id": "aws-ec2-s3",
+      "label": "AWS: Python (PyArrow) on EC2 and S3",
+      "description": "Example: Python on EC2 opens an .arrow file from S3 and reads a batch by number, while another process reads an .arrows stream.",
+      "sources": [
+        {
+          "title": "PyArrow Streaming",
+          "Serialization": null,
+          "and IPC": null,
+          "url": "https://arrow.apache.org/docs/python/ipc.html"
+        },
+        {
+          "title": "Arrow Columnar Format（IPC）",
+          "url": "https://arrow.apache.org/docs/format/Columnar.html"
+        }
+      ],
+      "tiers": [
+        {
+          "id": "diagram",
+          "label": "EC2 and S3 objects",
+          "z": 0,
+          "size": [
+            24,
+            12
+          ]
+        }
+      ],
+      "nodes": {
+        "aws-ec2": {
+          "label": "Amazon EC2",
+          "svc": "ec2",
+          "kind": "host",
+          "tier": "diagram",
+          "x": 3,
+          "y": 5,
+          "description": "The host running the Python process.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the EC2 infrastructure; the customer manages the OS and software."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-arrow-ipc-stream-file.md#§6"
+            }
+          ]
+        },
+        "aws-writer": {
+          "label": "PyArrow new_file / new_stream",
+          "kind": "worker",
+          "tier": "diagram",
+          "x": 3,
+          "y": 1.5,
+          "realizes": [
+            "producer"
+          ],
+          "description": "Uses the shared API to write either file or stream format.",
+          "management": {
+            "type": "customer",
+            "scope": "The customer manages the code and PyArrow version."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-arrow-ipc-stream-file.md#§6"
+            }
+          ]
+        },
+        "aws-stream-reader": {
+          "label": "PyArrow open_stream",
+          "kind": "worker",
+          "tier": "diagram",
+          "x": 9,
+          "y": 9.5,
+          "realizes": [
+            "seq-reader"
+          ],
+          "description": "Reads sequentially from the beginning.",
+          "management": {
+            "type": "customer",
+            "scope": "The customer manages the code and PyArrow version."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-arrow-ipc-stream-file.md#§6"
+            }
+          ]
+        },
+        "aws-file-reader": {
+          "label": "PyArrow open_file / get_batch",
+          "kind": "worker",
+          "tier": "diagram",
+          "x": 3,
+          "y": 9.5,
+          "realizes": [
+            "rand-reader"
+          ],
+          "description": "Reads the footer and uses get_batch(i) to select a batch by index.",
+          "management": {
+            "type": "customer",
+            "scope": "The customer manages the code and PyArrow version."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-arrow-ipc-stream-file.md#§6"
+            }
+          ]
+        },
+        "aws-file-obj": {
+          "label": ".arrow object in S3 (file format)",
+          "svc": "s3",
+          "kind": "file",
+          "tier": "diagram",
+          "x": 15,
+          "y": 3,
+          "realizes": [
+            "head",
+            "stream",
+            "eos",
+            "footer",
+            "tail"
+          ],
+          "description": "One object contains magic, messages, the end marker, the footer, and trailing fields.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the S3 infrastructure; the customer manages data and access permissions."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-arrow-ipc-stream-file.md#§6"
+            }
+          ]
+        },
+        "aws-stream-obj": {
+          "label": ".arrows object in S3 (stream format)",
+          "svc": "s3",
+          "kind": "file",
+          "tier": "diagram",
+          "x": 15,
+          "y": 8,
+          "description": "Contains only messages and the end marker; no footer.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the S3 infrastructure; the customer manages data and access permissions."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-arrow-ipc-stream-file.md#§6"
+            }
+          ]
+        }
+      },
+      "links": [
+        {
+          "id": "aws-run-w",
+          "from": "aws-ec2",
+          "to": "aws-writer",
+          "label": "Run the write",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-arrow-ipc-stream-file.md#§6"
+            }
+          ]
+        },
+        {
+          "id": "aws-write-file",
+          "from": "aws-writer",
+          "to": "aws-file-obj",
+          "label": "Write in file format",
+          "realizes": [
+            "put-head",
+            "put-msgs",
+            "put-footer",
+            "put-tail"
+          ],
+          "replace": true,
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-arrow-ipc-stream-file.md#§6"
+            }
+          ]
+        },
+        {
+          "id": "aws-write-stream",
+          "from": "aws-writer",
+          "to": "aws-stream-obj",
+          "label": "Write in stream format",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-arrow-ipc-stream-file.md#§6"
+            }
+          ]
+        },
+        {
+          "id": "aws-seq",
+          "from": "aws-stream-obj",
+          "to": "aws-stream-reader",
+          "label": "Read sequentially from the beginning",
+          "realizes": [
+            "seq-read",
+            "seq-end"
+          ],
+          "replace": true,
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-arrow-ipc-stream-file.md#§6"
+            }
+          ]
+        },
+        {
+          "id": "aws-rand",
+          "from": "aws-file-obj",
+          "to": "aws-file-reader",
+          "label": "Read the footer and one batch",
+          "realizes": [
+            "rand-tail",
+            "rand-footer",
+            "rand-seek"
+          ],
+          "replace": true,
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-arrow-ipc-stream-file.md#§6"
+            }
+          ]
+        }
+      ],
+      "groups": [
+        {
+          "kind": "cloud",
+          "label": "AWS account",
+          "provider": "aws",
+          "tier": "diagram",
+          "x0": 0.5,
+          "y0": -0.5,
+          "x1": 23.5,
+          "y1": 11.5,
+          "nodes": [
+            "aws-ec2",
+            "aws-writer",
+            "aws-stream-reader",
+            "aws-file-reader",
+            "aws-file-obj",
+            "aws-stream-obj"
+          ]
+        },
+        {
+          "kind": "cluster",
+          "label": "EC2 instance",
+          "tier": "diagram",
+          "x0": 1.4,
+          "y0": 0.2,
+          "x1": 12,
+          "y1": 11,
+          "nodes": [
+            "aws-ec2",
+            "aws-writer",
+            "aws-stream-reader",
+            "aws-file-reader"
+          ]
+        }
+      ],
+      "layout2d": {
+        "tiers": [
+          {
+            "id": "diagram",
+            "label": "EC2 and S3 objects",
+            "z": 0,
+            "size": [
+              24,
+              12
+            ]
+          }
+        ],
+        "nodes": {},
+        "groups": [
+          {
+            "kind": "cloud",
+            "label": "AWS account",
+            "provider": "aws",
+            "tier": "diagram",
+            "x0": 0.5,
+            "y0": -0.5,
+            "x1": 23.5,
+            "y1": 11.5,
+            "nodes": [
+              "aws-ec2",
+              "aws-writer",
+              "aws-stream-reader",
+              "aws-file-reader",
+              "aws-file-obj",
+              "aws-stream-obj"
+            ]
+          },
+          {
+            "kind": "cluster",
+            "label": "EC2 instance",
+            "tier": "diagram",
+            "x0": 1.4,
+            "y0": 0.2,
+            "x1": 12,
+            "y1": 11,
+            "nodes": [
+              "aws-ec2",
+              "aws-writer",
+              "aws-stream-reader",
+              "aws-file-reader"
+            ]
+          }
+        ]
+      },
+      "layout3d": {
+        "tiers": [
+          {
+            "id": "apps",
+            "label": "Python process",
+            "z": 1,
+            "size": [
+              10,
+              8
+            ]
+          },
+          {
+            "id": "host",
+            "label": "EC2 host",
+            "z": 0,
+            "size": [
+              10,
+              8
+            ]
+          },
+          {
+            "id": "data",
+            "label": "S3 objects",
+            "z": 0,
+            "origin": [
+              12,
+              0
+            ],
+            "size": [
+              12,
+              8
+            ]
+          }
+        ],
+        "nodes": {
+          "aws-writer": {
+            "tier": "apps",
+            "x": 5,
+            "y": 1.5
+          },
+          "aws-file-reader": {
+            "tier": "apps",
+            "x": 2,
+            "y": 6
+          },
+          "aws-stream-reader": {
+            "tier": "apps",
+            "x": 8,
+            "y": 6
+          },
+          "aws-ec2": {
+            "tier": "host",
+            "x": 5,
+            "y": 4
+          },
+          "aws-file-obj": {
+            "tier": "data",
+            "x": 6,
+            "y": 2
+          },
+          "aws-stream-obj": {
+            "tier": "data",
+            "x": 6,
+            "y": 6
+          }
+        },
+        "groups": [
+          {
+            "kind": "cloud",
+            "label": "AWS account",
+            "provider": "aws",
+            "tier": [
+              "apps",
+              "host",
+              "data"
+            ],
+            "nodes": [
+              "aws-ec2",
+              "aws-writer",
+              "aws-stream-reader",
+              "aws-file-reader",
+              "aws-file-obj",
+              "aws-stream-obj"
+            ]
+          },
+          {
+            "kind": "cluster",
+            "label": "EC2 instance",
+            "tier": [
+              "apps",
+              "host"
+            ],
+            "nodes": [
+              "aws-ec2",
+              "aws-writer",
+              "aws-stream-reader",
+              "aws-file-reader"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

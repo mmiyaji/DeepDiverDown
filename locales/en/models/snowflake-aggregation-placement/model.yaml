@@ -1,0 +1,590 @@
+{
+  "name": "Snowflake: Aggregation before and after joins, and adaptive execution",
+  "description": "Follow how adaptive execution can add pre-aggregation to reduce processing when a join expands the intermediate row count.",
+  "parent": {
+    "model": "snowflake",
+    "node": "biwh"
+  },
+  "reference": {
+    "objectives": [
+      "Follow how adaptive execution can add pre-aggregation to reduce processing when a join expands the intermediate row count.",
+      "Turn SQL into an operator plan and consider valid positions for aggregation.",
+      "Aggregate part of the input early to reduce intermediate rows for the join and final aggregation."
+    ],
+    "sources": [
+      {
+        "title": "Aggregation placement overview",
+        "url": "https://www.snowflake.com/en/blog/engineering/aggregation-placement-an-adaptive-query-optimization-for-snowflake/"
+      },
+      {
+        "title": "Optima Planning",
+        "url": "https://www.snowflake.com/en/blog/engineering/snowflake-optima-planning-query-performance/"
+      }
+    ]
+  },
+  "sources": [
+    "docs/reference-snowflake-aggregation-placement.md"
+  ],
+  "evidence": [
+    {
+      "type": "doc",
+      "ref": "docs/reference-snowflake-aggregation-placement.md#§1"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-snowflake-aggregation-placement.md#§4"
+    }
+  ],
+  "tiers": [
+    {
+      "id": "input",
+      "label": "SQL",
+      "z": 3,
+      "size": [
+        23,
+        4
+      ]
+    },
+    {
+      "id": "process",
+      "label": "Planning and diagnostics",
+      "z": 2,
+      "size": [
+        23,
+        4
+      ]
+    },
+    {
+      "id": "compute",
+      "label": "Join and aggregation",
+      "z": 1,
+      "size": [
+        23,
+        4
+      ]
+    },
+    {
+      "id": "data",
+      "label": "Input tables",
+      "z": 0,
+      "size": [
+        23,
+        4
+      ]
+    }
+  ],
+  "nodes": {
+    "query": {
+      "label": "Aggregation SQL",
+      "kind": "client",
+      "tier": "input",
+      "x": 0,
+      "y": 1.5,
+      "description": "Run analytical SQL with JOIN and GROUP BY.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-aggregation-placement.md#§2"
+        }
+      ]
+    },
+    "planner": {
+      "label": "Planning and transformation",
+      "kind": "service",
+      "tier": "process",
+      "x": 0,
+      "y": 1.5,
+      "description": "Turn the query into an operator plan and generate candidate placements for aggregation.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-aggregation-placement.md#§2"
+        }
+      ]
+    },
+    "left": {
+      "label": "Left input",
+      "kind": "db",
+      "tier": "data",
+      "x": 0,
+      "y": 1.5,
+      "description": "Read one of the tables in the join.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-aggregation-placement.md#§2"
+        }
+      ]
+    },
+    "right": {
+      "label": "Right input",
+      "kind": "db",
+      "tier": "data",
+      "x": 5.2,
+      "y": 1.5,
+      "description": "Read the other table in the join.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-aggregation-placement.md#§2"
+        }
+      ]
+    },
+    "early": {
+      "label": "Pre-aggregation",
+      "kind": "worker",
+      "tier": "compute",
+      "x": 0,
+      "y": 1.5,
+      "description": "Where applicable, aggregate a join input beforehand to reduce its row count.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-aggregation-placement.md#§2"
+        }
+      ]
+    },
+    "join": {
+      "label": "Join",
+      "kind": "worker",
+      "tier": "compute",
+      "x": 5.2,
+      "y": 1.5,
+      "description": "Join the inputs. Duplicate keys and similar factors can expand the intermediate row count.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-aggregation-placement.md#§2"
+        }
+      ]
+    },
+    "aggregate": {
+      "label": "Final aggregation",
+      "kind": "worker",
+      "tier": "compute",
+      "x": 10.4,
+      "y": 1.5,
+      "description": "Aggregate the required final result.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-aggregation-placement.md#§2"
+        }
+      ]
+    },
+    "adaptive": {
+      "label": "Runtime decision",
+      "kind": "service",
+      "tier": "process",
+      "x": 5.2,
+      "y": 1.5,
+      "description": "The design can disable pre-aggregation at runtime if it observes too little benefit.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-aggregation-placement.md#§2"
+        }
+      ]
+    },
+    "profile": {
+      "label": "Operator diagnostics",
+      "kind": "service",
+      "tier": "process",
+      "x": 10.4,
+      "y": 1.5,
+      "description": "Inspect operators and input/output row counts in Query Profile.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-aggregation-placement.md#§2"
+        }
+      ]
+    }
+  },
+  "links": [
+    {
+      "id": "submit",
+      "from": "query",
+      "to": "planner",
+      "label": "Plan the SQL",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-aggregation-placement.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "choose",
+      "from": "planner",
+      "to": "early",
+      "label": "Plan pre-aggregation",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-aggregation-placement.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "left",
+      "from": "left",
+      "to": "join",
+      "label": "Read the left input",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-aggregation-placement.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "right",
+      "from": "right",
+      "to": "early",
+      "label": "Read the right input",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-aggregation-placement.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "reduce",
+      "from": "early",
+      "to": "join",
+      "label": "Join the aggregated input",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-aggregation-placement.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "bypass",
+      "from": "right",
+      "to": "join",
+      "label": "Join without pre-aggregation",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-aggregation-placement.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "group",
+      "from": "join",
+      "to": "aggregate",
+      "label": "Aggregate after the join",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-aggregation-placement.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "adapt",
+      "from": "adaptive",
+      "to": "early",
+      "label": "Adjust based on observed benefit",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-aggregation-placement.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "inspect",
+      "from": "aggregate",
+      "to": "profile",
+      "label": "Inspect operator results",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-aggregation-placement.md#§2"
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "flow",
+      "label": "Data and processing flow",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-aggregation-placement.md#§3"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "submit",
+            "choose"
+          ],
+          "note": "Turn SQL into an operator plan and consider valid positions for aggregation."
+        },
+        {
+          "links": [
+            "right",
+            "reduce",
+            "left",
+            "group"
+          ],
+          "note": "Aggregate part of the input early to reduce intermediate rows for the join and final aggregation."
+        },
+        {
+          "links": [
+            "adapt",
+            "inspect"
+          ],
+          "note": "Disable ineffective pre-aggregation at runtime and inspect operators in Query Profile."
+        }
+      ]
+    }
+  ],
+  "unknowns": [
+    {
+      "id": "internal-deployment",
+      "description": "Internal placement and thresholds cannot be determined from public information."
+    }
+  ],
+  "implementations": [
+    {
+      "id": "snowflake",
+      "label": "Snowflake implementation example",
+      "description": "A logical example of adaptive aggregation placement when running SQL with JOIN and GROUP BY on a Snowflake virtual warehouse. Compare processed row counts and operators in Query Profile.",
+      "sources": [
+        {
+          "title": "Aggregation placement overview",
+          "url": "https://www.snowflake.com/en/blog/engineering/aggregation-placement-an-adaptive-query-optimization-for-snowflake/"
+        },
+        {
+          "title": "Optima Planning",
+          "url": "https://www.snowflake.com/en/blog/engineering/snowflake-optima-planning-query-performance/"
+        }
+      ],
+      "tiers": [
+        {
+          "id": "input",
+          "label": "SQL",
+          "z": 3,
+          "size": [
+            23,
+            4
+          ]
+        },
+        {
+          "id": "process",
+          "label": "Planning and diagnostics",
+          "z": 2,
+          "size": [
+            23,
+            4
+          ]
+        },
+        {
+          "id": "compute",
+          "label": "Join and aggregation",
+          "z": 1,
+          "size": [
+            23,
+            4
+          ]
+        },
+        {
+          "id": "data",
+          "label": "Input tables",
+          "z": 0,
+          "size": [
+            23,
+            4
+          ]
+        }
+      ],
+      "nodes": {
+        "ex-query": {
+          "label": "Aggregation SQL",
+          "kind": "client",
+          "tier": "input",
+          "x": 0,
+          "y": 1.5,
+          "description": "Run analytical SQL with JOIN and GROUP BY.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-snowflake-aggregation-placement.md#§5"
+            }
+          ],
+          "realizes": [
+            "query"
+          ]
+        },
+        "ex-planner": {
+          "label": "Snowflake query optimization",
+          "kind": "service",
+          "tier": "process",
+          "x": 0,
+          "y": 1.5,
+          "description": "Turn the query into an operator plan and generate candidate placements for aggregation.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-snowflake-aggregation-placement.md#§5"
+            }
+          ],
+          "realizes": [
+            "planner"
+          ]
+        },
+        "ex-left": {
+          "label": "Left table",
+          "kind": "db",
+          "tier": "data",
+          "x": 0,
+          "y": 1.5,
+          "description": "Read one of the tables in the join.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-snowflake-aggregation-placement.md#§5"
+            }
+          ],
+          "realizes": [
+            "left"
+          ]
+        },
+        "ex-right": {
+          "label": "Right table",
+          "kind": "db",
+          "tier": "data",
+          "x": 5.2,
+          "y": 1.5,
+          "description": "Read the other table in the join.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-snowflake-aggregation-placement.md#§5"
+            }
+          ],
+          "realizes": [
+            "right"
+          ]
+        },
+        "ex-early": {
+          "label": "Added Aggregate operator",
+          "kind": "worker",
+          "tier": "compute",
+          "x": 0,
+          "y": 1.5,
+          "description": "Where applicable, aggregate a join input beforehand to reduce its row count.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-snowflake-aggregation-placement.md#§5"
+            }
+          ],
+          "realizes": [
+            "early"
+          ]
+        },
+        "ex-join": {
+          "label": "Join operator",
+          "kind": "worker",
+          "tier": "compute",
+          "x": 5.2,
+          "y": 1.5,
+          "description": "Join the inputs. Duplicate keys and similar factors can expand the intermediate row count.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-snowflake-aggregation-placement.md#§5"
+            }
+          ],
+          "realizes": [
+            "join"
+          ],
+          "svc": "snowflake:warehouse"
+        },
+        "ex-aggregate": {
+          "label": "Final Aggregate operator",
+          "kind": "worker",
+          "tier": "compute",
+          "x": 10.4,
+          "y": 1.5,
+          "description": "Aggregate the required final result.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-snowflake-aggregation-placement.md#§5"
+            }
+          ],
+          "realizes": [
+            "aggregate"
+          ]
+        },
+        "ex-adaptive": {
+          "label": "Adaptive pre-aggregation",
+          "kind": "service",
+          "tier": "process",
+          "x": 5.2,
+          "y": 1.5,
+          "description": "The design can disable pre-aggregation at runtime if it observes too little benefit.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-snowflake-aggregation-placement.md#§5"
+            }
+          ],
+          "realizes": [
+            "adaptive"
+          ]
+        },
+        "ex-profile": {
+          "label": "Query Profile",
+          "kind": "service",
+          "tier": "process",
+          "x": 10.4,
+          "y": 1.5,
+          "description": "Inspect operators and input/output row counts in Query Profile.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-snowflake-aggregation-placement.md#§5"
+            }
+          ],
+          "realizes": [
+            "profile"
+          ]
+        }
+      },
+      "groups": [
+        {
+          "kind": "cloud",
+          "label": "Snowflake managed services and execution (logical scope)",
+          "provider": "snowflake",
+          "tier": [
+            "process",
+            "compute",
+            "data"
+          ],
+          "nodes": [
+            "ex-planner",
+            "ex-left",
+            "ex-right",
+            "ex-early",
+            "ex-join",
+            "ex-aggregate",
+            "ex-adaptive",
+            "ex-profile"
+          ]
+        }
+      ]
+    }
+  ]
+}

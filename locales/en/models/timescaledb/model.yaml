@@ -1,0 +1,465 @@
+{
+  "name": "TimescaleDB time-series architecture",
+  "description": "Ingest, partition by time, convert to columnstore, refresh continuous aggregates, and query with SQL in PostgreSQL with TimescaleDB.",
+  "reference": {
+    "objectives": [
+      "Understand the components and the read and write paths.",
+      "Distinguish storage formats and operational assumptions."
+    ],
+    "sources": [
+      {
+        "title": "Hypertables",
+        "url": "https://www.tigerdata.com/docs/learn/hypertables/understand-hypertables"
+      },
+      {
+        "title": "Hypercore",
+        "url": "https://www.tigerdata.com/docs/learn/columnar-storage/understand-hypercore"
+      },
+      {
+        "title": "Columnstore policy",
+        "url": "https://www.tigerdata.com/docs/reference/timescaledb/hypercore/add_columnstore_policy"
+      },
+      {
+        "title": "Continuous aggregates",
+        "url": "https://www.tigerdata.com/docs/learn/continuous-aggregates"
+      },
+      {
+        "title": "PostgreSQL WAL",
+        "url": "https://www.postgresql.org/docs/current/wal-intro.html"
+      }
+    ]
+  },
+  "sources": [
+    "docs/reference-timescaledb.md"
+  ],
+  "evidence": [
+    {
+      "type": "doc",
+      "ref": "docs/reference-timescaledb.md#§1"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-timescaledb.md#§3"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-timescaledb.md#§5"
+    }
+  ],
+  "tiers": [
+    {
+      "id": "query",
+      "label": "Inputs and execution",
+      "z": 1,
+      "size": [
+        20,
+        4
+      ]
+    },
+    {
+      "id": "store",
+      "label": "Data storage",
+      "z": 0,
+      "size": [
+        20,
+        4
+      ]
+    }
+  ],
+  "nodes": {
+    "writer": {
+      "label": "Ingest observations",
+      "kind": "client",
+      "tier": "query",
+      "x": 0,
+      "y": 1.5,
+      "description": "Submit observation timestamps, series attributes, and values with SQL.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-timescaledb.md#§2"
+        }
+      ]
+    },
+    "sql": {
+      "label": "SQL and time-based routing",
+      "kind": "service",
+      "tier": "query",
+      "x": 4,
+      "y": 1.5,
+      "description": "Receive rows through SQL and route them to the appropriate time-based partition.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-timescaledb.md#§2"
+        }
+      ]
+    },
+    "chunks": {
+      "label": "Time-based data storage",
+      "kind": "db",
+      "tier": "store",
+      "x": 4,
+      "y": 1.5,
+      "description": "Store data in chunks by time range and read the ranges needed.",
+      "drill": "timescaledb-storage-internals",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-timescaledb.md#§2"
+        }
+      ]
+    },
+    "column": {
+      "label": "Columnstore conversion",
+      "kind": "service",
+      "tier": "store",
+      "x": 9,
+      "y": 1.5,
+      "description": "Convert chunks to columnar format according to configuration and policy.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-timescaledb.md#§2"
+        }
+      ]
+    },
+    "aggregate": {
+      "label": "Continuous aggregates by time bucket",
+      "kind": "db",
+      "tier": "store",
+      "x": 14,
+      "y": 1.5,
+      "description": "Maintain aggregates by time bucket and refresh the configured window.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-timescaledb.md#§2"
+        }
+      ]
+    },
+    "query": {
+      "label": "SQL analytics",
+      "kind": "service",
+      "tier": "query",
+      "x": 14,
+      "y": 1.5,
+      "description": "Filter by time or attributes and query the source data or aggregates.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-timescaledb.md#§2"
+        }
+      ]
+    }
+  },
+  "links": [
+    {
+      "id": "ingest",
+      "from": "writer",
+      "to": "sql",
+      "label": "Ingest observation values",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-timescaledb.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "insert",
+      "from": "sql",
+      "to": "chunks",
+      "label": "Store in the chunk for the timestamp",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-timescaledb.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "convert",
+      "from": "chunks",
+      "to": "column",
+      "label": "Convert eligible chunks to columnstore",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-timescaledb.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "agg",
+      "from": "chunks",
+      "to": "aggregate",
+      "label": "Aggregate by time bucket",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-timescaledb.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "raw",
+      "from": "query",
+      "to": "chunks",
+      "label": "Read the required time range",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-timescaledb.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "rollup",
+      "from": "query",
+      "to": "aggregate",
+      "label": "Read precomputed values",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-timescaledb.md#§2"
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "ingest",
+      "label": "Writes and columnstore conversion",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-timescaledb.md#§2"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "ingest"
+          ],
+          "note": "Ingest observation values."
+        },
+        {
+          "links": [
+            "insert"
+          ],
+          "note": "Store in the chunk for the timestamp."
+        },
+        {
+          "links": [
+            "convert"
+          ],
+          "note": "Convert eligible chunks to columnstore."
+        }
+      ]
+    },
+    {
+      "id": "query",
+      "label": "Time-range queries and aggregation",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-timescaledb.md#§2"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "raw"
+          ],
+          "note": "Read the required time range."
+        },
+        {
+          "links": [
+            "agg"
+          ],
+          "note": "Aggregate by time bucket."
+        },
+        {
+          "links": [
+            "rollup"
+          ],
+          "note": "Read precomputed values."
+        }
+      ]
+    }
+  ],
+  "implementations": [
+    {
+      "id": "local",
+      "label": "PostgreSQL with TimescaleDB on Linux",
+      "description": "The user operates PostgreSQL with TimescaleDB on Linux and stores chunks and aggregate data on local disk.",
+      "sources": [
+        {
+          "title": "Hypertables",
+          "url": "https://www.tigerdata.com/docs/learn/hypertables/understand-hypertables"
+        },
+        {
+          "title": "Hypercore",
+          "url": "https://www.tigerdata.com/docs/learn/columnar-storage/understand-hypercore"
+        },
+        {
+          "title": "Columnstore policy",
+          "url": "https://www.tigerdata.com/docs/reference/timescaledb/hypercore/add_columnstore_policy"
+        },
+        {
+          "title": "Continuous aggregates",
+          "url": "https://www.tigerdata.com/docs/learn/continuous-aggregates"
+        },
+        {
+          "title": "PostgreSQL WAL",
+          "url": "https://www.postgresql.org/docs/current/wal-intro.html"
+        }
+      ],
+      "tiers": [
+        {
+          "id": "query",
+          "label": "Inputs and execution",
+          "z": 1,
+          "size": [
+            20,
+            4
+          ]
+        },
+        {
+          "id": "store",
+          "label": "Data storage",
+          "z": 0,
+          "size": [
+            20,
+            4
+          ]
+        }
+      ],
+      "nodes": {
+        "impl-writer": {
+          "label": "Ingest observations",
+          "kind": "client",
+          "tier": "query",
+          "x": 0,
+          "y": 1.5,
+          "description": "Submit observation timestamps, series attributes, and values with SQL.",
+          "realizes": [
+            "writer"
+          ],
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-timescaledb.md#§4"
+            }
+          ]
+        },
+        "impl-sql": {
+          "label": "SQL and time-based routing",
+          "kind": "service",
+          "tier": "query",
+          "x": 4,
+          "y": 1.5,
+          "description": "Receive rows through SQL and route them to the appropriate time-based partition.",
+          "realizes": [
+            "sql"
+          ],
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-timescaledb.md#§4"
+            }
+          ]
+        },
+        "impl-chunks": {
+          "label": "Time-based data storage",
+          "kind": "db",
+          "tier": "store",
+          "x": 4,
+          "y": 1.5,
+          "description": "Store data in chunks by time range and read the ranges needed.",
+          "realizes": [
+            "chunks"
+          ],
+          "drill": "timescaledb-storage-internals",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-timescaledb.md#§4"
+            }
+          ]
+        },
+        "impl-column": {
+          "label": "Columnstore conversion",
+          "kind": "service",
+          "tier": "store",
+          "x": 9,
+          "y": 1.5,
+          "description": "Convert chunks to columnar format according to configuration and policy.",
+          "realizes": [
+            "column"
+          ],
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-timescaledb.md#§4"
+            }
+          ]
+        },
+        "impl-aggregate": {
+          "label": "Continuous aggregates by time bucket",
+          "kind": "db",
+          "tier": "store",
+          "x": 14,
+          "y": 1.5,
+          "description": "Maintain aggregates by time bucket and refresh the configured window.",
+          "realizes": [
+            "aggregate"
+          ],
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-timescaledb.md#§4"
+            }
+          ]
+        },
+        "impl-query": {
+          "label": "SQL analytics",
+          "kind": "service",
+          "tier": "query",
+          "x": 14,
+          "y": 1.5,
+          "description": "Filter by time or attributes and query the source data or aggregates.",
+          "realizes": [
+            "query"
+          ],
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-timescaledb.md#§4"
+            }
+          ]
+        }
+      },
+      "groups": [
+        {
+          "kind": "datacenter",
+          "provider": "onprem",
+          "label": "Self-managed Linux server",
+          "tier": [
+            "query",
+            "store"
+          ],
+          "nodes": [
+            "impl-writer",
+            "impl-sql",
+            "impl-chunks",
+            "impl-column",
+            "impl-aggregate",
+            "impl-query"
+          ]
+        }
+      ]
+    }
+  ]
+}

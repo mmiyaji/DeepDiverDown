@@ -1,0 +1,710 @@
+{
+  "name": "ClickHouse: Replication and Keeper",
+  "description": "Traces how ReplicatedMergeTree replicates data from the replica that received an INSERT to the other replicas, performs merges with the same steps, and delegates the coordination of this to ClickHouse Keeper.",
+  "parent": {
+    "model": "clickhouse",
+    "node": "replicated"
+  },
+  "reference": {
+    "objectives": [
+      "Explain that a ReplicatedMergeTree table is identified by its path in Keeper and its replica name.",
+      "Trace how an INSERT is first written to the replica that received it and then replicated asynchronously to the other replicas.",
+      "Distinguish between local merges and fetching parts that have already been merged.",
+      "Distinguish what happens to replicated tables and to SELECT when Keeper is unavailable."
+    ],
+    "sources": [
+      {
+        "title": "ClickHouse data replication",
+        "url": "https://clickhouse.com/docs/engines/table-engines/mergetree-family/replication"
+      },
+      {
+        "title": "ClickHouse replication (shard and replica configuration example)",
+        "url": "https://clickhouse.com/docs/architecture/replication"
+      },
+      {
+        "title": "ClickHouse Keeper",
+        "url": "https://clickhouse.com/docs/guides/sre/keeper/clickhouse-keeper"
+      },
+      {
+        "title": "ClickHouse architecture overview (explanation of the academic paper)",
+        "url": "https://clickhouse.com/docs/academic_overview"
+      }
+    ]
+  },
+  "sources": [
+    "docs/reference-clickhouse-replication.md"
+  ],
+  "evidence": [
+    {
+      "type": "doc",
+      "ref": "docs/reference-clickhouse-replication.md#§1"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-clickhouse-replication.md#§2"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-clickhouse-replication.md#§3"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-clickhouse-replication.md#§4"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-clickhouse-replication.md#§5"
+    }
+  ],
+  "tiers": [
+    {
+      "id": "replicas",
+      "label": "Replicas of the same shard",
+      "z": 1,
+      "size": [
+        20,
+        7
+      ]
+    },
+    {
+      "id": "coordination",
+      "label": "Coordination",
+      "z": 0,
+      "size": [
+        20,
+        7
+      ]
+    }
+  ],
+  "nodes": {
+    "client": {
+      "label": "Client that sends INSERTs",
+      "kind": "client",
+      "tier": "replicas",
+      "x": 1,
+      "y": 3,
+      "description": "INSERT and ALTER can be sent to any replica.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-clickhouse-replication.md#§3"
+        }
+      ]
+    },
+    "replica-a": {
+      "label": "Replica A (receives the write)",
+      "kind": "db",
+      "tier": "replicas",
+      "x": 8,
+      "y": 1.5,
+      "replicas": 2,
+      "description": "First writes the received data as its own part.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-clickhouse-replication.md#§3"
+        }
+      ]
+    },
+    "replica-b": {
+      "label": "Replica B",
+      "kind": "db",
+      "tier": "replicas",
+      "x": 8,
+      "y": 4.5,
+      "replicas": 2,
+      "description": "Another server in the same shard. Has the same table path and its own unique replica name.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-clickhouse-replication.md#§2"
+        }
+      ]
+    },
+    "keeper": {
+      "label": "ClickHouse Keeper",
+      "kind": "catalog",
+      "tier": "coordination",
+      "x": 4,
+      "y": 3,
+      "replicas": 3,
+      "description": "Holds replica metadata and a record of updates; used for coordination between replicas.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-clickhouse-replication.md#§5"
+        }
+      ]
+    },
+    "merge": {
+      "label": "Merges on each replica",
+      "kind": "worker",
+      "tier": "coordination",
+      "x": 14,
+      "y": 3,
+      "replicas": 2,
+      "description": "In this diagram, each replica merges locally. Under some conditions, a replica fetches a merged part from another replica instead.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-clickhouse-replication.md#§4"
+        }
+      ]
+    }
+  },
+  "links": [
+    {
+      "id": "insert",
+      "from": "client",
+      "to": "replica-a",
+      "label": "Send INSERT",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-clickhouse-replication.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "record",
+      "from": "replica-a",
+      "to": "keeper",
+      "label": "Record update in Keeper",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-clickhouse-replication.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "notify",
+      "from": "keeper",
+      "to": "replica-b",
+      "label": "Notify replicas of update",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-clickhouse-replication.md#§5"
+        }
+      ]
+    },
+    {
+      "id": "copy",
+      "from": "replica-a",
+      "to": "replica-b",
+      "label": "Replicate inserted data",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-clickhouse-replication.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "plan-merge",
+      "from": "keeper",
+      "to": "merge",
+      "label": "Coordinate merge execution",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-clickhouse-replication.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "merge-a",
+      "from": "merge",
+      "to": "replica-a",
+      "label": "Merge its own parts",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-clickhouse-replication.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "merge-b",
+      "from": "merge",
+      "to": "replica-b",
+      "label": "Merge with the same steps",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-clickhouse-replication.md#§4"
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "replicate-insert",
+      "label": "Replicate an INSERT",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-clickhouse-replication.md#§3"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "insert"
+          ],
+          "note": "The client sends an INSERT to replica A. It could also send it to replica B."
+        },
+        {
+          "links": [
+            "record"
+          ],
+          "note": "Replica A writes locally and records the update in Keeper."
+        },
+        {
+          "links": [
+            "notify",
+            "copy"
+          ],
+          "note": "Replica B learns of the update and fetches the inserted data. There is a delay before the new data becomes visible."
+        }
+      ]
+    },
+    {
+      "id": "merge-sync",
+      "label": "Keep merges consistent across all replicas",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-clickhouse-replication.md#§4"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "plan-merge"
+          ],
+          "note": "Merge execution is coordinated via Keeper."
+        },
+        {
+          "links": [
+            "merge-a",
+            "merge-b"
+          ],
+          "note": "Here the replicas merge locally, so they do not need to transfer the resulting part. Other settings and conditions can cause a replica to fetch it instead."
+        }
+      ]
+    }
+  ],
+  "requirements": [
+    {
+      "id": "BR-01",
+      "kind": "rule",
+      "title": "Replication coordination depends on Keeper",
+      "text": "In this Keeper example, existing replicated tables are read-only if Keeper is not configured or is unreachable at startup. Connection errors during INSERT raise an exception. Ordinary local SELECT queries do not consult Keeper.",
+      "links": [
+        "record",
+        "notify"
+      ],
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-clickhouse-replication.md#§5"
+        }
+      ]
+    },
+    {
+      "id": "BR-02",
+      "kind": "rule",
+      "title": "Local merges in this example",
+      "text": "Inserted parts are replicated between replicas. This diagram uses local merges, but under some conditions a replica can fetch a part that was already merged.",
+      "links": [
+        "copy",
+        "merge-a",
+        "merge-b"
+      ],
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-clickhouse-replication.md#§4"
+        }
+      ]
+    }
+  ],
+  "unknowns": [
+    {
+      "id": "UNK-01",
+      "text": "The number of Keeper nodes, number of replicas, and replication lag in the actual environment are unconfirmed.",
+      "refs": [
+        "keeper",
+        "replica-a",
+        "replica-b"
+      ]
+    },
+    {
+      "id": "UNK-02",
+      "text": "The node structure inside Keeper and the detailed steps for fetching updates have not been confirmed within the scope of the official documentation.",
+      "refs": [
+        "record",
+        "notify"
+      ]
+    }
+  ],
+  "gates": {
+    "maxDrift": 0,
+    "maxHigh": 0
+  },
+  "implementations": [
+    {
+      "id": "self-managed",
+      "label": "Self-managed (two servers and Keeper on Linux hosts)",
+      "description": "A representative example in which the user operates 2 replicas of the same shard and a dedicated Keeper on Linux hosts.",
+      "sources": [
+        {
+          "title": "ClickHouse replication (shard and replica configuration example)",
+          "url": "https://clickhouse.com/docs/architecture/replication"
+        },
+        {
+          "title": "ClickHouse data replication",
+          "url": "https://clickhouse.com/docs/engines/table-engines/mergetree-family/replication"
+        },
+        {
+          "title": "ClickHouse Keeper",
+          "url": "https://clickhouse.com/docs/guides/sre/keeper/clickhouse-keeper"
+        }
+      ],
+      "tiers": [
+        {
+          "id": "access",
+          "label": "Client",
+          "z": 0,
+          "origin": [
+            -6,
+            0
+          ],
+          "size": [
+            4,
+            7
+          ]
+        },
+        {
+          "id": "servers",
+          "label": "ClickHouse Server hosts",
+          "z": 1,
+          "size": [
+            20,
+            7
+          ]
+        },
+        {
+          "id": "keeperhosts",
+          "label": "ClickHouse Keeper hosts",
+          "z": 0,
+          "size": [
+            20,
+            5
+          ]
+        }
+      ],
+      "groups": [
+        {
+          "kind": "datacenter",
+          "label": "Self-managed servers",
+          "provider": "onprem",
+          "tier": [
+            "servers",
+            "keeperhosts"
+          ],
+          "nodes": [
+            "sr-a",
+            "sr-b",
+            "sr-merge",
+            "sr-keeper",
+            "sr-macros"
+          ]
+        },
+        {
+          "kind": "nodegroup",
+          "label": "Self-managed cluster",
+          "tier": [
+            "servers",
+            "keeperhosts"
+          ],
+          "nodes": [
+            "sr-a",
+            "sr-b",
+            "sr-keeper",
+            "sr-macros"
+          ]
+        }
+      ],
+      "nodes": {
+        "sr-client": {
+          "label": "clickhouse-client",
+          "kind": "client",
+          "tier": "access",
+          "x": 1,
+          "y": 3,
+          "realizes": [
+            "client"
+          ],
+          "description": "Sends INSERTs to one of the Servers.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-clickhouse-replication.md#§6"
+            }
+          ]
+        },
+        "sr-a": {
+          "label": "Host 1: ReplicatedMergeTree",
+          "kind": "db",
+          "tier": "servers",
+          "x": 8,
+          "y": 1.5,
+          "realizes": [
+            "replica-a"
+          ],
+          "description": "Replica whose replica macro is 01.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-clickhouse-replication.md#§6"
+            }
+          ]
+        },
+        "sr-b": {
+          "label": "Host 2: ReplicatedMergeTree",
+          "kind": "db",
+          "tier": "servers",
+          "x": 8,
+          "y": 4.5,
+          "realizes": [
+            "replica-b"
+          ],
+          "description": "Replica whose replica macro is 02.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-clickhouse-replication.md#§6"
+            }
+          ]
+        },
+        "sr-merge": {
+          "label": "Background merges on each server",
+          "kind": "worker",
+          "tier": "servers",
+          "x": 14,
+          "y": 3,
+          "realizes": [
+            "merge"
+          ],
+          "description": "Each host merges using the same steps.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-clickhouse-replication.md#§6"
+            }
+          ]
+        },
+        "sr-keeper": {
+          "label": "ClickHouse Keeper (3 nodes)",
+          "kind": "catalog",
+          "tier": "keeperhosts",
+          "x": 6,
+          "y": 2,
+          "realizes": [
+            "keeper"
+          ],
+          "description": "Reaches consensus via Raft and holds replication metadata.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-clickhouse-replication.md#§6"
+            }
+          ]
+        },
+        "sr-macros": {
+          "label": "Configuration files (macros, zookeeper)",
+          "kind": "policy",
+          "tier": "servers",
+          "x": 14,
+          "y": 0.5,
+          "description": "The shard and replica macros and the Keeper connection endpoints are written on each host.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-clickhouse-replication.md#§6"
+            }
+          ]
+        }
+      },
+      "links": [
+        {
+          "id": "sr-use-config",
+          "from": "sr-macros",
+          "to": "sr-a",
+          "label": "Load identifiers and Keeper connection endpoints"
+        }
+      ],
+      "layout2d": {
+        "tiers": [
+          {
+            "id": "diagram",
+            "label": "Replicas and Keeper",
+            "z": 0,
+            "size": [
+              30,
+              15
+            ]
+          }
+        ],
+        "nodes": {
+          "sr-client": {
+            "tier": "diagram",
+            "x": 1,
+            "y": 4
+          },
+          "sr-a": {
+            "tier": "diagram",
+            "x": 10,
+            "y": 4
+          },
+          "sr-b": {
+            "tier": "diagram",
+            "x": 18,
+            "y": 4
+          },
+          "sr-merge": {
+            "tier": "diagram",
+            "x": 26,
+            "y": 4
+          },
+          "sr-macros": {
+            "tier": "diagram",
+            "x": 10,
+            "y": 8
+          },
+          "sr-keeper": {
+            "tier": "diagram",
+            "x": 18,
+            "y": 12
+          }
+        },
+        "groups": [
+          {
+            "kind": "datacenter",
+            "label": "Self-managed servers",
+            "provider": "onprem",
+            "tier": "diagram",
+            "x0": 5.3,
+            "y0": 0.2,
+            "x1": 30.6,
+            "y1": 15,
+            "nodes": [
+              "sr-a",
+              "sr-b",
+              "sr-merge",
+              "sr-macros",
+              "sr-keeper"
+            ]
+          },
+          {
+            "kind": "nodegroup",
+            "label": "ClickHouse Server hosts",
+            "tier": "diagram",
+            "x0": 6.3,
+            "y0": 1.2,
+            "x1": 29.5,
+            "y1": 10,
+            "nodes": [
+              "sr-a",
+              "sr-b",
+              "sr-merge",
+              "sr-macros"
+            ]
+          }
+        ]
+      },
+      "layout3d": {
+        "tiers": [
+          {
+            "id": "diagram",
+            "label": "Replicas and Keeper",
+            "z": 0,
+            "size": [
+              23,
+              11
+            ]
+          }
+        ],
+        "nodes": {
+          "sr-client": {
+            "tier": "diagram",
+            "x": 0,
+            "y": 3
+          },
+          "sr-a": {
+            "tier": "diagram",
+            "x": 7,
+            "y": 3
+          },
+          "sr-b": {
+            "tier": "diagram",
+            "x": 14,
+            "y": 3
+          },
+          "sr-merge": {
+            "tier": "diagram",
+            "x": 21,
+            "y": 3
+          },
+          "sr-macros": {
+            "tier": "diagram",
+            "x": 7,
+            "y": 6
+          },
+          "sr-keeper": {
+            "tier": "diagram",
+            "x": 14,
+            "y": 9
+          }
+        },
+        "groups": [
+          {
+            "kind": "datacenter",
+            "label": "Self-managed servers",
+            "provider": "onprem",
+            "tier": "diagram",
+            "x0": 3.7,
+            "y0": 0.1,
+            "x1": 23.6,
+            "y1": 11,
+            "nodes": [
+              "sr-a",
+              "sr-b",
+              "sr-merge",
+              "sr-macros",
+              "sr-keeper"
+            ]
+          },
+          {
+            "kind": "nodegroup",
+            "label": "ClickHouse Server hosts",
+            "tier": "diagram",
+            "x0": 4.6,
+            "y0": 0.9,
+            "x1": 22.6,
+            "y1": 7.6,
+            "nodes": [
+              "sr-a",
+              "sr-b",
+              "sr-merge",
+              "sr-macros"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

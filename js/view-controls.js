@@ -1,16 +1,24 @@
+import { ui } from './ui-language.js';
+
 /* 最大化はモデルの読込や 3D 描画の初期化を待たずに操作できる。 */
 (() => {
   const toggle = document.querySelector('[data-act="maximize-view"]');
   const nav = document.querySelector('.top [data-act="nav"]');
+  function render() {
+    const expanded = document.body.classList.contains('viewer-maximized');
+    toggle.setAttribute('aria-pressed', expanded);
+    toggle.querySelector('span').textContent = expanded ? ui('元に戻す', 'Restore') : ui('最大化');
+    toggle.title = expanded ? ui('構成図を元の表示に戻す', 'Restore diagram view') : ui('構成図を画面内で最大化');
+    if (nav) nav.disabled = expanded;
+    const bbMax = document.getElementById('bb-max'); bbMax.setAttribute('aria-pressed', expanded); const label = expanded ? ui('全画面を終了', 'Exit full screen') : ui('構成図を全画面で表示'); bbMax.setAttribute('aria-label', label); bbMax.title = label;
+  }
   toggle.addEventListener('click', event => {
     event.stopPropagation();
-    const expanded = document.body.classList.toggle('viewer-maximized');
-    toggle.setAttribute('aria-pressed', expanded);
-    toggle.querySelector('span').textContent = expanded ? '元に戻す' : '最大化';
-    toggle.title = expanded ? '構成図を元の表示に戻す' : '構成図を画面内で最大化';
-    if (nav) nav.disabled = expanded;
-    const bbMax = document.getElementById('bb-max'); bbMax.setAttribute('aria-pressed', expanded); const label = expanded ? '全画面を終了' : '構成図を全画面で表示'; bbMax.setAttribute('aria-label', label); bbMax.title = label;
+    document.body.classList.toggle('viewer-maximized');
+    render();
   });
+  document.addEventListener('ddd-languagechange', render);
+  render();
 })();
 
 /* プルダウン（書き出し・図の表示）：項目を選んだら閉じる。外側クリック・Esc でも閉じる。開くのは 1 つだけ。
@@ -43,7 +51,7 @@
     panel.hidden = !open;
     toggle.setAttribute('aria-expanded', open);
     toggle.classList.toggle('on', open);
-    toggle.title = open ? '詳細パネルを閉じる' : '詳細パネルを開く';
+    toggle.title = open ? '詳細パネルを閉じる' : ui('詳細パネルを開く');
     bb.setAttribute('aria-pressed', open); bb.classList.toggle('on', open);
     document.body.classList.toggle('detail-open', open && compact.matches);
     if (open && compact.matches) document.body.classList.remove('nav-open');
@@ -82,6 +90,7 @@
   });
   // 画面の広さが変わったら、引き出しは閉じた状態に戻す（広い画面では詳細を既定で開く）
   compact.addEventListener('change', () => { userOpen = undefined; document.body.classList.remove('nav-open'); render(); });
+  document.addEventListener('ddd-languagechange', render);
   render();
 })();
 

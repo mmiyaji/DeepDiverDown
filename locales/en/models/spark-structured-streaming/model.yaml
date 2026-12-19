@@ -1,0 +1,1515 @@
+{
+  "name": "Spark Structured Streaming: micro-batches, state, and recovery",
+  "description": "Trace Kafka events through micro-batch window aggregation and checkpoint recovery.",
+  "reference": {
+    "objectives": [
+      "Distinguish the roles of the Kafka source, streaming query, window aggregation, and sink.",
+      "Understand how watermarks and checkpoints handle late data and recovery.",
+      "Follow a micro-batch input range through output."
+    ],
+    "sources": [
+      {
+        "title": "Structured Streaming Programming Guide",
+        "url": "https://spark.apache.org/docs/latest/streaming/index.html"
+      },
+      {
+        "title": "Structured Streaming Getting Started",
+        "url": "https://spark.apache.org/docs/latest/streaming/getting-started.html"
+      }
+    ]
+  },
+  "sources": [
+    "docs/reference-spark-structured-streaming.md"
+  ],
+  "evidence": [
+    {
+      "type": "doc",
+      "ref": "docs/reference-spark-structured-streaming.md#§1"
+    }
+  ],
+  "tiers": [
+    {
+      "id": "processing",
+      "label": "Event inputs and stream processing",
+      "kind": "origin",
+      "z": 0,
+      "size": [
+        14,
+        3
+      ]
+    },
+    {
+      "id": "recovery",
+      "label": "Progress and recovery",
+      "z": 1,
+      "origin": [
+        0,
+        0
+      ],
+      "size": [
+        14,
+        3
+      ]
+    }
+  ],
+  "nodes": {
+    "kafka": {
+      "label": "Streaming input",
+      "kind": "queue",
+      "tier": "processing",
+      "x": 0,
+      "y": 1.5,
+      "description": "Read events and their positions from a replayable input.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-spark-structured-streaming.md#§2"
+        }
+      ]
+    },
+    "driver": {
+      "drill": "spark-streaming-execution-modes",
+      "label": "Query coordinator",
+      "kind": "service",
+      "tier": "processing",
+      "x": 4,
+      "y": 0.8,
+      "description": "Coordinate the streaming query and triggers.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-spark-structured-streaming.md#§4"
+        }
+      ]
+    },
+    "executor": {
+      "parallel": "N",
+      "slots": 4,
+      "label": "Distributed task execution",
+      "kind": "worker",
+      "tier": "processing",
+      "x": 8,
+      "y": 1.5,
+      "description": "Process input partitions in parallel within each micro-batch.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-spark-structured-streaming.md#§3"
+        }
+      ]
+    },
+    "state": {
+      "label": "State by time window",
+      "kind": "db",
+      "tier": "processing",
+      "x": 8,
+      "y": 2.7,
+      "description": "Maintain intermediate window aggregates.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-spark-structured-streaming.md#§4"
+        }
+      ]
+    },
+    "sink": {
+      "label": "Aggregate output destination",
+      "kind": "db",
+      "tier": "processing",
+      "x": 12,
+      "y": 1.5,
+      "description": "Write aggregates to files or tables.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-spark-structured-streaming.md#§5"
+        }
+      ]
+    },
+    "checkpoint": {
+      "label": "Progress and state recovery",
+      "kind": "db",
+      "tier": "recovery",
+      "x": 8,
+      "y": 1.5,
+      "description": "Save input ranges and progress for recovery after failure.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-spark-structured-streaming.md#§6"
+        }
+      ]
+    }
+  },
+  "links": [
+    {
+      "id": "read",
+      "from": "kafka",
+      "to": "driver",
+      "label": "Read events",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-spark-structured-streaming.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "schedule",
+      "from": "driver",
+      "to": "executor",
+      "label": "Run the micro-batch",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-spark-structured-streaming.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "aggregate",
+      "from": "executor",
+      "to": "state",
+      "label": "Update window aggregates",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-spark-structured-streaming.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "write",
+      "from": "state",
+      "to": "sink",
+      "label": "Write aggregates",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-spark-structured-streaming.md#§5"
+        }
+      ]
+    },
+    {
+      "id": "save",
+      "from": "executor",
+      "to": "checkpoint",
+      "label": "Record progress",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-spark-structured-streaming.md#§6"
+        }
+      ]
+    },
+    {
+      "id": "resume",
+      "from": "checkpoint",
+      "to": "driver",
+      "label": "Resume from checkpoint",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-spark-structured-streaming.md#§6"
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "structured-window-recovery",
+      "label": "Kafka windowed aggregation and recovery",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-spark-structured-streaming.md#§1"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-spark-structured-streaming.md#§7"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "read"
+          ],
+          "note": "The Kafka source reads order events."
+        },
+        {
+          "links": [
+            "schedule",
+            "aggregate"
+          ],
+          "note": "Process each trigger's input and update window state."
+        },
+        {
+          "links": [
+            "write",
+            "save"
+          ],
+          "note": "Write aggregate results and save progress to the checkpoint."
+        },
+        {
+          "links": [
+            "resume"
+          ],
+          "note": "Recover the query from saved progress after a failure."
+        }
+      ]
+    }
+  ],
+  "implementations": [
+    {
+      "id": "kafka-parquet",
+      "label": "Structured Streaming / Kafka / Parquet",
+      "description": "Aggregate Kafka orders by window and save finalized results to Parquet in micro-batches. Use separate paths for output and the query-specific checkpoint.",
+      "sources": [
+        {
+          "title": "Structured Streaming Programming Guide",
+          "url": "https://spark.apache.org/docs/latest/streaming/index.html"
+        },
+        {
+          "title": "Structured Streaming Getting Started",
+          "url": "https://spark.apache.org/docs/latest/streaming/getting-started.html"
+        },
+        {
+          "title": "Structured Streaming + Kafka Integration Guide",
+          "url": "https://spark.apache.org/docs/latest/streaming/structured-streaming-kafka-integration.html"
+        },
+        {
+          "title": "Spark Standalone Mode",
+          "url": "https://spark.apache.org/docs/latest/spark-standalone.html"
+        },
+        {
+          "title": "HDFS Architecture",
+          "url": "https://hadoop.apache.org/docs/stable/hadoop-project-dist/hadoop-hdfs/HdfsDesign.html"
+        }
+      ],
+      "tiers": [
+        {
+          "id": "processing",
+          "label": "Data processing and storage",
+          "z": 0,
+          "size": [
+            14,
+            5
+          ]
+        },
+        {
+          "id": "setup",
+          "label": "Runtime configuration and artifacts",
+          "z": 1,
+          "size": [
+            14,
+            3
+          ]
+        }
+      ],
+      "groups": [
+        {
+          "kind": "datacenter",
+          "label": "Self-managed servers",
+          "provider": "onprem",
+          "tier": [
+            "processing",
+            "setup"
+          ],
+          "nodes": [
+            "kafka-parquet-master",
+            "kafka-parquet-host",
+            "kafka-parquet-hdfs",
+            "kafka-parquet-source",
+            "kafka-parquet-driver",
+            "kafka-parquet-executors",
+            "kafka-parquet-parquet",
+            "kafka-parquet-checkpoint",
+            "kafka-parquet-module"
+          ]
+        }
+      ],
+      "nodes": {
+        "kafka-parquet-master": {
+          "label": "Spark Standalone Master",
+          "kind": "service",
+          "tier": "processing",
+          "x": 1,
+          "y": 0,
+          "description": "Register workers and allocate executor resources.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-spark-structured-streaming.md#§8"
+            }
+          ]
+        },
+        "kafka-parquet-host": {
+          "label": "Self-managed Linux worker hosts",
+          "kind": "host",
+          "tier": "processing",
+          "x": 5,
+          "y": 0,
+          "description": "Run the Spark worker and cluster-mode driver and executor JVMs.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-spark-structured-streaming.md#§8"
+            }
+          ]
+        },
+        "kafka-parquet-hdfs": {
+          "label": "Self-managed HDFS cluster",
+          "kind": "host",
+          "tier": "processing",
+          "x": 9,
+          "y": 0,
+          "description": "NameNodes and DataNodes on separate hosts provide output and checkpoints.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-spark-structured-streaming.md#§8"
+            }
+          ]
+        },
+        "kafka-parquet-source": {
+          "label": "Kafka orders topic",
+          "kind": "queue",
+          "tier": "processing",
+          "x": 1,
+          "y": 1.15,
+          "realizes": [
+            "kafka"
+          ],
+          "description": "The Spark Kafka source manages read positions for each partition.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-spark-structured-streaming.md#§8"
+            }
+          ]
+        },
+        "kafka-parquet-driver": {
+          "label": "Streaming query on the Spark driver",
+          "kind": "service",
+          "tier": "processing",
+          "x": 1,
+          "y": 3.65,
+          "realizes": [
+            "driver"
+          ],
+          "description": "Starts a micro-batch for each query trigger.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-spark-structured-streaming.md#§8"
+            }
+          ]
+        },
+        "kafka-parquet-executors": {
+          "label": "Window aggregation and state store in executor JVMs",
+          "kind": "worker",
+          "tier": "processing",
+          "x": 5,
+          "y": 1.15,
+          "realizes": [
+            "executor",
+            "state"
+          ],
+          "description": "Tasks update state keyed by window and grouping key.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-spark-structured-streaming.md#§8"
+            }
+          ]
+        },
+        "kafka-parquet-parquet": {
+          "label": "Parquet output on a shared filesystem",
+          "kind": "db",
+          "tier": "processing",
+          "x": 5,
+          "y": 3.65,
+          "realizes": [
+            "sink"
+          ],
+          "description": "Writes finalized window results in append mode after the watermark advances.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-spark-structured-streaming.md#§8"
+            }
+          ]
+        },
+        "kafka-parquet-checkpoint": {
+          "label": "Query-specific checkpointLocation",
+          "kind": "db",
+          "tier": "processing",
+          "x": 9,
+          "y": 1.15,
+          "realizes": [
+            "checkpoint"
+          ],
+          "description": "Holds the data needed to restore query progress and state stores.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-spark-structured-streaming.md#§8"
+            }
+          ]
+        },
+        "kafka-parquet-module": {
+          "label": "Kafka connector for Spark SQL",
+          "kind": "file",
+          "tier": "setup",
+          "x": 1,
+          "y": 1.5,
+          "description": "Include a Kafka connector compatible with Spark and Scala.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-spark-structured-streaming.md#§8"
+            }
+          ]
+        }
+      },
+      "links": [
+        {
+          "id": "kafka-parquet-master-allocate",
+          "from": "kafka-parquet-master",
+          "to": "kafka-parquet-host",
+          "label": "Allocate worker resources"
+        },
+        {
+          "id": "kafka-parquet-host-driver",
+          "from": "kafka-parquet-host",
+          "to": "kafka-parquet-driver",
+          "label": "Run the Driver"
+        },
+        {
+          "id": "kafka-parquet-host-executor",
+          "from": "kafka-parquet-host",
+          "to": "kafka-parquet-executors",
+          "label": "Run an Executor"
+        },
+        {
+          "id": "kafka-parquet-hdfs-output",
+          "from": "kafka-parquet-hdfs",
+          "to": "kafka-parquet-parquet",
+          "label": "Provide the output path"
+        },
+        {
+          "id": "kafka-parquet-hdfs-checkpoint",
+          "from": "kafka-parquet-hdfs",
+          "to": "kafka-parquet-checkpoint",
+          "label": "Provide the checkpoint path"
+        },
+        {
+          "id": "kafka-parquet-driver-progress",
+          "from": "kafka-parquet-driver",
+          "to": "kafka-parquet-checkpoint",
+          "label": "Save input ranges and commits"
+        },
+        {
+          "id": "kafka-parquet-executor-read",
+          "from": "kafka-parquet-source",
+          "to": "kafka-parquet-executors",
+          "label": "Fetch Kafka records"
+        },
+        {
+          "id": "kafka-parquet-module-connection",
+          "from": "kafka-parquet-module",
+          "to": "kafka-parquet-driver",
+          "label": "Read the Kafka source"
+        }
+      ],
+      "layout2d": {
+        "tiers": [
+          {
+            "id": "diagram",
+            "label": "Self-managed streaming deployment",
+            "z": 0,
+            "size": [
+              25,
+              13
+            ]
+          }
+        ],
+        "nodes": {
+          "kafka-parquet-source": {
+            "tier": "diagram",
+            "x": 2,
+            "y": 3
+          },
+          "kafka-parquet-master": {
+            "tier": "diagram",
+            "x": 7,
+            "y": 2
+          },
+          "kafka-parquet-host": {
+            "tier": "diagram",
+            "x": 12,
+            "y": 2
+          },
+          "kafka-parquet-driver": {
+            "tier": "diagram",
+            "x": 7,
+            "y": 6
+          },
+          "kafka-parquet-executors": {
+            "tier": "diagram",
+            "x": 12,
+            "y": 6
+          },
+          "kafka-parquet-module": {
+            "tier": "diagram",
+            "x": 7,
+            "y": 10
+          },
+          "kafka-parquet-hdfs": {
+            "tier": "diagram",
+            "x": 19,
+            "y": 2
+          },
+          "kafka-parquet-checkpoint": {
+            "tier": "diagram",
+            "x": 17.5,
+            "y": 6
+          },
+          "kafka-parquet-parquet": {
+            "tier": "diagram",
+            "x": 21,
+            "y": 6
+          }
+        },
+        "groups": [
+          {
+            "kind": "datacenter",
+            "label": "Self-managed servers",
+            "provider": "onprem",
+            "tier": [
+              "diagram"
+            ],
+            "x0": 0.5,
+            "y0": -1.3,
+            "x1": 24.3,
+            "y1": 12.4,
+            "nodes": [
+              "kafka-parquet-master",
+              "kafka-parquet-host",
+              "kafka-parquet-hdfs",
+              "kafka-parquet-source",
+              "kafka-parquet-driver",
+              "kafka-parquet-executors",
+              "kafka-parquet-parquet",
+              "kafka-parquet-checkpoint",
+              "kafka-parquet-module"
+            ]
+          },
+          {
+            "kind": "cluster",
+            "label": "Spark Standalone cluster",
+            "tier": [
+              "diagram"
+            ],
+            "x0": 4.5,
+            "y0": -0.5,
+            "x1": 14.5,
+            "y1": 11.6,
+            "nodes": [
+              "kafka-parquet-master",
+              "kafka-parquet-host",
+              "kafka-parquet-driver",
+              "kafka-parquet-executors",
+              "kafka-parquet-module"
+            ]
+          },
+          {
+            "kind": "cluster",
+            "label": "HDFS cluster",
+            "tier": [
+              "diagram"
+            ],
+            "x0": 14.8,
+            "y0": -0.5,
+            "x1": 23.5,
+            "y1": 8.5,
+            "nodes": [
+              "kafka-parquet-hdfs",
+              "kafka-parquet-checkpoint",
+              "kafka-parquet-parquet"
+            ]
+          }
+        ]
+      },
+      "layout3d": {
+        "tiers": [
+          {
+            "id": "kafka",
+            "label": "Self-managed Kafka",
+            "z": 0,
+            "origin": [
+              -5,
+              0
+            ],
+            "size": [
+              3,
+              4
+            ]
+          },
+          {
+            "id": "hosts",
+            "label": "Spark host",
+            "z": 0,
+            "size": [
+              12,
+              4
+            ]
+          },
+          {
+            "id": "app",
+            "label": "Spark JVMs",
+            "z": 1,
+            "size": [
+              12,
+              4
+            ]
+          },
+          {
+            "id": "hdfs",
+            "label": "HDFS",
+            "z": 0,
+            "origin": [
+              16,
+              0
+            ],
+            "size": [
+              11,
+              4
+            ]
+          }
+        ],
+        "nodes": {
+          "kafka-parquet-source": {
+            "tier": "kafka",
+            "x": 1,
+            "y": 1.5
+          },
+          "kafka-parquet-master": {
+            "tier": "hosts",
+            "x": 2,
+            "y": 1.5
+          },
+          "kafka-parquet-host": {
+            "tier": "hosts",
+            "x": 7,
+            "y": 1.5
+          },
+          "kafka-parquet-driver": {
+            "tier": "app",
+            "x": 2,
+            "y": 1.5
+          },
+          "kafka-parquet-executors": {
+            "tier": "app",
+            "x": 7,
+            "y": 1.5
+          },
+          "kafka-parquet-module": {
+            "tier": "app",
+            "x": 11,
+            "y": 1.5
+          },
+          "kafka-parquet-hdfs": {
+            "tier": "hdfs",
+            "x": 1,
+            "y": 1.5
+          },
+          "kafka-parquet-checkpoint": {
+            "tier": "hdfs",
+            "x": 5,
+            "y": 1.5
+          },
+          "kafka-parquet-parquet": {
+            "tier": "hdfs",
+            "x": 9,
+            "y": 1.5
+          }
+        },
+        "groups": [
+          {
+            "kind": "datacenter",
+            "label": "Self-managed servers",
+            "provider": "onprem",
+            "tier": [
+              "kafka",
+              "hosts",
+              "app",
+              "hdfs"
+            ],
+            "nodes": [
+              "kafka-parquet-master",
+              "kafka-parquet-host",
+              "kafka-parquet-hdfs",
+              "kafka-parquet-source",
+              "kafka-parquet-driver",
+              "kafka-parquet-executors",
+              "kafka-parquet-parquet",
+              "kafka-parquet-checkpoint",
+              "kafka-parquet-module"
+            ]
+          },
+          {
+            "kind": "cluster",
+            "label": "Spark Standalone cluster",
+            "tier": [
+              "hosts",
+              "app"
+            ],
+            "nodes": [
+              "kafka-parquet-master",
+              "kafka-parquet-host",
+              "kafka-parquet-driver",
+              "kafka-parquet-executors",
+              "kafka-parquet-module"
+            ]
+          },
+          {
+            "kind": "cluster",
+            "label": "HDFS cluster",
+            "tier": [
+              "hdfs"
+            ],
+            "nodes": [
+              "kafka-parquet-hdfs",
+              "kafka-parquet-checkpoint",
+              "kafka-parquet-parquet"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "aws-emr-serverless",
+      "label": "EMR Serverless / Amazon MSK / S3",
+      "description": "Submit a streaming job to an EMR Serverless Spark application, aggregate events from Amazon MSK, and store its output on S3.",
+      "sources": [
+        {
+          "title": "EMR Serverless streaming jobs",
+          "url": "https://docs.aws.amazon.com/emr/latest/EMR-Serverless-UserGuide/jobs-streaming.html"
+        },
+        {
+          "title": "EMR Serverless job retries",
+          "url": "https://docs.aws.amazon.com/emr/latest/EMR-Serverless-UserGuide/jobs-resiliency.html"
+        },
+        {
+          "title": "EMR Serverless VPC access",
+          "url": "https://docs.aws.amazon.com/emr/latest/EMR-Serverless-UserGuide/vpc-access.html"
+        },
+        {
+          "title": "Spark Kafka connector",
+          "url": "https://spark.apache.org/docs/latest/streaming/structured-streaming-kafka-integration.html"
+        }
+      ],
+      "tiers": [
+        {
+          "id": "entry",
+          "label": "Submitter",
+          "kind": "origin",
+          "z": 1,
+          "origin": [
+            -5,
+            0
+          ],
+          "size": [
+            3,
+            4
+          ]
+        },
+        {
+          "id": "runtime",
+          "label": "Management and execution",
+          "z": 1,
+          "size": [
+            17,
+            7
+          ]
+        },
+        {
+          "id": "data",
+          "label": "Data and recovery",
+          "z": 0,
+          "size": [
+            17,
+            5
+          ]
+        }
+      ],
+      "groups": [
+        {
+          "kind": "cloud",
+          "label": "AWS account",
+          "provider": "aws",
+          "tier": [
+            "runtime",
+            "data"
+          ],
+          "nodes": [
+            "aws-emr-serverless-manager",
+            "aws-emr-serverless-driver",
+            "aws-emr-serverless-executor",
+            "aws-emr-serverless-eni",
+            "aws-emr-serverless-msk",
+            "aws-emr-serverless-out",
+            "aws-emr-serverless-checkpoint",
+            "aws-emr-serverless-endpoint",
+            "aws-emr-serverless-role"
+          ]
+        },
+        {
+          "kind": "vpc",
+          "label": "VPC used by the application",
+          "provider": "aws",
+          "tier": [
+            "runtime"
+          ],
+          "nodes": [
+            "aws-emr-serverless-eni",
+            "aws-emr-serverless-msk",
+            "aws-emr-serverless-endpoint"
+          ]
+        }
+      ],
+      "nodes": {
+        "aws-emr-serverless-endpoint": {
+          "label": "S3 Gateway Endpoint",
+          "kind": "gateway",
+          "tier": "runtime",
+          "x": 15,
+          "y": 6,
+          "description": "Associate route tables to reach S3 from private subnets.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the infrastructure; users configure the endpoint and routes."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-spark-structured-streaming.md#§9"
+            }
+          ]
+        },
+        "aws-emr-serverless-role": {
+          "label": "Job execution IAM role",
+          "kind": "policy",
+          "tier": "runtime",
+          "x": 4,
+          "y": 5.5,
+          "description": "The customer configures access needed by the job, for example to S3.",
+          "management": {
+            "type": "customer",
+            "scope": "The customer configures the role and permissions."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-spark-structured-streaming.md#§9"
+            }
+          ]
+        },
+        "aws-emr-serverless-cli": {
+          "label": "Operator's AWS CLI",
+          "kind": "client",
+          "tier": "entry",
+          "x": 1,
+          "y": 1.5,
+          "description": "Submit the job to the selected application.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-spark-structured-streaming.md#§9"
+            }
+          ]
+        },
+        "aws-emr-serverless-manager": {
+          "label": "EMR Serverless Spark",
+          "kind": "service",
+          "tier": "runtime",
+          "x": 1,
+          "y": 1.5,
+          "svc": "emr",
+          "description": "Allocates driver and executor workers and retries failed jobs.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the service infrastructure; the user configures applications and jobs."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-spark-structured-streaming.md#§9"
+            }
+          ]
+        },
+        "aws-emr-serverless-driver": {
+          "label": "Spark driver worker",
+          "kind": "service",
+          "tier": "runtime",
+          "x": 6,
+          "y": 1.5,
+          "realizes": [
+            "driver"
+          ],
+          "description": "Determines input ranges from Kafka offsets and starts micro-batches.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates workers; the customer manages queries and job settings."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-spark-structured-streaming.md#§9"
+            }
+          ]
+        },
+        "aws-emr-serverless-executor": {
+          "label": "Executors and state store",
+          "kind": "worker",
+          "tier": "runtime",
+          "x": 11,
+          "y": 1.5,
+          "realizes": [
+            "executor",
+            "state"
+          ],
+          "parallel": "N",
+          "description": "Read assigned Kafka partitions and update window state.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates workers; the customer manages processing and state settings."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-spark-structured-streaming.md#§9"
+            }
+          ]
+        },
+        "aws-emr-serverless-eni": {
+          "label": "Worker network connection to the VPC",
+          "kind": "gateway",
+          "tier": "runtime",
+          "x": 9,
+          "y": 4.7,
+          "description": "Connect to MSK through ENIs created in the configured subnets.",
+          "management": {
+            "type": "aws",
+            "scope": "AWS manages attachment ENIs. Customers select subnets and security groups."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-spark-structured-streaming.md#§9"
+            }
+          ]
+        },
+        "aws-emr-serverless-msk": {
+          "label": "Amazon MSK orders topic",
+          "kind": "queue",
+          "tier": "runtime",
+          "x": 14,
+          "y": 4.7,
+          "svc": "msk",
+          "realizes": [
+            "kafka"
+          ],
+          "description": "Stores order events in replayable Kafka partitions.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the MSK infrastructure; users manage topics and access permissions."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-spark-structured-streaming.md#§9"
+            }
+          ]
+        },
+        "aws-emr-serverless-out": {
+          "label": "Parquet output on S3",
+          "kind": "db",
+          "tier": "data",
+          "x": 13,
+          "y": 1.5,
+          "svc": "s3",
+          "realizes": [
+            "sink"
+          ],
+          "description": "Saves finalized window aggregates under the output prefix.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the S3 infrastructure; the user manages data and permissions."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-spark-structured-streaming.md#§9"
+            }
+          ]
+        },
+        "aws-emr-serverless-checkpoint": {
+          "label": "S3 checkpoint",
+          "kind": "db",
+          "tier": "data",
+          "x": 7,
+          "y": 1.5,
+          "svc": "s3",
+          "realizes": [
+            "checkpoint"
+          ],
+          "description": "Stores progress and recovery state under a query-specific prefix.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the S3 infrastructure; you manage recovery data and permissions."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-spark-structured-streaming.md#§9"
+            }
+          ]
+        }
+      },
+      "links": [
+        {
+          "id": "aws-emr-serverless-role-use",
+          "from": "aws-emr-serverless-manager",
+          "to": "aws-emr-serverless-role",
+          "label": "Use the job execution role"
+        },
+        {
+          "id": "aws-emr-serverless-write-eni",
+          "from": "aws-emr-serverless-executor",
+          "to": "aws-emr-serverless-eni",
+          "label": "Send aggregates",
+          "realizes": [
+            "write"
+          ],
+          "replace": true
+        },
+        {
+          "id": "aws-emr-serverless-write-endpoint",
+          "from": "aws-emr-serverless-eni",
+          "to": "aws-emr-serverless-endpoint",
+          "label": "Transfer to S3",
+          "realizes": [
+            "write"
+          ],
+          "replace": true
+        },
+        {
+          "id": "aws-emr-serverless-write-s3",
+          "from": "aws-emr-serverless-endpoint",
+          "to": "aws-emr-serverless-out",
+          "label": "Save Parquet",
+          "realizes": [
+            "write"
+          ],
+          "replace": true
+        },
+        {
+          "id": "aws-emr-serverless-save-eni",
+          "from": "aws-emr-serverless-executor",
+          "to": "aws-emr-serverless-eni",
+          "label": "Send state",
+          "realizes": [
+            "save"
+          ],
+          "replace": true
+        },
+        {
+          "id": "aws-emr-serverless-save-endpoint",
+          "from": "aws-emr-serverless-eni",
+          "to": "aws-emr-serverless-endpoint",
+          "label": "Transfer the checkpoint",
+          "realizes": [
+            "save"
+          ],
+          "replace": true
+        },
+        {
+          "id": "aws-emr-serverless-save-s3",
+          "from": "aws-emr-serverless-endpoint",
+          "to": "aws-emr-serverless-checkpoint",
+          "label": "Saves state",
+          "realizes": [
+            "save"
+          ],
+          "replace": true
+        },
+        {
+          "id": "aws-emr-serverless-progress",
+          "from": "aws-emr-serverless-driver",
+          "to": "aws-emr-serverless-eni",
+          "label": "Send progress"
+        },
+        {
+          "id": "aws-emr-serverless-resume-endpoint",
+          "from": "aws-emr-serverless-checkpoint",
+          "to": "aws-emr-serverless-endpoint",
+          "label": "Return progress",
+          "realizes": [
+            "resume"
+          ],
+          "replace": true
+        },
+        {
+          "id": "aws-emr-serverless-resume-eni",
+          "from": "aws-emr-serverless-endpoint",
+          "to": "aws-emr-serverless-eni",
+          "label": "Transfer the checkpoint",
+          "realizes": [
+            "resume"
+          ],
+          "replace": true
+        },
+        {
+          "id": "aws-emr-serverless-resume-driver",
+          "from": "aws-emr-serverless-eni",
+          "to": "aws-emr-serverless-driver",
+          "label": "Read stored progress",
+          "realizes": [
+            "resume"
+          ],
+          "replace": true
+        },
+        {
+          "id": "aws-emr-serverless-request",
+          "from": "aws-emr-serverless-cli",
+          "to": "aws-emr-serverless-manager",
+          "label": "Submit in STREAMING mode",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-spark-structured-streaming.md#§9"
+            }
+          ]
+        },
+        {
+          "id": "aws-emr-serverless-start",
+          "from": "aws-emr-serverless-manager",
+          "to": "aws-emr-serverless-driver",
+          "label": "Start or restart the driver",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-spark-structured-streaming.md#§9"
+            }
+          ]
+        },
+        {
+          "id": "aws-emr-serverless-allocate",
+          "from": "aws-emr-serverless-manager",
+          "to": "aws-emr-serverless-executor",
+          "label": "Provision Executor workers",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-spark-structured-streaming.md#§9"
+            }
+          ]
+        },
+        {
+          "id": "aws-emr-serverless-source",
+          "from": "aws-emr-serverless-msk",
+          "to": "aws-emr-serverless-eni",
+          "label": "Return Kafka records and metadata",
+          "realizes": [
+            "read"
+          ],
+          "replace": true,
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-spark-structured-streaming.md#§9"
+            }
+          ]
+        },
+        {
+          "id": "aws-emr-serverless-offset",
+          "from": "aws-emr-serverless-eni",
+          "to": "aws-emr-serverless-driver",
+          "label": "Get Kafka offsets",
+          "realizes": [
+            "read"
+          ],
+          "replace": true,
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-spark-structured-streaming.md#§9"
+            }
+          ]
+        },
+        {
+          "id": "aws-emr-serverless-records",
+          "from": "aws-emr-serverless-eni",
+          "to": "aws-emr-serverless-executor",
+          "label": "Read Kafka records",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-spark-structured-streaming.md#§9"
+            }
+          ]
+        }
+      ],
+      "layout2d": {
+        "tiers": [
+          {
+            "id": "diagram",
+            "label": "EMR Serverless configuration",
+            "z": 0,
+            "size": [
+              27,
+              13
+            ]
+          }
+        ],
+        "nodes": {
+          "aws-emr-serverless-cli": {
+            "tier": "diagram",
+            "x": 1,
+            "y": 2
+          },
+          "aws-emr-serverless-manager": {
+            "tier": "diagram",
+            "x": 6,
+            "y": 2
+          },
+          "aws-emr-serverless-role": {
+            "tier": "diagram",
+            "x": 6,
+            "y": 5
+          },
+          "aws-emr-serverless-driver": {
+            "tier": "diagram",
+            "x": 11,
+            "y": 2
+          },
+          "aws-emr-serverless-executor": {
+            "tier": "diagram",
+            "x": 16,
+            "y": 2
+          },
+          "aws-emr-serverless-eni": {
+            "tier": "diagram",
+            "x": 11,
+            "y": 7.6
+          },
+          "aws-emr-serverless-msk": {
+            "tier": "diagram",
+            "x": 6,
+            "y": 10
+          },
+          "aws-emr-serverless-endpoint": {
+            "tier": "diagram",
+            "x": 16,
+            "y": 10
+          },
+          "aws-emr-serverless-checkpoint": {
+            "tier": "diagram",
+            "x": 22,
+            "y": 7
+          },
+          "aws-emr-serverless-out": {
+            "tier": "diagram",
+            "x": 22,
+            "y": 11
+          }
+        },
+        "groups": [
+          {
+            "kind": "cloud",
+            "label": "Logical ownership in AWS",
+            "provider": "aws",
+            "tier": [
+              "diagram"
+            ],
+            "x0": 3.2,
+            "y0": -0.5,
+            "x1": 25,
+            "y1": 13,
+            "nodes": [
+              "aws-emr-serverless-manager",
+              "aws-emr-serverless-driver",
+              "aws-emr-serverless-executor",
+              "aws-emr-serverless-eni",
+              "aws-emr-serverless-msk",
+              "aws-emr-serverless-out",
+              "aws-emr-serverless-checkpoint",
+              "aws-emr-serverless-endpoint",
+              "aws-emr-serverless-role"
+            ]
+          },
+          {
+            "kind": "vpc",
+            "label": "Customer VPC",
+            "provider": "aws",
+            "tier": [
+              "diagram"
+            ],
+            "x0": 3.7,
+            "y0": 6,
+            "x1": 18.7,
+            "y1": 12.5,
+            "nodes": [
+              "aws-emr-serverless-eni",
+              "aws-emr-serverless-msk",
+              "aws-emr-serverless-endpoint"
+            ]
+          }
+        ]
+      },
+      "layout3d": {
+        "tiers": [
+          {
+            "id": "entry",
+            "label": "Submit a job",
+            "kind": "origin",
+            "z": 0,
+            "origin": [
+              -5,
+              0
+            ],
+            "size": [
+              3,
+              4
+            ]
+          },
+          {
+            "id": "runtime",
+            "label": "EMR Serverless execution",
+            "z": 0,
+            "size": [
+              19,
+              4
+            ]
+          },
+          {
+            "id": "vpc",
+            "label": "Customer VPC",
+            "z": 0,
+            "origin": [
+              0,
+              7
+            ],
+            "size": [
+              18,
+              4
+            ]
+          },
+          {
+            "id": "storage",
+            "label": "Separate S3 storage",
+            "z": 0,
+            "origin": [
+              23,
+              0
+            ],
+            "size": [
+              8,
+              4
+            ]
+          }
+        ],
+        "nodes": {
+          "aws-emr-serverless-cli": {
+            "tier": "entry",
+            "x": 1,
+            "y": 1.5
+          },
+          "aws-emr-serverless-manager": {
+            "tier": "runtime",
+            "x": 2,
+            "y": 1.5
+          },
+          "aws-emr-serverless-role": {
+            "tier": "runtime",
+            "x": 6,
+            "y": 1.5
+          },
+          "aws-emr-serverless-driver": {
+            "tier": "runtime",
+            "x": 11,
+            "y": 1.5
+          },
+          "aws-emr-serverless-executor": {
+            "tier": "runtime",
+            "x": 16,
+            "y": 1.5
+          },
+          "aws-emr-serverless-msk": {
+            "tier": "vpc",
+            "x": 2,
+            "y": 1.5
+          },
+          "aws-emr-serverless-eni": {
+            "tier": "vpc",
+            "x": 8,
+            "y": 1.5
+          },
+          "aws-emr-serverless-endpoint": {
+            "tier": "vpc",
+            "x": 14,
+            "y": 1.5
+          },
+          "aws-emr-serverless-checkpoint": {
+            "tier": "storage",
+            "x": 2,
+            "y": 1.5
+          },
+          "aws-emr-serverless-out": {
+            "tier": "storage",
+            "x": 6,
+            "y": 1.5
+          }
+        },
+        "groups": [
+          {
+            "kind": "cloud",
+            "label": "Logical ownership in AWS",
+            "provider": "aws",
+            "tier": [
+              "runtime",
+              "vpc",
+              "storage"
+            ],
+            "nodes": [
+              "aws-emr-serverless-manager",
+              "aws-emr-serverless-driver",
+              "aws-emr-serverless-executor",
+              "aws-emr-serverless-eni",
+              "aws-emr-serverless-msk",
+              "aws-emr-serverless-out",
+              "aws-emr-serverless-checkpoint",
+              "aws-emr-serverless-endpoint",
+              "aws-emr-serverless-role"
+            ]
+          },
+          {
+            "kind": "vpc",
+            "label": "Customer VPC",
+            "provider": "aws",
+            "tier": [
+              "vpc"
+            ],
+            "nodes": [
+              "aws-emr-serverless-eni",
+              "aws-emr-serverless-msk",
+              "aws-emr-serverless-endpoint"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

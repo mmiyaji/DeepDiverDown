@@ -1,0 +1,854 @@
+{
+  "name": "Flink: State Backends and Checkpoints",
+  "description": "Where keyed state is kept (HashMap, RocksDB), barrier-based checkpoints, checkpoint storage, and the scope of exactly-once provided by Source replay and Sink transactions.",
+  "reference": {
+    "objectives": [
+      "Explain that the state backend and checkpoint storage are separate settings.",
+      "Trace how barriers and alignment produce a consistent snapshot.",
+      "Explain how far exactly-once is guaranteed (Source replay, Sink transactions)."
+    ],
+    "sources": [
+      {
+        "title": "Flink · Stateful Stream Processing",
+        "url": "https://nightlies.apache.org/flink/flink-docs-stable/docs/concepts/stateful-stream-processing/"
+      },
+      {
+        "title": "Flink · State Backends",
+        "url": "https://nightlies.apache.org/flink/flink-docs-stable/docs/ops/state/state_backends/"
+      },
+      {
+        "title": "Flink · Checkpointing",
+        "url": "https://nightlies.apache.org/flink/flink-docs-stable/docs/dev/datastream/fault-tolerance/checkpointing/"
+      },
+      {
+        "title": "Flink · Kafka connector",
+        "url": "https://nightlies.apache.org/flink/flink-docs-stable/docs/connectors/datastream/kafka/"
+      },
+      {
+        "title": "Flink · Parallel Execution",
+        "url": "https://nightlies.apache.org/flink/flink-docs-stable/docs/dev/datastream/execution/parallel/"
+      },
+      {
+        "title": "Flink · Kubernetes HA Services",
+        "url": "https://nightlies.apache.org/flink/flink-docs-stable/docs/deployment/ha/kubernetes_ha/"
+      }
+    ]
+  },
+  "sources": [
+    "docs/reference-flink-state-checkpoint.md"
+  ],
+  "evidence": [
+    {
+      "type": "doc",
+      "ref": "docs/reference-flink-state-checkpoint.md#§1"
+    }
+  ],
+  "tiers": [
+    {
+      "id": "control",
+      "label": "Checkpoint coordination and storage",
+      "z": 1,
+      "size": [
+        28,
+        3
+      ]
+    },
+    {
+      "id": "flow",
+      "label": "Data flow and state",
+      "z": 0,
+      "size": [
+        28,
+        6
+      ]
+    }
+  ],
+  "nodes": {
+    "jm": {
+      "label": "JobMaster (checkpoint coordination)",
+      "kind": "scheduler",
+      "tier": "control",
+      "x": 6,
+      "y": 1.5,
+      "replicas": 1,
+      "description": "Starts checkpoints and collects snapshot completion acknowledgments from all required tasks. The checkpoint interval, timeout, and tolerated failures are configurable.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-flink-state-checkpoint.md#§5"
+        }
+      ]
+    },
+    "storage": {
+      "label": "Checkpoint storage",
+      "kind": "db",
+      "tier": "control",
+      "x": 22,
+      "y": 1.5,
+      "replicas": 2,
+      "description": "FileSystemCheckpointStorage (the default when execution.checkpointing.dir is set) or JobManagerCheckpointStorage. Holds the state and metadata of completed checkpoints.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-flink-state-checkpoint.md#§5"
+        }
+      ]
+    },
+    "source": {
+      "label": "Replayable Source (Kafka)",
+      "kind": "queue",
+      "tier": "flow",
+      "x": 0,
+      "y": 1.5,
+      "partitions": 4,
+      "description": "Keeps its read position (offset) as state and can rewind and re-read. Offsets committed to Kafka are for monitoring only and are not used for recovery.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-flink-state-checkpoint.md#§6"
+        }
+      ]
+    },
+    "operator": {
+      "label": "Keyed operator",
+      "kind": "worker",
+      "tier": "flow",
+      "x": 8,
+      "y": 1.5,
+      "parallel": "N",
+      "description": "In aligned mode, waits for barriers on every input and snapshots state.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-flink-state-checkpoint.md#§4"
+        }
+      ]
+    },
+    "state": {
+      "label": "Per-key state (state backend)",
+      "kind": "db",
+      "tier": "flow",
+      "x": 8,
+      "y": 4.5,
+      "partitions": 4,
+      "description": "HashMapStateBackend keeps objects on the JVM heap. EmbeddedRocksDBStateBackend keeps serialized bytes on local disk and supports incremental checkpoints. State is redistributed in units of key groups.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-flink-state-checkpoint.md#§2"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-flink-state-checkpoint.md#§3"
+        }
+      ]
+    },
+    "sink": {
+      "label": "Transactional Sink (Kafka)",
+      "kind": "queue",
+      "tier": "flow",
+      "x": 17,
+      "y": 1.5,
+      "replicas": 2,
+      "description": "In EXACTLY_ONCE mode, writes into Kafka transactions and commits them after receiving checkpoint completion notification.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-flink-state-checkpoint.md#§6"
+        }
+      ]
+    }
+  },
+  "links": [
+    {
+      "id": "trigger",
+      "from": "jm",
+      "to": "source",
+      "label": "Trigger checkpoint at the source",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-flink-state-checkpoint.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "barrier",
+      "from": "source",
+      "to": "operator",
+      "label": "Stream barriers and events",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-flink-state-checkpoint.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "update",
+      "from": "operator",
+      "to": "state",
+      "label": "Update state",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-flink-state-checkpoint.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "snapshot",
+      "from": "state",
+      "to": "storage",
+      "label": "Persist state asynchronously",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-flink-state-checkpoint.md#§5"
+        }
+      ]
+    },
+    {
+      "id": "ack",
+      "from": "operator",
+      "to": "jm",
+      "label": "Report snapshot completion",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-flink-state-checkpoint.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "write",
+      "from": "operator",
+      "to": "sink",
+      "label": "Write results to a transaction",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-flink-state-checkpoint.md#§6"
+        }
+      ]
+    },
+    {
+      "id": "commit",
+      "from": "jm",
+      "to": "sink",
+      "label": "Notify checkpoint completion",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-flink-state-checkpoint.md#§6"
+        }
+      ]
+    },
+    {
+      "id": "restore",
+      "from": "storage",
+      "to": "operator",
+      "label": "Restore state from the latest completed checkpoint",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-flink-state-checkpoint.md#§7"
+        }
+      ]
+    },
+    {
+      "id": "rewind",
+      "from": "storage",
+      "to": "source",
+      "label": "Rewind input position",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-flink-state-checkpoint.md#§7"
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "checkpoint",
+      "label": "A checkpoint completes and is used for recovery",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-flink-state-checkpoint.md#§8"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "trigger",
+            "barrier"
+          ],
+          "note": "The source inserts barriers when triggered by the coordinator. This diagram shows aligned mode, in which barriers do not overtake events."
+        },
+        {
+          "links": [
+            "update",
+            "snapshot"
+          ],
+          "note": "In aligned mode, the operator waits for a barrier on every input before taking a snapshot. RocksDB also supports incremental checkpoints."
+        },
+        {
+          "links": [
+            "write",
+            "ack",
+            "commit"
+          ],
+          "note": "The checkpoint completes after all required task acknowledgments arrive. KafkaSink commits the transactions after receiving that completion notification."
+        },
+        {
+          "links": [
+            "restore",
+            "rewind"
+          ],
+          "note": "On failure, state is restored from the latest completed checkpoint and the Source re-reads from the saved position."
+        }
+      ]
+    }
+  ],
+  "unknowns": [
+    {
+      "id": "UNK-01",
+      "text": "The Flink file system configuration and plugins required to store checkpoint state and HA metadata in S3 could not be determined from the sources reviewed.",
+      "refs": [
+        "storage"
+      ]
+    },
+    {
+      "id": "UNK-02",
+      "text": "The ForSt state backend is described as experimental in the sources and is not used in this implementation example. Whether it is suitable for production is unverified.",
+      "refs": [
+        "state"
+      ]
+    },
+    {
+      "id": "UNK-03",
+      "text": "RocksDB tuning (memory allocation, compaction) and estimates of checkpoint duration are not covered.",
+      "refs": [
+        "state"
+      ]
+    },
+    {
+      "id": "UNK-04",
+      "text": "The sources do not specify the instance count, node disk type (such as EBS), or version compatibility for the implementation example.",
+      "refs": [
+        "state",
+        "storage"
+      ]
+    }
+  ],
+  "gates": {
+    "maxDrift": 0,
+    "maxHigh": 3
+  },
+  "implementations": [
+    {
+      "id": "eks-rocksdb-s3",
+      "label": "Flink, RocksDB, S3, and MSK on EKS",
+      "description": "An example setup in which Flink Pods on EKS read from MSK, save RocksDB state to S3 checkpoints, and write to MSK with exactly-once semantics.",
+      "sources": [
+        {
+          "title": "Flink · State Backends",
+          "url": "https://nightlies.apache.org/flink/flink-docs-stable/docs/ops/state/state_backends/"
+        },
+        {
+          "title": "Flink · Checkpointing",
+          "url": "https://nightlies.apache.org/flink/flink-docs-stable/docs/dev/datastream/fault-tolerance/checkpointing/"
+        },
+        {
+          "title": "Flink · Kafka connector",
+          "url": "https://nightlies.apache.org/flink/flink-docs-stable/docs/connectors/datastream/kafka/"
+        },
+        {
+          "title": "Flink · Native Kubernetes",
+          "url": "https://nightlies.apache.org/flink/flink-docs-stable/docs/deployment/resource-providers/native_kubernetes/"
+        },
+        {
+          "title": "Flink · Kubernetes HA Services",
+          "url": "https://nightlies.apache.org/flink/flink-docs-stable/docs/deployment/ha/kubernetes_ha/"
+        },
+        {
+          "title": "IAM roles for service accounts",
+          "url": "https://docs.aws.amazon.com/eks/latest/userguide/iam-roles-for-service-accounts.html"
+        }
+      ],
+      "tiers": [
+        {
+          "id": "ctl",
+          "label": "EKS management and authentication",
+          "z": 1,
+          "size": [
+            18,
+            3
+          ]
+        },
+        {
+          "id": "pods",
+          "label": "Flink Pods",
+          "z": 0,
+          "size": [
+            18,
+            4
+          ]
+        },
+        {
+          "id": "data",
+          "label": "Input/output and storage",
+          "z": -1,
+          "size": [
+            18,
+            3
+          ]
+        }
+      ],
+      "nodes": {
+        "eks-rocksdb-s3-api": {
+          "label": "EKS Kubernetes API",
+          "kind": "service",
+          "tier": "ctl",
+          "x": 3,
+          "y": 1.5,
+          "svc": "eks",
+          "description": "Manages Pod placement.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-flink-state-checkpoint.md#§9"
+            }
+          ],
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the EKS control plane; the customer uses the Kubernetes API and manages the cluster configuration."
+          }
+        },
+        "eks-rocksdb-s3-iam": {
+          "label": "IAM / Pod roles",
+          "kind": "policy",
+          "tier": "ctl",
+          "x": 12,
+          "y": 1.5,
+          "svc": "iam",
+          "description": "Grants access to S3 and MSK through a role mapped to the service account. The sources do not specify the exact permissions required.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-flink-state-checkpoint.md#§9"
+            }
+          ],
+          "management": {
+            "type": "customer",
+            "scope": "The customer configures the role and policies."
+          }
+        },
+        "eks-rocksdb-s3-jm": {
+          "label": "JobManager Pod",
+          "kind": "scheduler",
+          "tier": "pods",
+          "x": 2,
+          "y": 1.5,
+          "realizes": [
+            "jm"
+          ],
+          "description": "Triggers checkpoints and collects acknowledgments.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-flink-state-checkpoint.md#§9"
+            }
+          ],
+          "management": {
+            "type": "customer",
+            "scope": "The customer manages Flink configuration, jobs, parallelism, and updates."
+          }
+        },
+        "eks-rocksdb-s3-tm": {
+          "label": "TaskManager Pods",
+          "kind": "worker",
+          "tier": "pods",
+          "x": 8,
+          "y": 1.5,
+          "parallel": "N",
+          "realizes": [
+            "operator"
+          ],
+          "description": "Runs tasks in parallel.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-flink-state-checkpoint.md#§9"
+            }
+          ],
+          "management": {
+            "type": "customer",
+            "scope": "The customer manages Flink configuration, jobs, parallelism, and updates."
+          }
+        },
+        "eks-rocksdb-s3-rocks": {
+          "label": "RocksDB (node local disk)",
+          "kind": "db",
+          "tier": "pods",
+          "x": 14,
+          "y": 1.5,
+          "realizes": [
+            "state"
+          ],
+          "description": "EmbeddedRocksDBStateBackend stores per-key state here.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-flink-state-checkpoint.md#§9"
+            }
+          ],
+          "management": {
+            "type": "customer",
+            "scope": "The customer manages Flink configuration, jobs, parallelism, and updates."
+          }
+        },
+        "eks-rocksdb-s3-ckpt": {
+          "label": "S3 checkpoint directory",
+          "kind": "db",
+          "tier": "data",
+          "x": 8,
+          "y": 1.5,
+          "svc": "s3",
+          "realizes": [
+            "storage"
+          ],
+          "description": "The storage location set in execution.checkpointing.dir.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-flink-state-checkpoint.md#§9"
+            }
+          ],
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the S3 infrastructure; the customer manages buckets, data, and permissions."
+          }
+        },
+        "eks-rocksdb-s3-in": {
+          "label": "MSK orders topic",
+          "kind": "queue",
+          "tier": "data",
+          "x": 2,
+          "y": 1.5,
+          "svc": "msk",
+          "realizes": [
+            "source"
+          ],
+          "description": "KafkaSource reads while managing offsets.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-flink-state-checkpoint.md#§9"
+            }
+          ],
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the MSK infrastructure; users manage topics and access permissions."
+          }
+        },
+        "eks-rocksdb-s3-out": {
+          "label": "MSK aggregates topic",
+          "kind": "queue",
+          "tier": "data",
+          "x": 14,
+          "y": 1.5,
+          "svc": "msk",
+          "realizes": [
+            "sink"
+          ],
+          "description": "KafkaSink with EXACTLY_ONCE requires a transactional ID prefix.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-flink-state-checkpoint.md#§9"
+            }
+          ],
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the MSK infrastructure; users manage topics and access permissions."
+          }
+        }
+      },
+      "links": [
+        {
+          "id": "eks-rocksdb-s3-schedule",
+          "from": "eks-rocksdb-s3-api",
+          "to": "eks-rocksdb-s3-tm",
+          "label": "Schedule Pods",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-flink-state-checkpoint.md#§9"
+            }
+          ]
+        },
+        {
+          "id": "eks-rocksdb-s3-grant",
+          "from": "eks-rocksdb-s3-iam",
+          "to": "eks-rocksdb-s3-tm",
+          "label": "Grant access to S3 and MSK",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-flink-state-checkpoint.md#§9"
+            }
+          ]
+        }
+      ],
+      "groups": [
+        {
+          "kind": "cloud",
+          "label": "AWS account",
+          "provider": "aws",
+          "tier": [
+            "ctl",
+            "pods",
+            "data"
+          ],
+          "nodes": [
+            "eks-rocksdb-s3-api",
+            "eks-rocksdb-s3-iam",
+            "eks-rocksdb-s3-jm",
+            "eks-rocksdb-s3-tm",
+            "eks-rocksdb-s3-rocks",
+            "eks-rocksdb-s3-ckpt",
+            "eks-rocksdb-s3-in",
+            "eks-rocksdb-s3-out"
+          ]
+        },
+        {
+          "kind": "cluster",
+          "label": "EKS cluster",
+          "provider": "k8s",
+          "tier": [
+            "ctl",
+            "pods"
+          ],
+          "nodes": [
+            "eks-rocksdb-s3-api",
+            "eks-rocksdb-s3-jm",
+            "eks-rocksdb-s3-tm",
+            "eks-rocksdb-s3-rocks"
+          ]
+        }
+      ],
+      "layout2d": {
+        "tiers": [
+          {
+            "id": "diagram",
+            "label": "Flink on EKS",
+            "z": 0,
+            "size": [
+              27,
+              13
+            ]
+          }
+        ],
+        "nodes": {
+          "eks-rocksdb-s3-api": {
+            "tier": "diagram",
+            "x": 9,
+            "y": 2
+          },
+          "eks-rocksdb-s3-iam": {
+            "tier": "diagram",
+            "x": 15,
+            "y": 2
+          },
+          "eks-rocksdb-s3-jm": {
+            "tier": "diagram",
+            "x": 9,
+            "y": 5.3
+          },
+          "eks-rocksdb-s3-tm": {
+            "tier": "diagram",
+            "x": 15,
+            "y": 5.3
+          },
+          "eks-rocksdb-s3-rocks": {
+            "tier": "diagram",
+            "x": 15,
+            "y": 9
+          },
+          "eks-rocksdb-s3-ckpt": {
+            "tier": "diagram",
+            "x": 22,
+            "y": 9
+          },
+          "eks-rocksdb-s3-in": {
+            "tier": "diagram",
+            "x": 3,
+            "y": 5.3
+          },
+          "eks-rocksdb-s3-out": {
+            "tier": "diagram",
+            "x": 22,
+            "y": 5.3
+          }
+        },
+        "groups": [
+          {
+            "kind": "cloud",
+            "label": "AWS account",
+            "provider": "aws",
+            "tier": [
+              "diagram"
+            ],
+            "x0": 0.6,
+            "y0": 0.1,
+            "x1": 25.5,
+            "y1": 11.7,
+            "nodes": [
+              "eks-rocksdb-s3-api",
+              "eks-rocksdb-s3-iam",
+              "eks-rocksdb-s3-jm",
+              "eks-rocksdb-s3-tm",
+              "eks-rocksdb-s3-rocks",
+              "eks-rocksdb-s3-ckpt",
+              "eks-rocksdb-s3-in",
+              "eks-rocksdb-s3-out"
+            ]
+          },
+          {
+            "kind": "cluster",
+            "label": "EKS cluster (worker side)",
+            "provider": "k8s",
+            "tier": [
+              "diagram"
+            ],
+            "x0": 6,
+            "y0": 3.55,
+            "x1": 18.6,
+            "y1": 11,
+            "nodes": [
+              "eks-rocksdb-s3-jm",
+              "eks-rocksdb-s3-tm",
+              "eks-rocksdb-s3-rocks"
+            ]
+          }
+        ]
+      },
+      "layout3d": {
+        "tiers": [
+          {
+            "id": "local",
+            "label": "TaskManager local disk",
+            "z": 0,
+            "size": [
+              13,
+              6
+            ]
+          },
+          {
+            "id": "pods",
+            "label": "Flink Pods",
+            "z": 1,
+            "size": [
+              13,
+              6
+            ]
+          },
+          {
+            "id": "services",
+            "label": "AWS management, I/O, and storage",
+            "z": 0,
+            "origin": [
+              16,
+              0
+            ],
+            "size": [
+              16,
+              7
+            ]
+          }
+        ],
+        "nodes": {
+          "eks-rocksdb-s3-api": {
+            "tier": "services",
+            "x": 3,
+            "y": 1.5
+          },
+          "eks-rocksdb-s3-iam": {
+            "tier": "services",
+            "x": 13,
+            "y": 1.5
+          },
+          "eks-rocksdb-s3-jm": {
+            "tier": "pods",
+            "x": 3,
+            "y": 2.5
+          },
+          "eks-rocksdb-s3-tm": {
+            "tier": "pods",
+            "x": 10,
+            "y": 2.5
+          },
+          "eks-rocksdb-s3-rocks": {
+            "tier": "local",
+            "x": 10,
+            "y": 2.5
+          },
+          "eks-rocksdb-s3-ckpt": {
+            "tier": "services",
+            "x": 8,
+            "y": 3.5
+          },
+          "eks-rocksdb-s3-in": {
+            "tier": "services",
+            "x": 3,
+            "y": 5.5
+          },
+          "eks-rocksdb-s3-out": {
+            "tier": "services",
+            "x": 13,
+            "y": 5.5
+          }
+        },
+        "groups": [
+          {
+            "kind": "cloud",
+            "label": "AWS account",
+            "provider": "aws",
+            "tier": [
+              "local",
+              "pods",
+              "services"
+            ],
+            "nodes": [
+              "eks-rocksdb-s3-api",
+              "eks-rocksdb-s3-iam",
+              "eks-rocksdb-s3-jm",
+              "eks-rocksdb-s3-tm",
+              "eks-rocksdb-s3-rocks",
+              "eks-rocksdb-s3-ckpt",
+              "eks-rocksdb-s3-in",
+              "eks-rocksdb-s3-out"
+            ]
+          },
+          {
+            "kind": "cluster",
+            "label": "EKS cluster (worker side)",
+            "provider": "k8s",
+            "tier": [
+              "local",
+              "pods"
+            ],
+            "nodes": [
+              "eks-rocksdb-s3-jm",
+              "eks-rocksdb-s3-tm",
+              "eks-rocksdb-s3-rocks"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

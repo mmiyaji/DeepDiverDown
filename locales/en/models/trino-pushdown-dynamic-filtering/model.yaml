@@ -1,0 +1,987 @@
+{
+  "name": "Trino: Pushdown and Dynamic Filtering",
+  "description": "Traces how connector pushdown and dynamic filters derived from the join’s build side reduce the amount of data read and the number of splits processed.",
+  "reference": {
+    "objectives": [
+      "Explain the differences among predicate, projection, aggregation, join, LIMIT, and Top-N pushdown.",
+      "Trace how a dynamic filter is built from the build side and applied to scans and Split enumeration.",
+      "Understand that both depend on Connector support."
+    ],
+    "sources": [
+      {
+        "title": "Trino · Pushdown",
+        "url": "https://trino.io/docs/current/optimizer/pushdown.html"
+      },
+      {
+        "title": "Trino · Dynamic filtering",
+        "url": "https://trino.io/docs/current/admin/dynamic-filtering.html"
+      },
+      {
+        "title": "Trino · Cost-based optimizations",
+        "url": "https://trino.io/docs/current/optimizer/cost-based-optimizations.html"
+      },
+      {
+        "title": "Trino · Iceberg connector",
+        "url": "https://trino.io/docs/current/connector/iceberg.html"
+      }
+    ]
+  },
+  "sources": [
+    "docs/reference-trino-pushdown-dynamic-filtering.md"
+  ],
+  "evidence": [
+    {
+      "type": "doc",
+      "ref": "docs/reference-trino-pushdown-dynamic-filtering.md#§1"
+    }
+  ],
+  "tiers": [
+    {
+      "id": "flow",
+      "label": "Planning-time filtering and runtime filtering",
+      "z": 0,
+      "size": [
+        28,
+        7
+      ]
+    }
+  ],
+  "nodes": {
+    "sql": {
+      "label": "SQL (WHERE, columns, LIMIT, aggregation, joins)",
+      "kind": "client",
+      "tier": "flow",
+      "x": 0,
+      "y": 1.5,
+      "replicas": 2,
+      "description": "A query that includes filtering or aggregation.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-trino-pushdown-dynamic-filtering.md#§1"
+        }
+      ]
+    },
+    "optimizer": {
+      "label": "Optimizer",
+      "kind": "service",
+      "tier": "flow",
+      "x": 5,
+      "y": 1.5,
+      "replicas": 1,
+      "description": "Attempts pushdown, chooses the join order and strategy, and adds dynamic filters to the plan.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-trino-pushdown-dynamic-filtering.md#§2"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-trino-pushdown-dynamic-filtering.md#§3"
+        }
+      ]
+    },
+    "stats": {
+      "label": "Table statistics",
+      "kind": "table",
+      "tier": "flow",
+      "x": 5,
+      "y": 5,
+      "replicas": 2,
+      "description": "Connector statistics inform the cost of join order and distribution. If costs cannot be computed, AUTOMATIC uses different fallbacks: ELIMINATE_CROSS_JOINS for reordering and a hash-distributed join for distribution.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-trino-pushdown-dynamic-filtering.md#§3"
+        }
+      ]
+    },
+    "connector": {
+      "label": "Connector",
+      "kind": "service",
+      "tier": "flow",
+      "x": 11,
+      "y": 1.5,
+      "replicas": 2,
+      "description": "Decides whether to accept pushed-down conditions. Support varies by Connector.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-trino-pushdown-dynamic-filtering.md#§3"
+        }
+      ]
+    },
+    "splits": {
+      "label": "Split enumeration (Coordinator)",
+      "kind": "scheduler",
+      "tier": "flow",
+      "x": 11,
+      "y": 5,
+      "replicas": 1,
+      "description": "Uses dynamic filters to exclude Splits that do not need to be read (dynamic partition pruning in the Hive Connector).",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-trino-pushdown-dynamic-filtering.md#§5"
+        }
+      ]
+    },
+    "source": {
+      "label": "Data source",
+      "kind": "db",
+      "tier": "flow",
+      "x": 17,
+      "y": 5,
+      "replicas": 2,
+      "description": "Processes pushed-down predicates, columns, aggregations, and similar operations. With ORC and Parquet, stripes and row groups can also be skipped.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-trino-pushdown-dynamic-filtering.md#§2"
+        }
+      ]
+    },
+    "scan": {
+      "label": "Probe-side scan",
+      "kind": "worker",
+      "tier": "flow",
+      "x": 17,
+      "y": 1.5,
+      "parallel": "N",
+      "description": "Applies dynamic filters while reading the selected data.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-trino-pushdown-dynamic-filtering.md#§5"
+        }
+      ]
+    },
+    "build": {
+      "label": "Join build side",
+      "kind": "worker",
+      "tier": "flow",
+      "x": 23,
+      "y": 5,
+      "parallel": "N",
+      "description": "Processes the right-side table while collecting candidate join key values.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-trino-pushdown-dynamic-filtering.md#§4"
+        }
+      ]
+    },
+    "dfilter": {
+      "label": "Dynamic filter",
+      "kind": "policy",
+      "tier": "flow",
+      "x": 23,
+      "y": 1.5,
+      "replicas": 2,
+      "description": "A set of distinct values collected from the build side at runtime. After the distinct-value thresholds are exceeded, Trino can use per-column min/max values only for supported types and within the row limit. The threshold settings differ depending on whether collection occurs before or after build-side partitioning.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-trino-pushdown-dynamic-filtering.md#§4"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-trino-pushdown-dynamic-filtering.md#§6"
+        }
+      ]
+    }
+  },
+  "links": [
+    {
+      "id": "plan",
+      "from": "sql",
+      "to": "optimizer",
+      "label": "Build the plan",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-trino-pushdown-dynamic-filtering.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "use-stats",
+      "from": "stats",
+      "to": "optimizer",
+      "label": "Choose join order and build side",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-trino-pushdown-dynamic-filtering.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "push",
+      "from": "optimizer",
+      "to": "connector",
+      "label": "Try pushing down predicates, columns, LIMIT, and more",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-trino-pushdown-dynamic-filtering.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "narrow",
+      "from": "connector",
+      "to": "source",
+      "label": "Narrow at the data source",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-trino-pushdown-dynamic-filtering.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "scan-read",
+      "from": "source",
+      "to": "scan",
+      "label": "Return the filtered rows and projected columns",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-trino-pushdown-dynamic-filtering.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "collect-keys",
+      "from": "build",
+      "to": "dfilter",
+      "label": "Collect join key values",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-trino-pushdown-dynamic-filtering.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "apply-scan",
+      "from": "dfilter",
+      "to": "scan",
+      "label": "Apply to probe-side scan",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-trino-pushdown-dynamic-filtering.md#§5"
+        }
+      ]
+    },
+    {
+      "id": "prune-splits",
+      "from": "dfilter",
+      "to": "splits",
+      "label": "Coordinator prunes Splits",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-trino-pushdown-dynamic-filtering.md#§5"
+        }
+      ]
+    },
+    {
+      "id": "assign",
+      "from": "splits",
+      "to": "scan",
+      "label": "Assign remaining Splits",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-trino-pushdown-dynamic-filtering.md#§5"
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "join-with-filter",
+      "label": "Join query with filtering",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-trino-pushdown-dynamic-filtering.md#§4"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "plan",
+            "use-stats"
+          ],
+          "note": "Choose the join order and build side from statistics, then build the plan."
+        },
+        {
+          "links": [
+            "push",
+            "narrow",
+            "scan-read"
+          ],
+          "note": "The data source processes the predicates, columns, LIMIT, and other operations the Connector accepted, and the narrowed data is read."
+        },
+        {
+          "links": [
+            "collect-keys"
+          ],
+          "note": "Collect candidate join key values while processing the build side."
+        },
+        {
+          "links": [
+            "apply-scan",
+            "prune-splits",
+            "assign"
+          ],
+          "note": "Apply the collected conditions to the probe-side scan; the Coordinator excludes Splits that will not be read and assigns the rest."
+        }
+      ]
+    }
+  ],
+  "unknowns": [
+    {
+      "id": "UNK-01",
+      "text": "The feature coverage of connectors other than Iceberg and the details of Iceberg pushdown support were not verified.",
+      "refs": [
+        "connector"
+      ]
+    },
+    {
+      "id": "UNK-02",
+      "text": "The conditions under which join pushdown succeeds and its performance impact depend on the Connector and data source, and have not been verified individually.",
+      "refs": [
+        "optimizer",
+        "source"
+      ]
+    }
+  ],
+  "gates": {
+    "maxDrift": 0,
+    "maxHigh": 2
+  },
+  "implementations": [
+    {
+      "id": "trino-iceberg",
+      "label": "Trino on EKS with Glue Catalog and S3",
+      "description": "Example configuration that runs the Trino Coordinator and Workers on EC2 nodes in EKS and reads Iceberg tables stored in S3 via the Glue Data Catalog.",
+      "sources": [
+        {
+          "title": "Trino · Concepts",
+          "url": "https://trino.io/docs/current/overview/concepts.html"
+        },
+        {
+          "title": "Trino · Iceberg connector",
+          "url": "https://trino.io/docs/current/connector/iceberg.html"
+        },
+        {
+          "title": "Trino file system support",
+          "url": "https://trino.io/docs/current/object-storage/file-system-s3.html"
+        },
+        {
+          "title": "Trino on Kubernetes with Helm",
+          "url": "https://trino.io/docs/current/installation/kubernetes.html"
+        },
+        {
+          "title": "Amazon EKS managed node groups",
+          "url": "https://docs.aws.amazon.com/eks/latest/userguide/managed-node-groups.html"
+        },
+        {
+          "title": "IAM roles for service accounts",
+          "url": "https://docs.aws.amazon.com/eks/latest/userguide/iam-roles-for-service-accounts.html"
+        }
+      ],
+      "tiers": [
+        {
+          "id": "entry",
+          "label": "Users",
+          "kind": "origin",
+          "z": 2,
+          "size": [
+            18,
+            3
+          ]
+        },
+        {
+          "id": "control-plane",
+          "label": "AWS management and authentication",
+          "z": 1,
+          "size": [
+            18,
+            3
+          ]
+        },
+        {
+          "id": "processing",
+          "label": "Trino runtime on EKS",
+          "z": 0,
+          "size": [
+            18,
+            3
+          ]
+        },
+        {
+          "id": "storage",
+          "label": "Table storage",
+          "z": -1,
+          "size": [
+            18,
+            3
+          ]
+        }
+      ],
+      "nodes": {
+        "trino-iceberg-client": {
+          "label": "Trino CLI",
+          "kind": "client",
+          "tier": "entry",
+          "x": 1,
+          "y": 1.5,
+          "realizes": [
+            "sql"
+          ],
+          "description": "Sends SQL and retrieves results.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-trino-pushdown-dynamic-filtering.md#§7"
+            }
+          ]
+        },
+        "trino-iceberg-coordinator": {
+          "label": "Trino Coordinator Pod",
+          "kind": "service",
+          "tier": "processing",
+          "x": 3,
+          "y": 1.5,
+          "realizes": [
+            "optimizer",
+            "splits",
+            "connector",
+            "dfilter"
+          ],
+          "description": "The Coordinator uses the Iceberg connector and catalog configuration to query Glue and plan distributed queries.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-trino-pushdown-dynamic-filtering.md#§7"
+            }
+          ],
+          "management": {
+            "type": "customer",
+            "scope": "The customer manages Trino, the catalog configuration, and SQL access."
+          }
+        },
+        "trino-iceberg-workers": {
+          "label": "Trino Worker Pods",
+          "kind": "worker",
+          "tier": "processing",
+          "x": 9,
+          "y": 1.5,
+          "realizes": [
+            "scan",
+            "build",
+            "connector",
+            "dfilter"
+          ],
+          "description": "Worker pods on EC2 nodes read S3 files in parallel and aggregate the data.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-trino-pushdown-dynamic-filtering.md#§7"
+            }
+          ],
+          "management": {
+            "type": "customer",
+            "scope": "The customer manages Trino deployment, capacity, and upgrades."
+          }
+        },
+        "trino-iceberg-data": {
+          "label": "S3 / Iceberg tables",
+          "kind": "db",
+          "tier": "storage",
+          "x": 9,
+          "y": 1.5,
+          "svc": "s3",
+          "realizes": [
+            "source",
+            "stats"
+          ],
+          "description": "Stores the physical files referenced by snapshots.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-trino-pushdown-dynamic-filtering.md#§7"
+            }
+          ],
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the S3 infrastructure; the user manages data and permissions."
+          }
+        },
+        "trino-iceberg-glue": {
+          "label": "AWS Glue Data Catalog",
+          "kind": "catalog",
+          "tier": "control-plane",
+          "x": 3,
+          "y": 1.5,
+          "description": "Provides the location of table metadata.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-trino-pushdown-dynamic-filtering.md#§7"
+            }
+          ],
+          "svc": "glue",
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the Glue infrastructure, and the user manages the catalog and permissions."
+          }
+        },
+        "trino-iceberg-eks": {
+          "label": "Amazon EKS / Kubernetes API",
+          "svc": "eks",
+          "kind": "service",
+          "tier": "control-plane",
+          "x": 9,
+          "y": 1.5,
+          "description": "The Kubernetes control plane manages placement of Trino Pods.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-trino-pushdown-dynamic-filtering.md#§7"
+            }
+          ],
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the control plane; the customer uses the Kubernetes API and manages cluster configuration."
+          }
+        },
+        "trino-iceberg-ec2": {
+          "label": "EC2 / EKS node group",
+          "svc": "ec2",
+          "kind": "host",
+          "tier": "processing",
+          "x": 15,
+          "y": 1.5,
+          "description": "EC2 instances in a managed node group run the Coordinator and Worker Pods.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-trino-pushdown-dynamic-filtering.md#§7"
+            }
+          ],
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the EC2 infrastructure; the customer manages node groups and updates."
+          }
+        },
+        "trino-iceberg-iam": {
+          "label": "IAM / Pod roles",
+          "svc": "iam",
+          "kind": "policy",
+          "tier": "control-plane",
+          "x": 15,
+          "y": 1.5,
+          "description": "Grants access to Glue and S3 through IAM roles mapped to service accounts.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-trino-pushdown-dynamic-filtering.md#§7"
+            }
+          ],
+          "management": {
+            "type": "customer",
+            "scope": "The customer configures service accounts and IAM roles and policies."
+          }
+        }
+      },
+      "links": [
+        {
+          "id": "trino-host-coordinator",
+          "from": "trino-iceberg-ec2",
+          "to": "trino-iceberg-coordinator",
+          "label": "Run the coordinator pod"
+        },
+        {
+          "id": "trino-glue",
+          "from": "trino-iceberg-coordinator",
+          "to": "trino-iceberg-glue",
+          "label": "Fetch table metadata",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-trino-pushdown-dynamic-filtering.md#§7"
+            }
+          ]
+        },
+        {
+          "id": "trino-eks-schedule",
+          "from": "trino-iceberg-eks",
+          "to": "trino-iceberg-workers",
+          "label": "Schedule Worker Pods",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-trino-pushdown-dynamic-filtering.md#§7"
+            }
+          ]
+        },
+        {
+          "id": "trino-ec2-runtime",
+          "from": "trino-iceberg-ec2",
+          "to": "trino-iceberg-workers",
+          "label": "Run Pod",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-trino-pushdown-dynamic-filtering.md#§7"
+            }
+          ]
+        },
+        {
+          "id": "trino-iam-role",
+          "from": "trino-iceberg-iam",
+          "to": "trino-iceberg-coordinator",
+          "label": "Grant AWS access",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-trino-pushdown-dynamic-filtering.md#§7"
+            }
+          ]
+        },
+        {
+          "id": "trino-iam-workers",
+          "from": "trino-iceberg-iam",
+          "to": "trino-iceberg-workers",
+          "label": "Grant S3 read permissions",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-trino-pushdown-dynamic-filtering.md#§7"
+            }
+          ]
+        }
+      ],
+      "groups": [
+        {
+          "kind": "cloud",
+          "label": "AWS account",
+          "provider": "aws",
+          "tier": [
+            "control-plane",
+            "processing",
+            "storage"
+          ],
+          "nodes": [
+            "trino-iceberg-glue",
+            "trino-iceberg-eks",
+            "trino-iceberg-iam",
+            "trino-iceberg-coordinator",
+            "trino-iceberg-workers",
+            "trino-iceberg-ec2",
+            "trino-iceberg-data"
+          ]
+        },
+        {
+          "kind": "cluster",
+          "label": "EKS cluster / Trino",
+          "tier": [
+            "processing"
+          ],
+          "nodes": [
+            "trino-iceberg-coordinator",
+            "trino-iceberg-workers",
+            "trino-iceberg-ec2"
+          ]
+        }
+      ],
+      "layout2d": {
+        "tiers": [
+          {
+            "id": "diagram",
+            "label": "Trino on AWS",
+            "z": 0,
+            "size": [
+              25,
+              13
+            ]
+          }
+        ],
+        "nodes": {
+          "trino-iceberg-client": {
+            "tier": "diagram",
+            "x": 1,
+            "y": 2
+          },
+          "trino-iceberg-eks": {
+            "tier": "diagram",
+            "x": 4.5,
+            "y": 2
+          },
+          "trino-iceberg-ec2": {
+            "tier": "diagram",
+            "x": 11,
+            "y": 2
+          },
+          "trino-iceberg-coordinator": {
+            "tier": "diagram",
+            "x": 9,
+            "y": 6
+          },
+          "trino-iceberg-workers": {
+            "tier": "diagram",
+            "x": 13,
+            "y": 6
+          },
+          "trino-iceberg-iam": {
+            "tier": "diagram",
+            "x": 7,
+            "y": 10
+          },
+          "trino-iceberg-glue": {
+            "tier": "diagram",
+            "x": 19,
+            "y": 3
+          },
+          "trino-iceberg-data": {
+            "tier": "diagram",
+            "x": 19,
+            "y": 8
+          }
+        },
+        "groups": [
+          {
+            "kind": "cloud",
+            "label": "AWS account",
+            "provider": "aws",
+            "tier": [
+              "diagram"
+            ],
+            "x0": 2.8,
+            "y0": -0.3,
+            "x1": 22,
+            "y1": 12,
+            "nodes": [
+              "trino-iceberg-eks",
+              "trino-iceberg-ec2",
+              "trino-iceberg-coordinator",
+              "trino-iceberg-workers",
+              "trino-iceberg-iam",
+              "trino-iceberg-glue",
+              "trino-iceberg-data"
+            ]
+          },
+          {
+            "kind": "vpc",
+            "label": "Customer VPC for EKS workers",
+            "provider": "aws",
+            "tier": [
+              "diagram"
+            ],
+            "x0": 6.8,
+            "y0": 0.7,
+            "x1": 15.5,
+            "y1": 8.5,
+            "nodes": [
+              "trino-iceberg-ec2",
+              "trino-iceberg-coordinator",
+              "trino-iceberg-workers"
+            ]
+          },
+          {
+            "kind": "cluster",
+            "label": "EKS cluster (worker side)",
+            "provider": "k8s",
+            "tier": [
+              "diagram"
+            ],
+            "x0": 6.8,
+            "y0": 0.7,
+            "x1": 15.5,
+            "y1": 8.5,
+            "nodes": [
+              "trino-iceberg-ec2",
+              "trino-iceberg-coordinator",
+              "trino-iceberg-workers"
+            ]
+          },
+          {
+            "kind": "namespace",
+            "label": "Trino namespace",
+            "provider": "k8s",
+            "tier": [
+              "diagram"
+            ],
+            "x0": 6.8,
+            "y0": 4.2,
+            "x1": 15.5,
+            "y1": 8.5,
+            "nodes": [
+              "trino-iceberg-coordinator",
+              "trino-iceberg-workers"
+            ]
+          }
+        ]
+      },
+      "layout3d": {
+        "tiers": [
+          {
+            "id": "client",
+            "label": "Trino CLI",
+            "kind": "origin",
+            "z": 0,
+            "origin": [
+              -5,
+              0
+            ],
+            "size": [
+              3,
+              5
+            ]
+          },
+          {
+            "id": "platform",
+            "label": "EKS compute nodes",
+            "z": 0,
+            "size": [
+              10,
+              5
+            ]
+          },
+          {
+            "id": "pods",
+            "label": "Trino Pods",
+            "z": 1,
+            "size": [
+              10,
+              5
+            ]
+          },
+          {
+            "id": "services",
+            "label": "AWS managed services",
+            "z": 0,
+            "origin": [
+              14,
+              0
+            ],
+            "size": [
+              16,
+              5
+            ]
+          }
+        ],
+        "nodes": {
+          "trino-iceberg-client": {
+            "tier": "client",
+            "x": 1,
+            "y": 2
+          },
+          "trino-iceberg-ec2": {
+            "tier": "platform",
+            "x": 5,
+            "y": 2
+          },
+          "trino-iceberg-coordinator": {
+            "tier": "pods",
+            "x": 2,
+            "y": 2
+          },
+          "trino-iceberg-workers": {
+            "tier": "pods",
+            "x": 7,
+            "y": 2
+          },
+          "trino-iceberg-eks": {
+            "tier": "services",
+            "x": 2,
+            "y": 2
+          },
+          "trino-iceberg-iam": {
+            "tier": "services",
+            "x": 6,
+            "y": 2
+          },
+          "trino-iceberg-glue": {
+            "tier": "services",
+            "x": 10,
+            "y": 2
+          },
+          "trino-iceberg-data": {
+            "tier": "services",
+            "x": 14,
+            "y": 2
+          }
+        },
+        "groups": [
+          {
+            "kind": "cloud",
+            "label": "AWS account",
+            "provider": "aws",
+            "tier": [
+              "platform",
+              "pods",
+              "services"
+            ],
+            "nodes": [
+              "trino-iceberg-eks",
+              "trino-iceberg-ec2",
+              "trino-iceberg-coordinator",
+              "trino-iceberg-workers",
+              "trino-iceberg-iam",
+              "trino-iceberg-glue",
+              "trino-iceberg-data"
+            ]
+          },
+          {
+            "kind": "vpc",
+            "label": "Customer VPC for EKS workers",
+            "provider": "aws",
+            "tier": [
+              "platform",
+              "pods"
+            ],
+            "nodes": [
+              "trino-iceberg-ec2",
+              "trino-iceberg-coordinator",
+              "trino-iceberg-workers"
+            ]
+          },
+          {
+            "kind": "cluster",
+            "label": "EKS cluster (worker side)",
+            "provider": "k8s",
+            "tier": [
+              "platform",
+              "pods"
+            ],
+            "nodes": [
+              "trino-iceberg-ec2",
+              "trino-iceberg-coordinator",
+              "trino-iceberg-workers"
+            ]
+          },
+          {
+            "kind": "namespace",
+            "label": "Trino namespace",
+            "provider": "k8s",
+            "tier": [
+              "pods"
+            ],
+            "nodes": [
+              "trino-iceberg-coordinator",
+              "trino-iceberg-workers"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

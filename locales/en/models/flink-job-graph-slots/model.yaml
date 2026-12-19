@@ -1,0 +1,791 @@
+{
+  "name": "Flink: Job Graph, Tasks, and Slots",
+  "description": "How a dataflow becomes a JobGraph, Operator chains become Tasks, and those Tasks are placed as parallel Subtasks in TaskManager slots.",
+  "reference": {
+    "objectives": [
+      "Distinguish Operators, Tasks, Subtasks, and slots.",
+      "Explain how Operator chaining and slot sharing change the number of slots required.",
+      "Compare Application clusters and Session clusters in terms of when slots are allocated."
+    ],
+    "sources": [
+      {
+        "title": "Flink · Flink Architecture",
+        "url": "https://nightlies.apache.org/flink/flink-docs-stable/docs/concepts/flink-architecture/"
+      },
+      {
+        "title": "Flink · Parallel Execution",
+        "url": "https://nightlies.apache.org/flink/flink-docs-stable/docs/dev/datastream/execution/parallel/"
+      },
+      {
+        "title": "Flink · Native Kubernetes",
+        "url": "https://nightlies.apache.org/flink/flink-docs-stable/docs/deployment/resource-providers/native_kubernetes/"
+      },
+      {
+        "title": "Amazon EKS managed node groups",
+        "url": "https://docs.aws.amazon.com/eks/latest/userguide/managed-node-groups.html"
+      }
+    ]
+  },
+  "sources": [
+    "docs/reference-flink-job-graph-slots.md"
+  ],
+  "evidence": [
+    {
+      "type": "doc",
+      "ref": "docs/reference-flink-job-graph-slots.md#§1"
+    }
+  ],
+  "tiers": [
+    {
+      "id": "control",
+      "label": "Submission and JobManager",
+      "z": 1,
+      "size": [
+        24,
+        3
+      ]
+    },
+    {
+      "id": "run",
+      "label": "TaskManager slots",
+      "z": 0,
+      "size": [
+        24,
+        3
+      ]
+    }
+  ],
+  "nodes": {
+    "client": {
+      "label": "Client",
+      "kind": "client",
+      "tier": "control",
+      "x": 0,
+      "y": 1.5,
+      "replicas": 2,
+      "description": "Builds the dataflow and submits it as a JobGraph.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-flink-job-graph-slots.md#§2"
+        }
+      ]
+    },
+    "jobgraph": {
+      "label": "JobGraph (graph of task vertices and dependencies)",
+      "kind": "file",
+      "tier": "control",
+      "x": 5,
+      "y": 1.5,
+      "replicas": 2,
+      "description": "A graph of task vertices and data dependencies. Parallelism can be set at the operator, execution environment, client, or system level, with the operator-level setting taking precedence.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-flink-job-graph-slots.md#§2"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-flink-job-graph-slots.md#§3"
+        }
+      ]
+    },
+    "dispatcher": {
+      "label": "Dispatcher",
+      "kind": "service",
+      "tier": "control",
+      "x": 10,
+      "y": 1.5,
+      "replicas": 1,
+      "description": "Accepts submissions over REST and starts a JobMaster for each job.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-flink-job-graph-slots.md#§5"
+        }
+      ]
+    },
+    "jobmaster": {
+      "label": "JobMaster",
+      "kind": "scheduler",
+      "tier": "control",
+      "x": 15,
+      "y": 1.5,
+      "replicas": 1,
+      "description": "Manages execution of the JobGraph and deploys Tasks to slots.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-flink-job-graph-slots.md#§5"
+        }
+      ]
+    },
+    "resourcemanager": {
+      "label": "ResourceManager",
+      "kind": "scheduler",
+      "tier": "control",
+      "x": 21,
+      "y": 1.5,
+      "replicas": 1,
+      "description": "Allocates resources, including slots. On Kubernetes, Flink requests TaskManager Pods through the Kubernetes API.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-flink-job-graph-slots.md#§5"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-flink-job-graph-slots.md#§6"
+        }
+      ]
+    },
+    "tm": {
+      "label": "TaskManager slots",
+      "kind": "worker",
+      "tier": "run",
+      "x": 4,
+      "y": 1.5,
+      "parallel": "N",
+      "slots": 2,
+      "description": "A single JVM holds multiple slots. Slots partition managed memory but not CPU.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-flink-job-graph-slots.md#§4"
+        }
+      ]
+    },
+    "subtask": {
+      "label": "Task Subtasks (parallel execution)",
+      "kind": "worker",
+      "tier": "run",
+      "x": 12,
+      "y": 1.5,
+      "parallel": "N",
+      "description": "The unit of execution that runs chained Operators in a single thread. One Subtask is created for each unit of parallelism.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-flink-job-graph-slots.md#§3"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-flink-job-graph-slots.md#§4"
+        }
+      ]
+    },
+    "exchange": {
+      "label": "Data exchange between Tasks",
+      "kind": "queue",
+      "tier": "run",
+      "x": 20,
+      "y": 1.5,
+      "replicas": 2,
+      "description": "During redistribution such as keyBy, Subtasks pass data to one another through buffers.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-flink-job-graph-slots.md#§3"
+        }
+      ]
+    }
+  },
+  "links": [
+    {
+      "id": "build",
+      "from": "client",
+      "to": "jobgraph",
+      "label": "Dataflow to JobGraph",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-flink-job-graph-slots.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "submit",
+      "from": "client",
+      "to": "dispatcher",
+      "label": "Submit",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-flink-job-graph-slots.md#§5"
+        }
+      ]
+    },
+    {
+      "id": "start",
+      "from": "dispatcher",
+      "to": "jobmaster",
+      "label": "Start JobMaster",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-flink-job-graph-slots.md#§5"
+        }
+      ]
+    },
+    {
+      "id": "request",
+      "from": "jobmaster",
+      "to": "resourcemanager",
+      "label": "Request slots",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-flink-job-graph-slots.md#§5"
+        }
+      ]
+    },
+    {
+      "id": "allocate",
+      "from": "resourcemanager",
+      "to": "tm",
+      "label": "Allocate slots",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-flink-job-graph-slots.md#§5"
+        }
+      ]
+    },
+    {
+      "id": "deploy",
+      "from": "jobmaster",
+      "to": "subtask",
+      "label": "Deploy Subtasks",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-flink-job-graph-slots.md#§5"
+        }
+      ]
+    },
+    {
+      "id": "host",
+      "from": "tm",
+      "to": "subtask",
+      "label": "Run in slot",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-flink-job-graph-slots.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "shuffle",
+      "from": "subtask",
+      "to": "exchange",
+      "label": "Pass redistributed data",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-flink-job-graph-slots.md#§3"
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "slot-allocation",
+      "label": "From submission to execution in slots",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-flink-job-graph-slots.md#§7"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "build",
+            "submit"
+          ],
+          "note": "The client turns the dataflow into a JobGraph and submits it."
+        },
+        {
+          "links": [
+            "start",
+            "request"
+          ],
+          "note": "The JobMaster starts and requests slots from the ResourceManager."
+        },
+        {
+          "links": [
+            "allocate",
+            "deploy"
+          ],
+          "note": "Slots are allocated, and the JobMaster deploys the Subtasks."
+        },
+        {
+          "links": [
+            "host",
+            "shuffle"
+          ],
+          "note": "Subtasks run in slots and pass redistributed data through buffers."
+        }
+      ]
+    }
+  ],
+  "unknowns": [
+    {
+      "id": "UNK-01",
+      "text": "The expansion of the JobGraph into the internal runtime graph (ExecutionGraph) and the details of the slot assignment algorithm are not covered by the sources reviewed for this model.",
+      "refs": [
+        "jobmaster"
+      ]
+    },
+    {
+      "id": "UNK-02",
+      "text": "The API for breaking Operator chains (such as disableChaining) and how to specify slot sharing groups are unverified.",
+      "refs": [
+        "subtask"
+      ]
+    },
+    {
+      "id": "UNK-03",
+      "text": "The default number of slots (taskmanager.numberOfTaskSlots) is not stated in the sources reviewed.",
+      "refs": [
+        "tm"
+      ]
+    },
+    {
+      "id": "UNK-04",
+      "text": "The sources do not specify the node count, node size, or image location (container registry) for the implementation example.",
+      "refs": [
+        "tm"
+      ]
+    }
+  ],
+  "gates": {
+    "maxDrift": 0,
+    "maxHigh": 3
+  },
+  "implementations": [
+    {
+      "id": "eks-native",
+      "label": "Application mode on EKS (native Kubernetes)",
+      "description": "An example configuration that runs Flink on EKS nodes as an Application-mode JobManager Pod and TaskManager Pods.",
+      "sources": [
+        {
+          "title": "Flink · Native Kubernetes",
+          "url": "https://nightlies.apache.org/flink/flink-docs-stable/docs/deployment/resource-providers/native_kubernetes/"
+        },
+        {
+          "title": "Flink · Flink Architecture",
+          "url": "https://nightlies.apache.org/flink/flink-docs-stable/docs/concepts/flink-architecture/"
+        },
+        {
+          "title": "Amazon EKS managed node groups",
+          "url": "https://docs.aws.amazon.com/eks/latest/userguide/managed-node-groups.html"
+        }
+      ],
+      "tiers": [
+        {
+          "id": "entry",
+          "label": "Users",
+          "kind": "origin",
+          "z": 2,
+          "size": [
+            18,
+            3
+          ]
+        },
+        {
+          "id": "ctl",
+          "label": "EKS management",
+          "z": 1,
+          "size": [
+            18,
+            3
+          ]
+        },
+        {
+          "id": "pods",
+          "label": "Flink Pods",
+          "z": 0,
+          "size": [
+            18,
+            4
+          ]
+        }
+      ],
+      "nodes": {
+        "eks-native-cli": {
+          "label": "Flink CLI",
+          "kind": "client",
+          "tier": "entry",
+          "x": 1,
+          "y": 1.5,
+          "realizes": [
+            "client"
+          ],
+          "description": "Submits with --target kubernetes-application.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-flink-job-graph-slots.md#§8"
+            }
+          ]
+        },
+        "eks-native-api": {
+          "label": "EKS Kubernetes API",
+          "kind": "service",
+          "tier": "ctl",
+          "x": 3,
+          "y": 1.5,
+          "svc": "eks",
+          "description": "The endpoint where Flink creates and deletes Deployments, Pods, ConfigMaps, and Services.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-flink-job-graph-slots.md#§8"
+            }
+          ],
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the EKS control plane; the customer uses the Kubernetes API and manages the cluster configuration."
+          }
+        },
+        "eks-native-ec2": {
+          "label": "EKS nodes (EC2)",
+          "kind": "host",
+          "tier": "ctl",
+          "x": 12,
+          "y": 1.5,
+          "svc": "ec2",
+          "description": "Runs the JobManager and TaskManager Pods.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-flink-job-graph-slots.md#§8"
+            }
+          ],
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the EC2 infrastructure; the customer manages node groups and updates."
+          }
+        },
+        "eks-native-jm": {
+          "label": "JobManager Pod",
+          "kind": "service",
+          "tier": "pods",
+          "x": 3,
+          "y": 1.5,
+          "realizes": [
+            "jobgraph",
+            "dispatcher",
+            "jobmaster",
+            "resourcemanager"
+          ],
+          "description": "Restarted by its Deployment. Runs main() inside the cluster.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-flink-job-graph-slots.md#§8"
+            }
+          ],
+          "management": {
+            "type": "customer",
+            "scope": "The customer manages Flink configuration, jobs, parallelism, and updates."
+          }
+        },
+        "eks-native-tm": {
+          "label": "TaskManager Pods",
+          "kind": "worker",
+          "tier": "pods",
+          "x": 11,
+          "y": 1.5,
+          "parallel": "N",
+          "slots": 2,
+          "realizes": [
+            "tm",
+            "subtask",
+            "exchange"
+          ],
+          "description": "Requested by the ResourceManager through the Kubernetes API. Restart policy is never.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-flink-job-graph-slots.md#§8"
+            }
+          ],
+          "management": {
+            "type": "customer",
+            "scope": "The customer manages Flink configuration, jobs, parallelism, and updates."
+          }
+        }
+      },
+      "links": [
+        {
+          "id": "eks-native-rm-request",
+          "from": "eks-native-jm",
+          "to": "eks-native-api",
+          "label": "Request TaskManager Pods",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-flink-job-graph-slots.md#§8"
+            }
+          ]
+        },
+        {
+          "id": "eks-native-create-pod",
+          "from": "eks-native-api",
+          "to": "eks-native-tm",
+          "label": "Create Pod",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-flink-job-graph-slots.md#§8"
+            }
+          ]
+        },
+        {
+          "id": "eks-native-run-on",
+          "from": "eks-native-ec2",
+          "to": "eks-native-tm",
+          "label": "Run Pod",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-flink-job-graph-slots.md#§8"
+            }
+          ]
+        },
+        {
+          "id": "eks-native-run-jm",
+          "from": "eks-native-ec2",
+          "to": "eks-native-jm",
+          "label": "Run Pod",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-flink-job-graph-slots.md#§8"
+            }
+          ]
+        }
+      ],
+      "groups": [
+        {
+          "kind": "cloud",
+          "label": "AWS account",
+          "provider": "aws",
+          "tier": [
+            "ctl",
+            "pods"
+          ],
+          "nodes": [
+            "eks-native-api",
+            "eks-native-ec2",
+            "eks-native-jm",
+            "eks-native-tm"
+          ]
+        },
+        {
+          "kind": "cluster",
+          "label": "EKS cluster",
+          "provider": "k8s",
+          "tier": [
+            "ctl",
+            "pods"
+          ],
+          "nodes": [
+            "eks-native-api",
+            "eks-native-ec2",
+            "eks-native-jm",
+            "eks-native-tm"
+          ]
+        }
+      ],
+      "layout2d": {
+        "tiers": [
+          {
+            "id": "diagram",
+            "label": "Flink on EKS",
+            "z": 0,
+            "size": [
+              21,
+              11
+            ]
+          }
+        ],
+        "nodes": {
+          "eks-native-cli": {
+            "tier": "diagram",
+            "x": 1.5,
+            "y": 2
+          },
+          "eks-native-api": {
+            "tier": "diagram",
+            "x": 8,
+            "y": 2
+          },
+          "eks-native-ec2": {
+            "tier": "diagram",
+            "x": 16,
+            "y": 5
+          },
+          "eks-native-jm": {
+            "tier": "diagram",
+            "x": 8,
+            "y": 8
+          },
+          "eks-native-tm": {
+            "tier": "diagram",
+            "x": 15,
+            "y": 8
+          }
+        },
+        "groups": [
+          {
+            "kind": "cloud",
+            "label": "AWS account",
+            "provider": "aws",
+            "tier": [
+              "diagram"
+            ],
+            "x0": 4.5,
+            "y0": 0,
+            "x1": 20,
+            "y1": 10.5,
+            "nodes": [
+              "eks-native-api",
+              "eks-native-ec2",
+              "eks-native-jm",
+              "eks-native-tm"
+            ]
+          },
+          {
+            "kind": "cluster",
+            "label": "EKS cluster (worker side)",
+            "provider": "k8s",
+            "tier": [
+              "diagram"
+            ],
+            "x0": 5,
+            "y0": 3.65,
+            "x1": 19.5,
+            "y1": 10.1,
+            "nodes": [
+              "eks-native-ec2",
+              "eks-native-jm",
+              "eks-native-tm"
+            ]
+          }
+        ]
+      },
+      "layout3d": {
+        "tiers": [
+          {
+            "id": "entry",
+            "label": "Users",
+            "kind": "origin",
+            "z": 0,
+            "origin": [
+              -5,
+              0
+            ],
+            "size": [
+              3,
+              5
+            ]
+          },
+          {
+            "id": "workers",
+            "label": "EKS worker nodes",
+            "z": 0,
+            "size": [
+              13,
+              5
+            ]
+          },
+          {
+            "id": "pods",
+            "label": "Flink Pods",
+            "z": 1,
+            "size": [
+              13,
+              5
+            ]
+          },
+          {
+            "id": "api",
+            "label": "AWS-operated control plane",
+            "z": 0,
+            "origin": [
+              16,
+              0
+            ],
+            "size": [
+              7,
+              5
+            ]
+          }
+        ],
+        "nodes": {
+          "eks-native-cli": {
+            "tier": "entry",
+            "x": 1,
+            "y": 2.5
+          },
+          "eks-native-api": {
+            "tier": "api",
+            "x": 3,
+            "y": 2.5
+          },
+          "eks-native-ec2": {
+            "tier": "workers",
+            "x": 6,
+            "y": 2.5
+          },
+          "eks-native-jm": {
+            "tier": "pods",
+            "x": 3,
+            "y": 2.5
+          },
+          "eks-native-tm": {
+            "tier": "pods",
+            "x": 10,
+            "y": 2.5
+          }
+        },
+        "groups": [
+          {
+            "kind": "cloud",
+            "label": "AWS account",
+            "provider": "aws",
+            "tier": [
+              "workers",
+              "pods",
+              "api"
+            ],
+            "nodes": [
+              "eks-native-api",
+              "eks-native-ec2",
+              "eks-native-jm",
+              "eks-native-tm"
+            ]
+          },
+          {
+            "kind": "cluster",
+            "label": "EKS cluster (worker side)",
+            "provider": "k8s",
+            "tier": [
+              "workers",
+              "pods"
+            ],
+            "nodes": [
+              "eks-native-ec2",
+              "eks-native-jm",
+              "eks-native-tm"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

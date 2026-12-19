@@ -1,0 +1,1218 @@
+{
+  "name": "Debezium Basic Architecture",
+  "description": "Publishes existing rows and change log records as CDC events. After the initial snapshot completes, streaming can resume from the saved offset if it is usable with the connector configuration and the required logical replication slot and WAL are still available.",
+  "reference": {
+    "objectives": [
+      "Distinguish the initial snapshot from change-log capture.",
+      "Distinguish the connector runtime from the event destination.",
+      "Confirm the conditions for resuming from a stored offset."
+    ],
+    "sources": [
+      {
+        "title": "Debezium Architecture",
+        "url": "https://debezium.io/documentation/reference/stable/architecture.html"
+      },
+      {
+        "title": "PostgreSQL connector",
+        "url": "https://debezium.io/documentation/reference/stable/connectors/postgresql.html"
+      }
+    ]
+  },
+  "sources": [
+    "docs/reference-debezium.md"
+  ],
+  "evidence": [
+    {
+      "type": "doc",
+      "ref": "docs/reference-debezium.md#§1"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-debezium.md#§6"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-debezium.md#§7"
+    }
+  ],
+  "tiers": [
+    {
+      "id": "flow",
+      "label": "CDC data flow",
+      "z": 0,
+      "size": [
+        18,
+        3
+      ]
+    },
+    {
+      "id": "control",
+      "label": "Execution and resumption",
+      "z": 1,
+      "origin": [
+        4,
+        0
+      ],
+      "size": [
+        10,
+        3
+      ]
+    }
+  ],
+  "nodes": {
+    "database": {
+      "label": "Source orders DB",
+      "kind": "db",
+      "tier": "flow",
+      "x": 0,
+      "y": 1.5,
+      "description": "Holds the orders table and its change log.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-debezium.md#§2"
+        }
+      ]
+    },
+    "logical": {
+      "label": "Change-log publication",
+      "kind": "service",
+      "tier": "flow",
+      "x": 3,
+      "y": 1.5,
+      "description": "Publishes committed changes together with their read positions.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-debezium.md#§3"
+        }
+      ]
+    },
+    "connector": {
+      "label": "CDC connector",
+      "kind": "worker",
+      "tier": "flow",
+      "x": 6,
+      "y": 1.5,
+      "drill": "debezium-snapshot-streaming",
+      "description": "Converts the snapshot and changes into events.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-debezium.md#§2"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-debezium.md#§4"
+        }
+      ]
+    },
+    "worker": {
+      "label": "Connector runtime",
+      "kind": "service",
+      "tier": "control",
+      "x": 5,
+      "y": 1.5,
+      "description": "Starts and manages data ingestion tasks.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-debezium.md#§4"
+        }
+      ]
+    },
+    "topic": {
+      "label": "CDC event destination",
+      "kind": "queue",
+      "tier": "flow",
+      "x": 10,
+      "y": 1.5,
+      "description": "Holds CDC events.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-debezium.md#§4"
+        }
+      ]
+    },
+    "offset": {
+      "label": "CDC offsets",
+      "kind": "db",
+      "tier": "control",
+      "x": 10,
+      "y": 1.5,
+      "drill": "debezium-offset-recovery",
+      "description": "Stores the log read position. Kafka Connect uses an internal Kafka offset topic in distributed mode and a local file by default in standalone mode.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-debezium.md#§5"
+        }
+      ]
+    },
+    "consumer": {
+      "label": "Downstream event processing",
+      "kind": "service",
+      "tier": "flow",
+      "x": 14,
+      "y": 1.5,
+      "description": "Subscribes to change events.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-debezium.md#§4"
+        }
+      ]
+    }
+  },
+  "links": [
+    {
+      "id": "snapshot",
+      "from": "database",
+      "to": "connector",
+      "label": "Initial snapshot",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-debezium.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "repl",
+      "from": "database",
+      "to": "logical",
+      "label": "Publish change log",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-debezium.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "capture",
+      "from": "logical",
+      "to": "connector",
+      "label": "Capture changes",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-debezium.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "execute",
+      "from": "worker",
+      "to": "connector",
+      "label": "Run ingestion task",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-debezium.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "publish",
+      "from": "connector",
+      "to": "topic",
+      "label": "Publish CDC events",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-debezium.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "position",
+      "from": "connector",
+      "to": "offset",
+      "label": "Record log position",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-debezium.md#§5"
+        }
+      ]
+    },
+    {
+      "id": "consume",
+      "from": "topic",
+      "to": "consumer",
+      "label": "Subscribe to events",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-debezium.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "resume",
+      "from": "offset",
+      "to": "connector",
+      "label": "Resume from position",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-debezium.md#§5"
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "initial-cdc",
+      "label": "Initial sync to continuous delivery",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-debezium.md#§2"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "execute",
+            "snapshot",
+            "publish"
+          ],
+          "note": "Start the task and send existing rows as events."
+        },
+        {
+          "links": [
+            "repl",
+            "capture"
+          ],
+          "note": "Read the change log from the position captured at initial retrieval."
+        },
+        {
+          "links": [
+            "publish",
+            "position"
+          ],
+          "note": "Publish change events and record the read position."
+        },
+        {
+          "links": [
+            "consume"
+          ],
+          "note": "Downstream processing subscribes to the events."
+        }
+      ]
+    },
+    {
+      "id": "restart",
+      "label": "Connector restart",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-debezium.md#§5"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "resume"
+          ],
+          "note": "If the change log is still retained, resume from the recorded position."
+        },
+        {
+          "links": [
+            "publish"
+          ],
+          "note": "Events published before the position was saved may be redelivered."
+        }
+      ]
+    }
+  ],
+  "requirements": [
+    {
+      "id": "BR-01",
+      "kind": "usecase",
+      "title": "Initial sync and continuous CDC",
+      "text": "Continue delivering change events after existing rows have been ingested.",
+      "links": [
+        "repl",
+        "capture",
+        "publish"
+      ],
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-debezium.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "NFR-01",
+      "kind": "nfr",
+      "title": "Resumability",
+      "text": "State explicitly the preconditions for resuming from a recorded position.",
+      "links": [
+        "position",
+        "resume"
+      ],
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-debezium.md#§5"
+        }
+      ]
+    }
+  ],
+  "unknowns": [
+    {
+      "id": "UNK-01",
+      "text": "The snapshot mode, topic naming, and deduplication approach for the real environment are not yet determined.",
+      "refs": [
+        "capture",
+        "publish"
+      ]
+    }
+  ],
+  "implementations": [
+    {
+      "id": "aws",
+      "label": "RDS・MSK Connect・Amazon MSK・Lambda",
+      "description": "A Debezium task on MSK Connect reads changes from RDS for PostgreSQL and publishes them to Amazon MSK. Lambda subscribes to the topic.",
+      "sources": [
+        {
+          "title": "Working with logical replication（Amazon RDS for PostgreSQL）",
+          "url": "https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/PostgreSQL.Concepts.General.FeatureSupport.LogicalReplication.html"
+        },
+        {
+          "title": "MSK Connect",
+          "url": "https://docs.aws.amazon.com/msk/latest/developerguide/msk-connect.html"
+        },
+        {
+          "title": "Example PostgreSQL CDC architecture on AWS",
+          "url": "https://aws.amazon.com/blogs/database/implementing-real-time-change-data-capture-with-debezium-for-amazon-aurora-postgresql-and-amazon-rds-for-postgresql/"
+        },
+        {
+          "title": "MSK Connect workers",
+          "url": "https://docs.aws.amazon.com/msk/latest/developerguide/msk-connect-workers.html"
+        },
+        {
+          "title": "MSK Connect capacity modes",
+          "url": "https://docs.aws.amazon.com/msk/latest/developerguide/msk-connect-capacity.html"
+        },
+        {
+          "title": "MSK Connect service execution role",
+          "url": "https://docs.aws.amazon.com/msk/latest/developerguide/msk-connect-service-execution-role.html"
+        },
+        {
+          "title": "Debezium PostgreSQL Connector",
+          "url": "https://debezium.io/documentation/reference/3.7/connectors/postgresql.html"
+        },
+        {
+          "title": "MSK Connect plugins",
+          "url": "https://docs.aws.amazon.com/msk/latest/developerguide/msk-connect-plugins.html"
+        },
+        {
+          "title": "Externalizing credentials in MSK Connect",
+          "url": "https://docs.aws.amazon.com/msk/latest/developerguide/msk-connect-config-provider.html"
+        },
+        {
+          "title": "MSK Connect offset storage",
+          "url": "https://docs.aws.amazon.com/msk/latest/developerguide/msk-connect-set-offset-storage-topic.html"
+        },
+        {
+          "title": "MSK Connect logging",
+          "url": "https://docs.aws.amazon.com/msk/latest/developerguide/msk-connect-logging.html"
+        },
+        {
+          "title": "Using Lambda with Amazon MSK",
+          "url": "https://docs.aws.amazon.com/lambda/latest/dg/with-msk.html"
+        },
+        {
+          "title": "Networking for Lambda MSK event sources",
+          "url": "https://docs.aws.amazon.com/lambda/latest/dg/with-msk-cluster-network.html"
+        }
+      ],
+      "tiers": [
+        {
+          "id": "flow",
+          "label": "CDC data flow",
+          "z": 0,
+          "size": [
+            22,
+            3
+          ]
+        },
+        {
+          "id": "control",
+          "label": "Execution, configuration, and operations",
+          "z": 1,
+          "origin": [
+            0,
+            0
+          ],
+          "size": [
+            14,
+            3
+          ]
+        }
+      ],
+      "groups": [
+        {
+          "kind": "cloud",
+          "label": "Customer AWS account resources",
+          "provider": "aws",
+          "tier": [
+            "flow",
+            "control"
+          ]
+        },
+        {
+          "kind": "vpc",
+          "label": "Customer VPC",
+          "provider": "aws",
+          "tier": "flow",
+          "nodes": [
+            "aws-rds",
+            "aws-msk",
+            "aws-connect-eni",
+            "aws-lambda-eni"
+          ]
+        },
+        {
+          "kind": "vpc",
+          "label": "Lambda-managed VPC (mapping)",
+          "provider": "aws",
+          "tier": "flow",
+          "nodes": [
+            "aws-event-source"
+          ]
+        },
+        {
+          "kind": "vpc",
+          "label": "Lambda-managed VPC (function)",
+          "provider": "aws",
+          "tier": "flow",
+          "nodes": [
+            "aws-lambda"
+          ]
+        }
+      ],
+      "nodes": {
+        "aws-connect-eni": {
+          "label": "Connect ENI",
+          "kind": "gateway",
+          "tier": "flow",
+          "x": 3,
+          "y": 2.5,
+          "description": "Connects MSK Connect workers to customer subnets.",
+          "management": {
+            "type": "aws",
+            "scope": "AWS manages the ENI; the user specifies the subnets and security groups."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-debezium.md#§8"
+            }
+          ]
+        },
+        "aws-lambda-eni": {
+          "label": "Lambda ENI",
+          "kind": "gateway",
+          "tier": "flow",
+          "x": 13,
+          "y": 2.5,
+          "description": "Used by the Lambda event source mapping to connect to MSK.",
+          "management": {
+            "type": "aws",
+            "scope": "Created or reused by Lambda, using the MSK subnet and security group settings."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-debezium.md#§8"
+            }
+          ]
+        },
+        "aws-rds": {
+          "label": "RDS for PostgreSQL",
+          "svc": "rds",
+          "kind": "db",
+          "tier": "flow",
+          "x": 0,
+          "y": 1.5,
+          "realizes": [
+            "database",
+            "logical"
+          ],
+          "description": "Hosts the orders table. Enable the static rds.logical_replication parameter and reboot the DB instance to apply the change.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the RDS infrastructure; the user manages the DB, logical replication settings, and permissions."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-debezium.md#§8"
+            }
+          ]
+        },
+        "aws-connector": {
+          "label": "Debezium Source Task",
+          "svc": "mskconnect",
+          "kind": "worker",
+          "tier": "flow",
+          "x": 5,
+          "y": 1.5,
+          "replicas": 1,
+          "realizes": [
+            "connector"
+          ],
+          "description": "Runs the registered plugin on an AWS-managed worker and reads pgoutput changes from RDS via the connection ENI in the user VPC.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the workers; the user specifies the connector configuration and plugin."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-debezium.md#§8"
+            }
+          ]
+        },
+        "aws-msk": {
+          "label": "Amazon MSK",
+          "svc": "msk",
+          "kind": "queue",
+          "tier": "flow",
+          "x": 10,
+          "y": 1.5,
+          "realizes": [
+            "topic",
+            "offset"
+          ],
+          "description": "Holds the CDC event topic and a topic that stores the connector offsets.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the MSK infrastructure; users manage topics and access permissions."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-debezium.md#§8"
+            }
+          ]
+        },
+        "aws-event-source": {
+          "label": "Lambda mapping",
+          "svc": "lambda",
+          "kind": "worker",
+          "tier": "flow",
+          "x": 15,
+          "y": 1.5,
+          "description": "The mapping in the Lambda-managed VPC polls the topic via Hyperplane ENIs in MSK's private subnets.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the polling infrastructure; the user manages the mapping configuration."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-debezium.md#§8"
+            }
+          ]
+        },
+        "aws-lambda": {
+          "label": "Lambda function",
+          "svc": "lambda",
+          "kind": "service",
+          "tier": "flow",
+          "x": 20,
+          "y": 1.5,
+          "realizes": [
+            "consumer"
+          ],
+          "description": "Processes events received from the event source mapping.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the execution infrastructure; the user manages the function code and execution role."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-debezium.md#§8"
+            }
+          ]
+        },
+        "aws-worker": {
+          "label": "MSK Connect Worker",
+          "svc": "mskconnect",
+          "kind": "service",
+          "tier": "control",
+          "x": 5,
+          "y": 1.5,
+          "replicas": 1,
+          "realizes": [
+            "worker"
+          ],
+          "description": "Provisions 1 worker with MSK Connect provisioned capacity and runs the Debezium task.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the workers; users specify capacity and connector settings."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-debezium.md#§8"
+            }
+          ]
+        },
+        "aws-plugin": {
+          "label": "Amazon S3",
+          "svc": "s3",
+          "kind": "db",
+          "tier": "control",
+          "x": 1,
+          "y": 1.5,
+          "description": "Stores in a bucket the Debezium ZIP to be registered as a custom plugin.",
+          "management": {
+            "type": "aws",
+            "scope": "AWS operates the S3 infrastructure; users manage the ZIP files and access permissions."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-debezium.md#§8"
+            }
+          ]
+        },
+        "aws-secrets": {
+          "label": "Secrets Manager",
+          "svc": "secrets",
+          "kind": "service",
+          "tier": "control",
+          "x": 9,
+          "y": 0.5,
+          "description": "Component added in the implementation. Supplies DB credentials via a config provider.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the infrastructure; the user manages the credentials and access permissions."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-debezium.md#§8"
+            }
+          ]
+        },
+        "aws-logs": {
+          "label": "CloudWatch Logs",
+          "svc": "cloudwatch",
+          "kind": "monitor",
+          "tier": "control",
+          "x": 9,
+          "y": 2.5,
+          "description": "Component added in the implementation. Destination for worker logs.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the infrastructure; the user manages log settings and retention period."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-debezium.md#§8"
+            }
+          ]
+        }
+      },
+      "links": [
+        {
+          "id": "aws-load-plugin",
+          "from": "aws-plugin",
+          "to": "aws-worker",
+          "label": "Copy plugin during registration"
+        },
+        {
+          "id": "aws-credentials",
+          "from": "aws-connector",
+          "to": "aws-secrets",
+          "label": "Fetch DB credentials"
+        },
+        {
+          "id": "aws-log",
+          "from": "aws-worker",
+          "to": "aws-logs",
+          "label": "Send logs"
+        },
+        {
+          "id": "aws-snapshot-eni",
+          "from": "aws-rds",
+          "to": "aws-connect-eni",
+          "label": "Return snapshot",
+          "realizes": [
+            "snapshot"
+          ],
+          "replace": true
+        },
+        {
+          "id": "aws-snapshot-task",
+          "from": "aws-connect-eni",
+          "to": "aws-connector",
+          "label": "Receive snapshot",
+          "realizes": [
+            "snapshot"
+          ],
+          "replace": true
+        },
+        {
+          "id": "aws-capture-eni",
+          "from": "aws-rds",
+          "to": "aws-connect-eni",
+          "label": "Return WAL changes",
+          "realizes": [
+            "capture"
+          ],
+          "replace": true
+        },
+        {
+          "id": "aws-capture-task",
+          "from": "aws-connect-eni",
+          "to": "aws-connector",
+          "label": "Receive changes",
+          "realizes": [
+            "capture"
+          ],
+          "replace": true
+        },
+        {
+          "id": "aws-publish-eni",
+          "from": "aws-connector",
+          "to": "aws-connect-eni",
+          "label": "Send CDC events",
+          "realizes": [
+            "publish"
+          ],
+          "replace": true
+        },
+        {
+          "id": "aws-publish-msk",
+          "from": "aws-connect-eni",
+          "to": "aws-msk",
+          "label": "Publish CDC events",
+          "realizes": [
+            "publish"
+          ],
+          "replace": true
+        },
+        {
+          "id": "aws-position-eni",
+          "from": "aws-connector",
+          "to": "aws-connect-eni",
+          "label": "Send log position",
+          "realizes": [
+            "position"
+          ],
+          "replace": true
+        },
+        {
+          "id": "aws-position-msk",
+          "from": "aws-connect-eni",
+          "to": "aws-msk",
+          "label": "Store log position",
+          "realizes": [
+            "position"
+          ],
+          "replace": true
+        },
+        {
+          "id": "aws-resume-eni",
+          "from": "aws-msk",
+          "to": "aws-connect-eni",
+          "label": "Return log position",
+          "realizes": [
+            "resume"
+          ],
+          "replace": true
+        },
+        {
+          "id": "aws-resume-task",
+          "from": "aws-connect-eni",
+          "to": "aws-connector",
+          "label": "Read back log position",
+          "realizes": [
+            "resume"
+          ],
+          "replace": true
+        },
+        {
+          "id": "aws-poll-eni",
+          "from": "aws-msk",
+          "to": "aws-lambda-eni",
+          "label": "Return CDC events",
+          "realizes": [
+            "consume"
+          ],
+          "replace": true
+        },
+        {
+          "id": "aws-poll-events",
+          "from": "aws-lambda-eni",
+          "to": "aws-event-source",
+          "label": "Fetch CDC events",
+          "realizes": [
+            "consume"
+          ],
+          "replace": true
+        },
+        {
+          "id": "aws-invoke-function",
+          "from": "aws-event-source",
+          "to": "aws-lambda",
+          "label": "Invoke function with events",
+          "realizes": [
+            "consume"
+          ],
+          "replace": true
+        }
+      ],
+      "layout2d": {
+        "tiers": [
+          {
+            "id": "diagram",
+            "label": "AWS CDC implementation",
+            "z": 0,
+            "size": [
+              28,
+              14
+            ]
+          }
+        ],
+        "nodes": {
+          "aws-rds": {
+            "tier": "diagram",
+            "x": 2,
+            "y": 3
+          },
+          "aws-connect-eni": {
+            "tier": "diagram",
+            "x": 7,
+            "y": 3
+          },
+          "aws-msk": {
+            "tier": "diagram",
+            "x": 12,
+            "y": 3
+          },
+          "aws-lambda-eni": {
+            "tier": "diagram",
+            "x": 17,
+            "y": 3
+          },
+          "aws-connector": {
+            "tier": "diagram",
+            "x": 7,
+            "y": 7
+          },
+          "aws-worker": {
+            "tier": "diagram",
+            "x": 7,
+            "y": 10
+          },
+          "aws-event-source": {
+            "tier": "diagram",
+            "x": 17,
+            "y": 7
+          },
+          "aws-lambda": {
+            "tier": "diagram",
+            "x": 23,
+            "y": 7
+          },
+          "aws-plugin": {
+            "tier": "diagram",
+            "x": 2,
+            "y": 12
+          },
+          "aws-secrets": {
+            "tier": "diagram",
+            "x": 12,
+            "y": 12
+          },
+          "aws-logs": {
+            "tier": "diagram",
+            "x": 17,
+            "y": 12
+          }
+        },
+        "groups": [
+          {
+            "kind": "cloud",
+            "label": "Customer AWS account resources",
+            "provider": "aws",
+            "tier": [
+              "diagram"
+            ],
+            "x0": -1,
+            "y0": -0.5,
+            "x1": 27.5,
+            "y1": 14,
+            "nodes": [
+              "aws-rds",
+              "aws-connect-eni",
+              "aws-msk",
+              "aws-lambda-eni",
+              "aws-connector",
+              "aws-worker",
+              "aws-event-source",
+              "aws-lambda",
+              "aws-plugin",
+              "aws-secrets",
+              "aws-logs"
+            ]
+          },
+          {
+            "kind": "vpc",
+            "label": "Customer VPC",
+            "provider": "aws",
+            "tier": [
+              "diagram"
+            ],
+            "x0": -0.4,
+            "y0": 0.7,
+            "x1": 19.7,
+            "y1": 5.3,
+            "nodes": [
+              "aws-rds",
+              "aws-connect-eni",
+              "aws-msk",
+              "aws-lambda-eni"
+            ]
+          },
+          {
+            "kind": "vpc",
+            "label": "Lambda-managed VPC (mapping)",
+            "provider": "aws",
+            "tier": [
+              "diagram"
+            ],
+            "x0": 14.4,
+            "y0": 5.7,
+            "x1": 19.6,
+            "y1": 9.3,
+            "nodes": [
+              "aws-event-source"
+            ]
+          },
+          {
+            "kind": "vpc",
+            "label": "Lambda-managed VPC (function)",
+            "provider": "aws",
+            "tier": [
+              "diagram"
+            ],
+            "x0": 20.4,
+            "y0": 5.7,
+            "x1": 25.6,
+            "y1": 9.3,
+            "nodes": [
+              "aws-lambda"
+            ]
+          }
+        ]
+      },
+      "layout3d": {
+        "tiers": [
+          {
+            "id": "vpc",
+            "label": "Customer VPC",
+            "z": 0,
+            "size": [
+              22,
+              11
+            ]
+          },
+          {
+            "id": "connect",
+            "label": "MSK Connect runtime",
+            "z": 0,
+            "origin": [
+              0,
+              15
+            ],
+            "size": [
+              12,
+              8
+            ]
+          },
+          {
+            "id": "mapping",
+            "label": "Retrieval VPC",
+            "z": 0,
+            "origin": [
+              14.5,
+              16.5
+            ],
+            "size": [
+              6.5,
+              7
+            ]
+          },
+          {
+            "id": "function",
+            "label": "Function VPC",
+            "z": 0,
+            "origin": [
+              25,
+              19
+            ],
+            "size": [
+              6.5,
+              6
+            ]
+          },
+          {
+            "id": "services",
+            "label": "Plugin, credentials, logs",
+            "z": 0,
+            "origin": [
+              26,
+              0
+            ],
+            "size": [
+              12,
+              12
+            ]
+          }
+        ],
+        "nodes": {
+          "aws-rds": {
+            "tier": "vpc",
+            "x": 3,
+            "y": 2
+          },
+          "aws-connect-eni": {
+            "tier": "vpc",
+            "x": 8,
+            "y": 7.5
+          },
+          "aws-msk": {
+            "tier": "vpc",
+            "x": 15,
+            "y": 2
+          },
+          "aws-lambda-eni": {
+            "tier": "vpc",
+            "x": 19,
+            "y": 7.5
+          },
+          "aws-connector": {
+            "tier": "connect",
+            "x": 7.5,
+            "y": 5.5
+          },
+          "aws-worker": {
+            "tier": "connect",
+            "x": 2,
+            "y": 4.5
+          },
+          "aws-event-source": {
+            "tier": "mapping",
+            "x": 3.2,
+            "y": 2.7
+          },
+          "aws-lambda": {
+            "tier": "function",
+            "x": 3.2,
+            "y": 3
+          },
+          "aws-plugin": {
+            "tier": "services",
+            "x": 3,
+            "y": 2
+          },
+          "aws-secrets": {
+            "tier": "services",
+            "x": 8,
+            "y": 5.5
+          },
+          "aws-logs": {
+            "tier": "services",
+            "x": 10,
+            "y": 2.2
+          }
+        },
+        "groups": [
+          {
+            "kind": "cloud",
+            "label": "Customer AWS account resources",
+            "provider": "aws",
+            "tier": [
+              "vpc",
+              "connect",
+              "mapping",
+              "function",
+              "services"
+            ],
+            "nodes": [
+              "aws-rds",
+              "aws-connect-eni",
+              "aws-msk",
+              "aws-lambda-eni",
+              "aws-connector",
+              "aws-worker",
+              "aws-event-source",
+              "aws-lambda",
+              "aws-plugin",
+              "aws-secrets",
+              "aws-logs"
+            ]
+          },
+          {
+            "kind": "vpc",
+            "provider": "aws",
+            "tier": "vpc",
+            "x0": 0.8,
+            "y0": 0.7,
+            "x1": 21.2,
+            "y1": 10.3,
+            "nodes": [
+              "aws-rds",
+              "aws-connect-eni",
+              "aws-msk",
+              "aws-lambda-eni"
+            ]
+          },
+          {
+            "kind": "vpc",
+            "provider": "aws",
+            "tier": "mapping",
+            "x0": 0.7,
+            "y0": 0.7,
+            "x1": 5.8,
+            "y1": 5.7,
+            "nodes": [
+              "aws-event-source"
+            ]
+          },
+          {
+            "kind": "vpc",
+            "provider": "aws",
+            "tier": "function",
+            "x0": 0.7,
+            "y0": 0.7,
+            "x1": 5.8,
+            "y1": 5.4,
+            "nodes": [
+              "aws-lambda"
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "gates": {
+    "maxDrift": 0,
+    "maxHigh": 0
+  }
+}

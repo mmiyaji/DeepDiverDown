@@ -1,0 +1,1025 @@
+{
+  "name": "Databricks SQL: Query Profile, Photon, and caching",
+  "description": "Follow SQL warehouse execution, including data skipping with file statistics, Photon, runtime plan adjustments, and result and disk caches. Use Query Profile to identify where time is spent. Internal components represent logical roles based on public documentation.",
+  "parent": {
+    "model": "databricks",
+    "node": "query"
+  },
+  "reference": {
+    "objectives": [
+      "Understand file skipping based on the Delta log and per-file statistics.",
+      "Distinguish the roles of Photon, AQE, and file layout.",
+      "Distinguish the result cache from the disk cache, and consider measurements and costs."
+    ],
+    "sources": [
+      {
+        "title": "Data skipping",
+        "url": "https://docs.databricks.com/aws/en/tables/data-skipping"
+      },
+      {
+        "title": "Delta Lake protocol",
+        "url": "https://github.com/delta-io/delta/blob/master/PROTOCOL.md"
+      },
+      {
+        "title": "Photon",
+        "url": "https://docs.databricks.com/aws/en/compute/photon"
+      },
+      {
+        "title": "Photon SIGMOD 2022",
+        "url": "https://www.databricks.com/de/wp-content/uploads/2022/07/Photon-A-Fast-Query-Engine-for-Lakehouse-Systems.pdf"
+      },
+      {
+        "title": "Adaptive query execution",
+        "url": "https://docs.databricks.com/aws/en/optimizations/aqe"
+      },
+      {
+        "title": "Liquid clustering",
+        "url": "https://docs.databricks.com/aws/en/tables/clustering"
+      },
+      {
+        "title": "Predictive optimization",
+        "url": "https://docs.databricks.com/aws/en/optimizations/predictive-optimization"
+      },
+      {
+        "title": "Query caching",
+        "url": "https://docs.databricks.com/aws/en/sql/user/queries/query-caching"
+      },
+      {
+        "title": "Query Profile",
+        "url": "https://docs.databricks.com/aws/en/sql/user/queries/query-profile"
+      },
+      {
+        "title": "SQL warehouse types",
+        "url": "https://docs.databricks.com/aws/en/compute/sql-warehouse/warehouse-types"
+      },
+      {
+        "title": "Performance best practices",
+        "url": "https://docs.databricks.com/aws/en/lakehouse-architecture/performance-efficiency/best-practices"
+      },
+      {
+        "title": "Data + AI Summit: Liquid Clustering",
+        "url": "https://answers.databricks.com/delta-lake-liquid-clustering-lightning-fast-queries-massive-datasets-2w50YGvW8TM"
+      },
+      {
+        "title": "Optimizing MERGE Performance using Liquid Clustering",
+        "url": "https://www.youtube.com/watch?v=yZmrpXJg-G8"
+      },
+      {
+        "title": "Managed storage",
+        "url": "https://docs.databricks.com/aws/en/connect/unity-catalog/cloud-storage/managed-storage"
+      },
+      {
+        "title": "Serverless architecture",
+        "url": "https://docs.databricks.com/aws/en/security/network/serverless-network-security/serverless-compute"
+      }
+    ]
+  },
+  "sources": [
+    "docs/reference-databricks-sql-performance.md"
+  ],
+  "evidence": [
+    {
+      "type": "doc",
+      "ref": "docs/reference-databricks-sql-performance.md#§1"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-databricks-sql-performance.md#§3"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-databricks-sql-performance.md#§4"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-databricks-sql-performance.md#§5"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-databricks-sql-performance.md#§6"
+    }
+  ],
+  "tiers": [
+    {
+      "id": "control",
+      "label": "Request, governance, and planning",
+      "z": 2,
+      "size": [
+        24,
+        4
+      ]
+    },
+    {
+      "id": "compute",
+      "label": "Execution and diagnostics",
+      "z": 1,
+      "size": [
+        24,
+        4
+      ]
+    },
+    {
+      "id": "storage",
+      "label": "Table state and data",
+      "z": 0,
+      "size": [
+        24,
+        4
+      ]
+    }
+  ],
+  "nodes": {
+    "client": {
+      "label": "Submit SQL to the warehouse",
+      "kind": "client",
+      "tier": "control",
+      "x": 0,
+      "y": 1.5,
+      "description": "Submit an aggregation filtered by order date.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-databricks-sql-performance.md#§2"
+        }
+      ]
+    },
+    "catalog": {
+      "label": "Resolve the table and permissions",
+      "kind": "service",
+      "tier": "control",
+      "x": 5,
+      "y": 1.5,
+      "description": "Resolve the managed table and access rights.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-databricks-sql-performance.md#§2"
+        }
+      ]
+    },
+    "planner": {
+      "label": "Planning and runtime adjustments",
+      "kind": "service",
+      "tier": "control",
+      "x": 10,
+      "y": 1.5,
+      "description": "Plan from statistics and adjust physical strategies using runtime statistics for eligible queries. Heavy concurrency on the warehouse can lead to queueing before execution.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-databricks-sql-performance.md#§2"
+        }
+      ]
+    },
+    "result": {
+      "label": "Stored results",
+      "kind": "cache",
+      "tier": "control",
+      "x": 16,
+      "y": 1.5,
+      "description": "Reuse eligible query results; distinguish the local result cache from the serverless remote result cache.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-databricks-sql-performance.md#§2"
+        }
+      ]
+    },
+    "scan": {
+      "label": "Read candidate files",
+      "kind": "worker",
+      "tier": "compute",
+      "x": 0,
+      "y": 1.5,
+      "description": "Narrow candidates with file statistics and read the required columns.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-databricks-sql-performance.md#§2"
+        }
+      ]
+    },
+    "operators": {
+      "label": "Joins, aggregations, and redistribution",
+      "kind": "worker",
+      "tier": "compute",
+      "x": 5,
+      "y": 1.5,
+      "description": "Photon vectorizes supported operations. Unsupported operations use another execution path.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-databricks-sql-performance.md#§2"
+        }
+      ]
+    },
+    "diskcache": {
+      "label": "Data cache on compute resources",
+      "kind": "cache",
+      "tier": "compute",
+      "x": 10,
+      "y": 1.5,
+      "description": "Keep copies of read Parquet data on local disks. File changes or compute shutdown invalidate cached data.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-databricks-sql-performance.md#§2"
+        }
+      ]
+    },
+    "profile": {
+      "label": "Execution diagnostics",
+      "kind": "service",
+      "tier": "compute",
+      "x": 15,
+      "y": 1.5,
+      "description": "Inspect scans, row counts, elapsed time, shuffle, and spills in Query Profile.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-databricks-sql-performance.md#§2"
+        }
+      ]
+    },
+    "maintenance": {
+      "label": "File layout maintenance",
+      "kind": "service",
+      "tier": "compute",
+      "x": 20,
+      "y": 1.5,
+      "description": "Predictive Optimization can run operations such as OPTIMIZE, VACUUM, and ANALYZE on eligible managed tables.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-databricks-sql-performance.md#§2"
+        }
+      ]
+    },
+    "log": {
+      "drill": "databricks-liquid-clustering-internals",
+      "label": "Table state and file statistics",
+      "kind": "db",
+      "tier": "storage",
+      "x": 2,
+      "y": 1.5,
+      "description": "Identify active data files from the Delta transaction log and narrow the candidate set with per-file statistics.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-databricks-sql-performance.md#§2"
+        }
+      ]
+    },
+    "files": {
+      "label": "Columnar data files",
+      "kind": "db",
+      "tier": "storage",
+      "x": 9,
+      "y": 1.5,
+      "description": "Store table data in Parquet files. File value ranges and layout affect data skipping.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-databricks-sql-performance.md#§2"
+        }
+      ]
+    },
+    "layout": {
+      "drill": "databricks-liquid-clustering-internals",
+      "label": "File layout policy",
+      "kind": "file",
+      "tier": "storage",
+      "x": 16,
+      "y": 1.5,
+      "description": "Liquid Clustering keys guide file layout. AUTO requires eligible managed tables, Predictive Optimization, and other prerequisites.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-databricks-sql-performance.md#§2"
+        }
+      ]
+    }
+  },
+  "links": [
+    {
+      "id": "submit",
+      "from": "client",
+      "to": "planner",
+      "label": "Submit SQL",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-databricks-sql-performance.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "resolve",
+      "from": "catalog",
+      "to": "planner",
+      "label": "Resolve the table and permissions",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-databricks-sql-performance.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "stats",
+      "from": "log",
+      "to": "planner",
+      "label": "Look up table state and statistics",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-databricks-sql-performance.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "start",
+      "from": "planner",
+      "to": "scan",
+      "label": "Read candidate files",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-databricks-sql-performance.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "read",
+      "from": "files",
+      "to": "scan",
+      "label": "Read required columns",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-databricks-sql-performance.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "disk",
+      "from": "diskcache",
+      "to": "scan",
+      "label": "Read cached data",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-databricks-sql-performance.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "process",
+      "from": "scan",
+      "to": "operators",
+      "label": "Join and aggregate rows",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-databricks-sql-performance.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "return",
+      "from": "operators",
+      "to": "client",
+      "label": "Return results",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-databricks-sql-performance.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "check",
+      "from": "planner",
+      "to": "result",
+      "label": "Check for reusable results",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-databricks-sql-performance.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "cached",
+      "from": "result",
+      "to": "client",
+      "label": "Return stored result",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-databricks-sql-performance.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "observe",
+      "from": "operators",
+      "to": "profile",
+      "label": "Inspect execution metrics",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-databricks-sql-performance.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "config",
+      "from": "layout",
+      "to": "maintenance",
+      "label": "Look up clustering settings",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-databricks-sql-performance.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "rewrite",
+      "from": "maintenance",
+      "to": "files",
+      "label": "Reorganize files with OPTIMIZE",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-databricks-sql-performance.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "commit",
+      "from": "maintenance",
+      "to": "log",
+      "label": "Commit table changes",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-databricks-sql-performance.md#§2"
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "skipping",
+      "label": "Use statistics to prune files",
+      "visual": "grid",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-databricks-sql-performance.md#§2"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "submit",
+            "resolve",
+            "stats"
+          ],
+          "note": "Validate SQL and permissions, then look up Delta table state and file statistics.",
+          "prune": [
+            "row:p1",
+            "row:p2"
+          ]
+        },
+        {
+          "links": [
+            "start",
+            "read"
+          ],
+          "note": "Read required columns from files that might match the predicate.",
+          "read": [
+            "row:p3",
+            "row:p4"
+          ]
+        },
+        {
+          "links": [
+            "process",
+            "return",
+            "observe"
+          ],
+          "note": "Aggregate with supported Photon operators and measure the query in Query Profile."
+        }
+      ]
+    },
+    {
+      "id": "adaptive",
+      "label": "Runtime joins and redistribution",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-databricks-sql-performance.md#§3"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "submit",
+            "stats",
+            "start"
+          ],
+          "note": "Plan from initial statistics and read candidates."
+        },
+        {
+          "links": [
+            "read",
+            "process"
+          ],
+          "note": "For eligible queries, runtime statistics may change the join strategy or post-shuffle partitioning."
+        },
+        {
+          "links": [
+            "observe",
+            "return"
+          ],
+          "note": "Inspect the final plan, shuffle, and skew."
+        }
+      ]
+    },
+    {
+      "id": "cache",
+      "label": "Result and disk caches",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-databricks-sql-performance.md#§4"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "submit",
+            "check"
+          ],
+          "note": "Check whether results can be reused for the same query."
+        },
+        {
+          "links": [
+            "cached"
+          ],
+          "note": "If results are eligible and reused, return the stored result."
+        },
+        {
+          "links": [
+            "start",
+            "disk",
+            "process",
+            "return"
+          ],
+          "note": "Even when a result cannot be reused, copies of data still on running compute may be available."
+        }
+      ]
+    },
+    {
+      "id": "cluster",
+      "label": "Recluster files and measure again",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-databricks-sql-performance.md#§5"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "config",
+            "rewrite",
+            "commit"
+          ],
+          "note": "Run maintenance by configuration for eligible managed tables and commit file changes to the Delta log."
+        },
+        {
+          "links": [
+            "stats",
+            "start",
+            "read"
+          ],
+          "note": "Use the same conditions to read a narrowed set of files."
+        },
+        {
+          "links": [
+            "process",
+            "observe"
+          ],
+          "note": "Compare Query Profile and maintenance costs with previous results."
+        }
+      ]
+    }
+  ],
+  "grid": {
+    "title": "Candidate files and columns for a date filter",
+    "rowLabel": "Order date range",
+    "colLabel": "Column",
+    "unit": " Unit",
+    "node": "files",
+    "rows": [
+      {
+        "id": "p1",
+        "label": "1/01〜1/07"
+      },
+      {
+        "id": "p2",
+        "label": "1/08〜1/14"
+      },
+      {
+        "id": "p3",
+        "label": "1/24〜1/27"
+      },
+      {
+        "id": "p4",
+        "label": "1/28〜1/31"
+      }
+    ],
+    "cols": [
+      {
+        "id": "date",
+        "label": "Order date"
+      },
+      {
+        "id": "amount",
+        "label": "Amount"
+      }
+    ],
+    "values": [
+      [
+        3,
+        8
+      ],
+      [
+        3,
+        8
+      ],
+      [
+        3,
+        8
+      ],
+      [
+        3,
+        8
+      ]
+    ],
+    "note": "Illustrative values: a filter on Jan 25 and later still includes the Jan 24–Jan 27 file as a candidate because the ranges overlap."
+  },
+  "unknowns": [
+    {
+      "id": "unverified",
+      "text": "Actual performance, cache hit rates, and queue wait times were not tested. Photon internals are described as of the 2022 paper; current behavior has not been verified.",
+      "refs": [
+        "operators",
+        "diskcache"
+      ]
+    }
+  ],
+  "implementations": [
+    {
+      "id": "aws-serverless",
+      "label": "AWS: serverless SQL and managed Delta tables",
+      "description": "Example: a Databricks-managed serverless SQL warehouse reads a Unity Catalog managed Delta table from managed storage on S3 in the customer's AWS account. Predictive Optimization runs for managed tables when enabled.",
+      "sources": [
+        {
+          "title": "Data skipping",
+          "url": "https://docs.databricks.com/aws/en/tables/data-skipping"
+        },
+        {
+          "title": "Delta Lake protocol",
+          "url": "https://github.com/delta-io/delta/blob/master/PROTOCOL.md"
+        },
+        {
+          "title": "Photon",
+          "url": "https://docs.databricks.com/aws/en/compute/photon"
+        },
+        {
+          "title": "Photon SIGMOD 2022",
+          "url": "https://www.databricks.com/de/wp-content/uploads/2022/07/Photon-A-Fast-Query-Engine-for-Lakehouse-Systems.pdf"
+        },
+        {
+          "title": "Adaptive query execution",
+          "url": "https://docs.databricks.com/aws/en/optimizations/aqe"
+        },
+        {
+          "title": "Liquid clustering",
+          "url": "https://docs.databricks.com/aws/en/tables/clustering"
+        },
+        {
+          "title": "Predictive optimization",
+          "url": "https://docs.databricks.com/aws/en/optimizations/predictive-optimization"
+        },
+        {
+          "title": "Query caching",
+          "url": "https://docs.databricks.com/aws/en/sql/user/queries/query-caching"
+        },
+        {
+          "title": "Query Profile",
+          "url": "https://docs.databricks.com/aws/en/sql/user/queries/query-profile"
+        },
+        {
+          "title": "Performance best practices",
+          "url": "https://docs.databricks.com/aws/en/lakehouse-architecture/performance-efficiency/best-practices"
+        },
+        {
+          "title": "Data + AI Summit: Liquid Clustering",
+          "url": "https://answers.databricks.com/delta-lake-liquid-clustering-lightning-fast-queries-massive-datasets-2w50YGvW8TM"
+        },
+        {
+          "title": "Optimizing MERGE Performance using Liquid Clustering",
+          "url": "https://www.youtube.com/watch?v=yZmrpXJg-G8"
+        },
+        {
+          "title": "Managed storage",
+          "url": "https://docs.databricks.com/aws/en/connect/unity-catalog/cloud-storage/managed-storage"
+        },
+        {
+          "title": "Serverless architecture",
+          "url": "https://docs.databricks.com/aws/en/security/network/serverless-network-security/serverless-compute"
+        }
+      ],
+      "tiers": [
+        {
+          "id": "control",
+          "label": "Request, governance, and planning",
+          "z": 2,
+          "size": [
+            24,
+            4
+          ]
+        },
+        {
+          "id": "compute",
+          "label": "Execution and diagnostics",
+          "z": 1,
+          "size": [
+            24,
+            4
+          ]
+        },
+        {
+          "id": "storage",
+          "label": "Table state and data",
+          "z": 0,
+          "size": [
+            24,
+            4
+          ]
+        }
+      ],
+      "nodes": {
+        "ex-client": {
+          "label": "BI client",
+          "kind": "client",
+          "tier": "control",
+          "x": 0,
+          "y": 1.5,
+          "description": "Submit an aggregation filtered by order date.",
+          "realizes": [
+            "client"
+          ],
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-databricks-sql-performance.md#§6"
+            }
+          ]
+        },
+        "ex-catalog": {
+          "label": "Unity Catalog",
+          "kind": "service",
+          "tier": "control",
+          "x": 5,
+          "y": 1.5,
+          "description": "Resolve the managed table and access rights.",
+          "realizes": [
+            "catalog"
+          ],
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-databricks-sql-performance.md#§6"
+            }
+          ]
+        },
+        "ex-planner": {
+          "label": "SQL planning and AQE",
+          "kind": "service",
+          "tier": "control",
+          "x": 10,
+          "y": 1.5,
+          "description": "Plan from statistics and adjust physical strategies using runtime statistics for eligible queries.",
+          "realizes": [
+            "planner"
+          ],
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-databricks-sql-performance.md#§6"
+            }
+          ]
+        },
+        "ex-result": {
+          "label": "SQL warehouse result cache",
+          "kind": "cache",
+          "tier": "control",
+          "x": 16,
+          "y": 1.5,
+          "description": "Reuse eligible query results; distinguish the local result cache from the serverless remote result cache.",
+          "realizes": [
+            "result"
+          ],
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-databricks-sql-performance.md#§6"
+            }
+          ]
+        },
+        "ex-scan": {
+          "label": "Photon file scan",
+          "kind": "worker",
+          "tier": "compute",
+          "x": 0,
+          "y": 1.5,
+          "description": "Narrow candidates with file statistics and read the required columns.",
+          "realizes": [
+            "scan"
+          ],
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-databricks-sql-performance.md#§6"
+            }
+          ],
+          "svc": "databricks:platform"
+        },
+        "ex-operators": {
+          "label": "Photon and unsupported operators",
+          "kind": "worker",
+          "tier": "compute",
+          "x": 5,
+          "y": 1.5,
+          "description": "Photon vectorizes supported operations. Unsupported operations use another execution path.",
+          "realizes": [
+            "operators"
+          ],
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-databricks-sql-performance.md#§6"
+            }
+          ],
+          "svc": "databricks:platform"
+        },
+        "ex-diskcache": {
+          "label": "Warehouse disk cache",
+          "kind": "cache",
+          "tier": "compute",
+          "x": 10,
+          "y": 1.5,
+          "description": "Keep copies of read Parquet data on local disks. File changes or compute shutdown invalidate cached data.",
+          "realizes": [
+            "diskcache"
+          ],
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-databricks-sql-performance.md#§6"
+            }
+          ]
+        },
+        "ex-profile": {
+          "label": "SQL Query Profile",
+          "kind": "service",
+          "tier": "compute",
+          "x": 15,
+          "y": 1.5,
+          "description": "Inspect scans, row counts, elapsed time, shuffle, and spills in Query Profile.",
+          "realizes": [
+            "profile"
+          ],
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-databricks-sql-performance.md#§6"
+            }
+          ]
+        },
+        "ex-maintenance": {
+          "label": "Predictive Optimization and OPTIMIZE",
+          "kind": "service",
+          "tier": "compute",
+          "x": 20,
+          "y": 1.5,
+          "description": "Predictive Optimization can run operations such as OPTIMIZE, VACUUM, and ANALYZE on eligible managed tables.",
+          "realizes": [
+            "maintenance"
+          ],
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-databricks-sql-performance.md#§6"
+            }
+          ]
+        },
+        "ex-log": {
+          "label": "Delta log and statistics on S3",
+          "kind": "db",
+          "tier": "storage",
+          "x": 2,
+          "y": 1.5,
+          "description": "Identify active data files from the Delta transaction log and narrow the candidate set with per-file statistics.",
+          "realizes": [
+            "log"
+          ],
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-databricks-sql-performance.md#§6"
+            }
+          ]
+        },
+        "ex-files": {
+          "label": "Delta Parquet files on S3",
+          "kind": "db",
+          "tier": "storage",
+          "x": 9,
+          "y": 1.5,
+          "description": "Store table data in Parquet files. File value ranges and layout affect data skipping.",
+          "realizes": [
+            "files"
+          ],
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-databricks-sql-performance.md#§6"
+            }
+          ],
+          "svc": "aws:s3"
+        },
+        "ex-layout": {
+          "drill": "databricks-liquid-clustering-internals",
+          "label": "Delta Liquid Clustering settings",
+          "kind": "file",
+          "tier": "storage",
+          "x": 16,
+          "y": 1.5,
+          "description": "Liquid Clustering keys guide file layout. AUTO requires eligible managed tables, Predictive Optimization, and other prerequisites.",
+          "realizes": [
+            "layout"
+          ],
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-databricks-sql-performance.md#§6"
+            }
+          ]
+        }
+      },
+      "groups": [
+        {
+          "kind": "cloud",
+          "label": "Databricks-managed control plane and serverless compute (logical scope)",
+          "provider": "databricks",
+          "tier": [
+            "control",
+            "compute",
+            "storage"
+          ],
+          "nodes": [
+            "ex-catalog",
+            "ex-planner",
+            "ex-result",
+            "ex-scan",
+            "ex-operators",
+            "ex-diskcache",
+            "ex-profile",
+            "ex-maintenance",
+            "ex-layout"
+          ]
+        },
+        {
+          "kind": "cloud",
+          "label": "Managed storage in S3 in the customer's AWS account",
+          "provider": "aws",
+          "tier": [
+            "storage"
+          ],
+          "nodes": [
+            "ex-log",
+            "ex-files"
+          ]
+        }
+      ]
+    }
+  ]
+}

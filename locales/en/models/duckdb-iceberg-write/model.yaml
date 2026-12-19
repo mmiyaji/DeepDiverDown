@@ -1,0 +1,922 @@
+{
+  "name": "DuckDB: Writing to Iceberg Tables",
+  "description": "DuckDB, with a REST catalog ATTACHed, writes INSERTs and UPDATEs to an orders table. Traces the data files, delete files, and metadata commit, with the restriction to merge-on-read.",
+  "reference": {
+    "objectives": [
+      "Explain why writes are possible only through an ATTACHed catalog, and why a table read with iceberg_scan cannot be written to.",
+      "Distinguish the file types (data, delete) written by INSERT, UPDATE, DELETE, and MERGE INTO.",
+      "Explain that table metadata is committed to the catalog, and explain why only merge-on-read is supported."
+    ],
+    "sources": [
+      {
+        "title": "DuckDB Writing to Iceberg",
+        "url": "https://duckdb.org/docs/2.0/core_extensions/iceberg/writing_to_iceberg.html"
+      },
+      {
+        "title": "DuckDB Iceberg Extension",
+        "url": "https://duckdb.org/docs/2.0/core_extensions/iceberg/overview.html"
+      },
+      {
+        "title": "DuckDB Iceberg Catalogs",
+        "url": "https://duckdb.org/docs/2.0/core_extensions/iceberg/catalogs.html"
+      },
+      {
+        "title": "DuckDB Iceberg Options",
+        "url": "https://duckdb.org/docs/2.0/core_extensions/iceberg/iceberg_options.html"
+      }
+    ]
+  },
+  "sources": [
+    "docs/reference-duckdb-iceberg-write.md"
+  ],
+  "evidence": [
+    {
+      "type": "doc",
+      "ref": "docs/reference-duckdb-iceberg-write.md#§1"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-duckdb-iceberg-write.md#§2"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-duckdb-iceberg-write.md#§3"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-duckdb-iceberg-write.md#§4"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-duckdb-iceberg-write.md#§5"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-duckdb-iceberg-write.md#§6"
+    }
+  ],
+  "tiers": [
+    {
+      "id": "engine",
+      "label": "DuckDB",
+      "z": 1,
+      "origin": [
+        0,
+        0
+      ],
+      "size": [
+        10,
+        3
+      ]
+    },
+    {
+      "id": "catalog",
+      "label": "Iceberg REST Catalog",
+      "z": 0,
+      "origin": [
+        10,
+        0
+      ],
+      "size": [
+        5,
+        3
+      ]
+    },
+    {
+      "id": "storage",
+      "label": "Object storage",
+      "z": 0,
+      "origin": [
+        15,
+        0
+      ],
+      "size": [
+        6,
+        3
+      ]
+    }
+  ],
+  "nodes": {
+    "sql": {
+      "label": "Write SQL",
+      "kind": "actor",
+      "tier": "engine",
+      "x": 1,
+      "y": 1.5,
+      "description": "Runs INSERT, UPDATE, DELETE, and MERGE INTO against tables in the ATTACHed catalog.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-duckdb-iceberg-write.md#§3"
+        }
+      ]
+    },
+    "attach": {
+      "label": "Catalog ATTACH",
+      "kind": "service",
+      "tier": "engine",
+      "x": 4,
+      "y": 0.6,
+      "description": "Connects to the catalog with TYPE iceberg, authenticates, and then resolves table names.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-duckdb-iceberg-write.md#§2"
+        }
+      ]
+    },
+    "mor": {
+      "label": "merge-on-read Check",
+      "kind": "service",
+      "tier": "engine",
+      "x": 4,
+      "y": 2.4,
+      "description": "Updates and deletes support merge-on-read only. Fails if either write.update.mode or write.delete.mode is set to a value other than merge-on-read.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-duckdb-iceberg-write.md#§3"
+        }
+      ]
+    },
+    "writer": {
+      "label": "Iceberg Writer",
+      "kind": "worker",
+      "tier": "engine",
+      "x": 8,
+      "y": 1.5,
+      "description": "Writes rows to Parquet data files and delete positions to delete files, then finally requests a commit.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-duckdb-iceberg-write.md#§4"
+        }
+      ]
+    },
+    "scanonly": {
+      "label": "iceberg_scan (Read-Only)",
+      "kind": "external",
+      "tier": "engine",
+      "x": 8,
+      "y": 2.6,
+      "description": "A function that reads a table directly. Because there is no catalog to commit to, the table it reads cannot be written to.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-duckdb-iceberg-write.md#§2"
+        }
+      ]
+    },
+    "catalog": {
+      "label": "Iceberg REST Catalog",
+      "kind": "catalog",
+      "tier": "catalog",
+      "x": 12.5,
+      "y": 0.8,
+      "description": "Returns the table location and schema, and accepts commits of new table metadata.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-duckdb-iceberg-write.md#§4"
+        }
+      ]
+    },
+    "reader": {
+      "label": "Other Iceberg Engines",
+      "kind": "external",
+      "tier": "catalog",
+      "x": 12.5,
+      "y": 2.4,
+      "description": "Sees committed changes at the point it calls LoadTableInformation.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-duckdb-iceberg-write.md#§4"
+        }
+      ]
+    },
+    "datafiles": {
+      "label": "Data Files (Parquet)",
+      "kind": "file",
+      "tier": "storage",
+      "x": 18,
+      "y": 0.6,
+      "description": "Hold the appended rows. Switch to a new file at row group boundaries.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-duckdb-iceberg-write.md#§4"
+        }
+      ]
+    },
+    "deletefiles": {
+      "label": "Delete Files",
+      "kind": "file",
+      "tier": "storage",
+      "x": 18,
+      "y": 1.5,
+      "description": "v2 uses Parquet positional deletes. v3 uses Puffin deletion vectors.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-duckdb-iceberg-write.md#§4"
+        }
+      ]
+    },
+    "metadata": {
+      "label": "Table Metadata",
+      "kind": "file",
+      "tier": "storage",
+      "x": 18,
+      "y": 2.4,
+      "description": "Current schema and snapshot information, updated through commits. Storage location is unverified.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-duckdb-iceberg-write.md#§4"
+        }
+      ]
+    }
+  },
+  "links": [
+    {
+      "id": "attach-catalog",
+      "from": "sql",
+      "to": "attach",
+      "label": "Run ATTACH",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-duckdb-iceberg-write.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "resolve",
+      "from": "attach",
+      "to": "catalog",
+      "label": "Authenticate and resolve table",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-duckdb-iceberg-write.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "submit",
+      "from": "sql",
+      "to": "mor",
+      "label": "Pass write statement",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-duckdb-iceberg-write.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "mode",
+      "from": "mor",
+      "to": "writer",
+      "label": "Plan as merge-on-read",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-duckdb-iceberg-write.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "location",
+      "from": "catalog",
+      "to": "writer",
+      "label": "Return table location and schema",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-duckdb-iceberg-write.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "data",
+      "from": "writer",
+      "to": "datafiles",
+      "label": "Write rows as Parquet",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-duckdb-iceberg-write.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "delete",
+      "from": "writer",
+      "to": "deletefiles",
+      "label": "Write delete positions",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-duckdb-iceberg-write.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "commit",
+      "from": "writer",
+      "to": "catalog",
+      "label": "Commit new metadata",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-duckdb-iceberg-write.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "publish",
+      "from": "catalog",
+      "to": "metadata",
+      "label": "Update current metadata",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-duckdb-iceberg-write.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "observe",
+      "from": "reader",
+      "to": "catalog",
+      "label": "Fetch changes",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-duckdb-iceberg-write.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "direct",
+      "from": "sql",
+      "to": "scanonly",
+      "label": "Read directly (not writable)",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-duckdb-iceberg-write.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "read-only",
+      "from": "scanonly",
+      "to": "datafiles",
+      "label": "Read only",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-duckdb-iceberg-write.md#§2"
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "insert-orders",
+      "label": "INSERT orders and view them from another engine",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-duckdb-iceberg-write.md#§4"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "attach-catalog",
+            "resolve"
+          ],
+          "note": "Connect to the catalog with ATTACH and resolve the location and schema of sales.orders."
+        },
+        {
+          "links": [
+            "submit",
+            "mode",
+            "location"
+          ],
+          "note": "Plan the INSERT. The table location and schema are received from the catalog."
+        },
+        {
+          "links": [
+            "data",
+            "commit",
+            "publish"
+          ],
+          "note": "Write the appended rows to Parquet data files and commit new table metadata to the catalog."
+        },
+        {
+          "links": [
+            "observe"
+          ],
+          "note": "Other engines see the committed changes at the point they call LoadTableInformation."
+        }
+      ]
+    },
+    {
+      "id": "update-orders",
+      "label": "UPDATE orders (merge-on-read)",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-duckdb-iceberg-write.md#§3"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "submit",
+            "mode"
+          ],
+          "note": "UPDATE and DELETE are planned as merge-on-read. Fails if write.update.mode is set to another value."
+        },
+        {
+          "links": [
+            "delete"
+          ],
+          "note": "Original rows are not rewritten; delete positions are written to delete files. v2 uses Parquet, v3 uses Puffin."
+        },
+        {
+          "links": [
+            "commit",
+            "publish"
+          ],
+          "note": "Commit new table metadata, including the delete files, to the catalog."
+        }
+      ]
+    },
+    {
+      "id": "scan-no-write",
+      "label": "Cannot write to a table read with iceberg_scan",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-duckdb-iceberg-write.md#§2"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "direct",
+            "read-only"
+          ],
+          "note": "iceberg_scan only reads files and does not connect to a catalog. With no commit target, writes are not available."
+        }
+      ]
+    }
+  ],
+  "requirements": [
+    {
+      "id": "BR-01",
+      "kind": "usecase",
+      "title": "Write to a table through the catalog",
+      "text": "INSERT into a table in the ATTACHed catalog and commit new table metadata to the catalog.",
+      "links": [
+        "attach-catalog",
+        "data",
+        "commit"
+      ],
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-duckdb-iceberg-write.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "BR-02",
+      "kind": "rule",
+      "title": "Updates and deletes are merge-on-read only",
+      "text": "UPDATE, DELETE, and MERGE INTO write delete files. copy-on-write is not available.",
+      "links": [
+        "mode",
+        "delete"
+      ],
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-duckdb-iceberg-write.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "BR-03",
+      "kind": "rule",
+      "title": "Cannot write to an iceberg_scan table",
+      "text": "Writes require a catalog to commit to.",
+      "links": [
+        "direct",
+        "read-only"
+      ],
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-duckdb-iceberg-write.md#§2"
+        }
+      ]
+    }
+  ],
+  "unknowns": [
+    {
+      "id": "UNK-01",
+      "text": "The procedure for writing manifests and manifest lists, and the details of retries on commit conflicts, are not described in the DuckDB documentation and remain unverified.",
+      "refs": [
+        "writer",
+        "commit"
+      ]
+    },
+    {
+      "id": "UNK-02",
+      "text": "Which file the updated rows are written to on UPDATE is not explicitly stated in the documentation and remains unverified.",
+      "refs": [
+        "writer",
+        "datafiles"
+      ]
+    },
+    {
+      "id": "UNK-03",
+      "text": "Where table metadata is stored (inside the catalog or as files on storage) is not described in the documentation and remains unverified.",
+      "refs": [
+        "metadata"
+      ]
+    },
+    {
+      "id": "UNK-04",
+      "text": "The DuckDB 2.0 documentation shows a read through the direct S3 Tables endpoint and CREATE TABLE through an S3 Tables federated catalog via AWS Glue; these are distinct connection paths (§5). Writes through the direct endpoint and INSERT, UPDATE, DELETE, and MERGE INTO through AWS Glue remain unverified. The documentation also does not explicitly state write support for Polaris and Lakekeeper.",
+      "refs": [
+        "catalog"
+      ]
+    }
+  ],
+  "gates": {
+    "maxDrift": 0,
+    "maxHigh": 0
+  },
+  "implementations": [
+    {
+      "id": "seaweedfs-self",
+      "label": "Self-Hosted SeaweedFS (REST Catalog and S3-Compatible Storage)",
+      "description": "Uses the SeaweedFS example from DuckDB's Iceberg catalog documentation. The documentation states that reads and writes work with the default ATTACH. This is a representative configuration assembled from multiple sources, not an actual deployment or a configuration verified to work.",
+      "sources": [
+        {
+          "title": "DuckDB Iceberg Catalogs",
+          "url": "https://duckdb.org/docs/2.0/core_extensions/iceberg/catalogs.html"
+        },
+        {
+          "title": "DuckDB Writing to Iceberg",
+          "url": "https://duckdb.org/docs/2.0/core_extensions/iceberg/writing_to_iceberg.html"
+        },
+        {
+          "title": "DuckDB Iceberg Options",
+          "url": "https://duckdb.org/docs/2.0/core_extensions/iceberg/iceberg_options.html"
+        }
+      ],
+      "tiers": [
+        {
+          "id": "compute",
+          "label": "DuckDB Execution",
+          "z": 1,
+          "size": [
+            12,
+            4
+          ]
+        },
+        {
+          "id": "service",
+          "label": "Catalog and Storage",
+          "z": 0,
+          "size": [
+            12,
+            4
+          ]
+        }
+      ],
+      "groups": [
+        {
+          "kind": "datacenter",
+          "label": "Self-Hosted Server Environment",
+          "provider": "onprem",
+          "tier": [
+            "compute",
+            "service"
+          ],
+          "nodes": [
+            "seaweedfs-client",
+            "seaweedfs-engine",
+            "seaweedfs-secrets",
+            "seaweedfs-catalog",
+            "seaweedfs-s3"
+          ]
+        }
+      ],
+      "nodes": {
+        "seaweedfs-client": {
+          "label": "Connection that sends SQL to DuckDB",
+          "kind": "client",
+          "tier": "compute",
+          "x": 1,
+          "y": 1.5,
+          "realizes": [
+            "sql"
+          ],
+          "description": "Runs write SQL from the CLI or Python.",
+          "management": {
+            "type": "customer",
+            "scope": "The user manages the SQL and connections."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-duckdb-iceberg-write.md#§7"
+            }
+          ]
+        },
+        "seaweedfs-engine": {
+          "label": "DuckDB (iceberg and httpfs extensions)",
+          "svc": "oss:duckdb",
+          "kind": "worker",
+          "tier": "compute",
+          "x": 5,
+          "y": 1.5,
+          "realizes": [
+            "attach",
+            "mor",
+            "writer",
+            "scanonly"
+          ],
+          "description": "Connects to the catalog with ATTACH, writes Parquet and delete files to storage, and requests a commit.",
+          "management": {
+            "type": "customer",
+            "scope": "The user manages the DuckDB version and extensions."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-duckdb-iceberg-write.md#§7"
+            }
+          ]
+        },
+        "seaweedfs-reader": {
+          "label": "Other Iceberg Engine Connection",
+          "kind": "client",
+          "tier": "compute",
+          "x": 9,
+          "y": 3.3,
+          "realizes": [
+            "reader"
+          ],
+          "description": "ATTACHes or connects to the same catalog and sees committed changes via LoadTableInformation. The engine type is unverified.",
+          "management": {
+            "type": "customer",
+            "scope": "The user manages the read side."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-duckdb-iceberg-write.md#§7"
+            }
+          ]
+        },
+        "seaweedfs-secrets": {
+          "label": "Iceberg and S3 SECRETs",
+          "kind": "file",
+          "tier": "compute",
+          "x": 5,
+          "y": 3.3,
+          "description": "The TYPE iceberg SECRET holds the client ID and OAuth2 server URI; the TYPE s3 SECRET holds the S3 endpoint. Example uses path-style addressing without SSL.",
+          "management": {
+            "type": "customer",
+            "scope": "The user manages the credentials."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-duckdb-iceberg-write.md#§7"
+            }
+          ]
+        },
+        "seaweedfs-catalog": {
+          "label": "SeaweedFS REST catalog (8181)",
+          "kind": "catalog",
+          "tier": "service",
+          "x": 1,
+          "y": 1,
+          "realizes": [
+            "catalog",
+            "metadata"
+          ],
+          "description": "Issues OAuth2 tokens and accepts table commits. Internal architecture is unverified.",
+          "management": {
+            "type": "customer",
+            "scope": "The user operates SeaweedFS."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-duckdb-iceberg-write.md#§7"
+            }
+          ]
+        },
+        "seaweedfs-s3": {
+          "label": "SeaweedFS S3 endpoint (8333)",
+          "kind": "db",
+          "tier": "service",
+          "x": 1,
+          "y": 2.8,
+          "realizes": [
+            "datafiles",
+            "deletefiles"
+          ],
+          "description": "S3-compatible storage holding the data files and delete files.",
+          "management": {
+            "type": "customer",
+            "scope": "The user operates SeaweedFS and the data."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-duckdb-iceberg-write.md#§7"
+            }
+          ]
+        }
+      },
+      "links": [
+        {
+          "id": "seaweedfs-sql",
+          "from": "seaweedfs-client",
+          "to": "seaweedfs-engine",
+          "label": "Run write SQL"
+        },
+        {
+          "id": "seaweedfs-secret",
+          "from": "seaweedfs-secrets",
+          "to": "seaweedfs-engine",
+          "label": "Provide credentials"
+        },
+        {
+          "id": "seaweedfs-auth-commit",
+          "from": "seaweedfs-engine",
+          "to": "seaweedfs-catalog",
+          "label": "Obtain token and commit"
+        },
+        {
+          "id": "seaweedfs-observe",
+          "from": "seaweedfs-reader",
+          "to": "seaweedfs-catalog",
+          "label": "Fetch changes"
+        },
+        {
+          "id": "seaweedfs-store",
+          "from": "seaweedfs-engine",
+          "to": "seaweedfs-s3",
+          "label": "Write data and delete files"
+        }
+      ],
+      "layout2d": {
+        "tiers": [
+          {
+            "id": "diagram",
+            "label": "Implementation architecture",
+            "z": 0,
+            "size": [
+              16,
+              12
+            ]
+          }
+        ],
+        "nodes": {
+          "seaweedfs-client": {
+            "tier": "diagram",
+            "x": 2,
+            "y": 5
+          },
+          "seaweedfs-secrets": {
+            "tier": "diagram",
+            "x": 7,
+            "y": 1.5
+          },
+          "seaweedfs-reader": {
+            "tier": "diagram",
+            "x": 12,
+            "y": 5
+          },
+          "seaweedfs-engine": {
+            "tier": "diagram",
+            "x": 7,
+            "y": 5
+          },
+          "seaweedfs-catalog": {
+            "tier": "diagram",
+            "x": 12,
+            "y": 2.5
+          },
+          "seaweedfs-s3": {
+            "tier": "diagram",
+            "x": 12,
+            "y": 7.5
+          }
+        },
+        "groups": [
+          {
+            "kind": "datacenter",
+            "label": "Self-Hosted Server Environment",
+            "provider": "onprem",
+            "tier": [
+              "diagram"
+            ],
+            "x0": -0.8,
+            "y0": -0.8,
+            "x1": 14.8,
+            "y1": 10.2,
+            "nodes": [
+              "seaweedfs-client",
+              "seaweedfs-engine",
+              "seaweedfs-secrets",
+              "seaweedfs-catalog",
+              "seaweedfs-s3"
+            ]
+          }
+        ]
+      },
+      "layout3d": {
+        "tiers": [
+          {
+            "id": "zone0",
+            "label": "Self-Hosted Server Environment",
+            "z": 0,
+            "origin": [
+              0,
+              0
+            ],
+            "size": [
+              14,
+              10
+            ]
+          }
+        ],
+        "nodes": {
+          "seaweedfs-client": {
+            "tier": "zone0",
+            "x": 2,
+            "y": 5
+          },
+          "seaweedfs-secrets": {
+            "tier": "zone0",
+            "x": 7,
+            "y": 1.5
+          },
+          "seaweedfs-reader": {
+            "tier": "zone0",
+            "x": 12,
+            "y": 5
+          },
+          "seaweedfs-engine": {
+            "tier": "zone0",
+            "x": 7,
+            "y": 5
+          },
+          "seaweedfs-catalog": {
+            "tier": "zone0",
+            "x": 12,
+            "y": 2.5
+          },
+          "seaweedfs-s3": {
+            "tier": "zone0",
+            "x": 12,
+            "y": 7.5
+          }
+        },
+        "groups": [
+          {
+            "kind": "datacenter",
+            "label": "Self-Hosted Server Environment",
+            "provider": "onprem",
+            "tier": [
+              "zone0"
+            ],
+            "nodes": [
+              "seaweedfs-client",
+              "seaweedfs-engine",
+              "seaweedfs-secrets",
+              "seaweedfs-catalog",
+              "seaweedfs-s3"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,924 @@
+{
+  "name": "Karapace schema registry",
+  "description": "Follow schema registration and lookup through the Schema Registry API, REST Proxy, compatibility checks, subjects and versions, Kafka's _schemas topic, and primary election.",
+  "reference": {
+    "objectives": [
+      "Distinguish the Schema Registry API entry point from REST Proxy.",
+      "Explain how schemas are stored in Kafka's _schemas topic instead of a dedicated database, and how instances read them back.",
+      "Explain why only the primary writes and how a Kafka group elects it."
+    ],
+    "sources": [
+      {
+        "title": "Karapace（GitHub README）",
+        "url": "https://github.com/Aiven-Open/karapace"
+      },
+      {
+        "title": "Official Karapace website",
+        "url": "https://karapace.io/"
+      }
+    ]
+  },
+  "sources": [
+    "docs/reference-karapace.md"
+  ],
+  "evidence": [
+    {
+      "type": "doc",
+      "ref": "docs/reference-karapace.md#§1"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-karapace.md#§2"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-karapace.md#§3"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-karapace.md#§4"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-karapace.md#§5"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-karapace.md#§6"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-karapace.md#§7"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-karapace.md#§8"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-karapace.md#§9"
+    }
+  ],
+  "tiers": [
+    {
+      "id": "flow",
+      "label": "Registering and retrieving schemas",
+      "z": 0,
+      "size": [
+        24,
+        8
+      ]
+    }
+  ],
+  "nodes": {
+    "admin": {
+      "label": "Registrar",
+      "kind": "actor",
+      "tier": "flow",
+      "x": 0,
+      "y": 0.8,
+      "description": "Registers schemas and configures compatibility over REST.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-karapace.md#§2"
+        }
+      ]
+    },
+    "clients": {
+      "label": "Kafka clients (Confluent-compatible SerDes)",
+      "kind": "client",
+      "tier": "flow",
+      "x": 0,
+      "y": 4.5,
+      "replicas": 2,
+      "description": "Serializers used by producers and consumers call the registry for the schema associated with an ID. Point schema.registry.url to Karapace.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-karapace.md#§2"
+        }
+      ]
+    },
+    "proxy": {
+      "label": "REST Proxy（8082）",
+      "kind": "service",
+      "tier": "flow",
+      "x": 5,
+      "y": 0,
+      "description": "Produces and consumes Kafka records over HTTP. Calls the registry for schema operations.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-karapace.md#§2"
+        }
+      ]
+    },
+    "api": {
+      "label": "Schema Registry API（8081）",
+      "kind": "service",
+      "tier": "flow",
+      "x": 5,
+      "y": 3.2,
+      "replicas": 2,
+      "description": "REST API targeting Confluent Schema Registry 6.1.1 compatibility. The primary handles writes.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-karapace.md#§2"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-karapace.md#§6"
+        }
+      ]
+    },
+    "compat": {
+      "label": "Compatibility mode (BACKWARD, FULL, and others)",
+      "kind": "policy",
+      "tier": "flow",
+      "x": 11,
+      "y": 0.8,
+      "description": "Checks a new version against the latest or all previous versions. IMPORT mode skips the check.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-karapace.md#§4"
+        }
+      ]
+    },
+    "subjects": {
+      "label": "Subject, version, and schema ID",
+      "kind": "catalog",
+      "tier": "flow",
+      "x": 11,
+      "y": 3.8,
+      "replicas": 2,
+      "description": "Holds per-subject version history and IDs in local state built from the Kafka topic.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-karapace.md#§3"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-karapace.md#§5"
+        }
+      ]
+    },
+    "election": {
+      "label": "Primary election (Kafka group)",
+      "kind": "scheduler",
+      "tier": "flow",
+      "x": 11,
+      "y": 6.6,
+      "description": "Elect one eligible primary in the group named by group_id. The default strategy selects the lexicographically first client_id.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-karapace.md#§6"
+        }
+      ]
+    },
+    "reader": {
+      "label": "schema reader",
+      "kind": "worker",
+      "tier": "flow",
+      "x": 16.5,
+      "y": 3.8,
+      "replicas": 2,
+      "description": "Reads _schemas to build and continuously update local state.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-karapace.md#§5"
+        }
+      ]
+    },
+    "topic": {
+      "label": "_schemas topic (Kafka)",
+      "kind": "queue",
+      "tier": "flow",
+      "x": 21,
+      "y": 3.8,
+      "replicas": 2,
+      "description": "Stores schema and configuration changes without a separate database.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-karapace.md#§5"
+        }
+      ]
+    }
+  },
+  "links": [
+    {
+      "id": "register",
+      "from": "admin",
+      "to": "api",
+      "label": "Register a schema",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-karapace.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "fetch",
+      "from": "clients",
+      "to": "api",
+      "label": "Fetch the schema by ID",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-karapace.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "proxy-registry",
+      "from": "proxy",
+      "to": "api",
+      "label": "Call the schema operation",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-karapace.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "check",
+      "from": "api",
+      "to": "compat",
+      "label": "Check the new version",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-karapace.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "read-state",
+      "from": "api",
+      "to": "subjects",
+      "label": "Read a version",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-karapace.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "write-topic",
+      "from": "api",
+      "to": "topic",
+      "label": "Primary writes changes",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-karapace.md#§6"
+        }
+      ]
+    },
+    {
+      "id": "elect",
+      "from": "election",
+      "to": "api",
+      "label": "Elect the primary",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-karapace.md#§6"
+        }
+      ]
+    },
+    {
+      "id": "consume",
+      "from": "topic",
+      "to": "reader",
+      "label": "Read records",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-karapace.md#§5"
+        }
+      ]
+    },
+    {
+      "id": "rebuild",
+      "from": "reader",
+      "to": "subjects",
+      "label": "Update local state",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-karapace.md#§5"
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "register-version",
+      "label": "Register a new version",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-karapace.md#§6"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "register"
+          ],
+          "note": "The registrar sends a schema over REST."
+        },
+        {
+          "links": [
+            "check"
+          ],
+          "note": "Check against existing versions using the subject's compatibility mode. Reject incompatible schemas."
+        },
+        {
+          "links": [
+            "write-topic"
+          ],
+          "note": "The primary writes accepted schemas to _schemas."
+        },
+        {
+          "links": [
+            "consume",
+            "rebuild"
+          ],
+          "note": "Each instance's schema reader reads the records and updates local state."
+        }
+      ]
+    },
+    {
+      "id": "resolve-schema",
+      "label": "A consumer fetches a schema by ID",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-karapace.md#§2"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "fetch"
+          ],
+          "note": "The serializer queries the API using the schema ID carried in the record."
+        },
+        {
+          "links": [
+            "read-state"
+          ],
+          "note": "The instance returns the schema for the ID from local state."
+        }
+      ]
+    }
+  ],
+  "requirements": [
+    {
+      "id": "BR-01",
+      "kind": "rule",
+      "title": "Only the primary handles writes",
+      "text": "The primary writes registrations and configuration changes to _schemas. It is elected through a Kafka group, and instances with master_eligibility=false cannot be elected.",
+      "links": [
+        "write-topic",
+        "elect"
+      ],
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-karapace.md#§6"
+        }
+      ]
+    },
+    {
+      "id": "BR-02",
+      "kind": "rule",
+      "title": "State can be rebuilt from the topic",
+      "text": "Each instance builds local state by reading _schemas; there is no separate database.",
+      "links": [
+        "consume",
+        "rebuild"
+      ],
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-karapace.md#§5"
+        }
+      ]
+    }
+  ],
+  "unknowns": [
+    {
+      "id": "UNK-01",
+      "text": "The 6.2.2 tagged tests cover forwarding registrations, configuration changes, and deletions from a replica to the primary. Response times and retry behavior during failures were not tested in this setup.",
+      "refs": [
+        "api",
+        "election"
+      ]
+    },
+    {
+      "id": "UNK-02",
+      "text": "The README does not specify a production replication factor for the _schemas topic.",
+      "refs": [
+        "topic"
+      ]
+    },
+    {
+      "id": "UNK-03",
+      "text": "The example does not specify the number or size of VMs or whether REST Proxy is colocated. The managed architecture was also not verified.",
+      "refs": [
+        "api",
+        "proxy"
+      ]
+    }
+  ],
+  "gates": {
+    "maxDrift": 0,
+    "maxHigh": 0
+  },
+  "implementations": [
+    {
+      "id": "karapace-onprem-kafka",
+      "label": "On-premises VMs and Kafka cluster",
+      "description": "Run Karapace on several VMs in the customer's data center and store schemas in Kafka's _schemas topic.",
+      "sources": [
+        {
+          "title": "Karapace（GitHub README）",
+          "url": "https://github.com/Aiven-Open/karapace"
+        }
+      ],
+      "tiers": [
+        {
+          "id": "entry",
+          "label": "Users",
+          "kind": "origin",
+          "z": 2,
+          "size": [
+            20,
+            4
+          ]
+        },
+        {
+          "id": "app",
+          "label": "Karapace",
+          "z": 1,
+          "size": [
+            20,
+            8
+          ]
+        },
+        {
+          "id": "data",
+          "label": "Kafka",
+          "z": 0,
+          "size": [
+            20,
+            4
+          ]
+        }
+      ],
+      "nodes": {
+        "karapace-admin": {
+          "label": "Registrar",
+          "kind": "actor",
+          "tier": "entry",
+          "x": 2,
+          "y": 1.5,
+          "realizes": [
+            "admin"
+          ],
+          "description": "Register a schema over REST.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-karapace.md#§9"
+            }
+          ]
+        },
+        "karapace-clients": {
+          "label": "Kafka clients (applications)",
+          "kind": "client",
+          "tier": "entry",
+          "x": 8,
+          "y": 1.5,
+          "realizes": [
+            "clients"
+          ],
+          "description": "Serializers set schema.registry.url to the load balancer.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-karapace.md#§9"
+            }
+          ]
+        },
+        "karapace-lb": {
+          "label": "Load balancer (8081)",
+          "kind": "gateway",
+          "tier": "app",
+          "x": 2,
+          "y": 4,
+          "svc": "onprem:lb",
+          "description": "Distributes HTTP requests to Karapace VMs.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-karapace.md#§9"
+            }
+          ],
+          "management": {
+            "type": "customer",
+            "scope": "The customer operates the load balancer and TLS."
+          }
+        },
+        "karapace-primary": {
+          "label": "Karapace VM（primary）",
+          "kind": "service",
+          "tier": "app",
+          "x": 8,
+          "y": 1,
+          "svc": "onprem:vm",
+          "realizes": [
+            "api",
+            "compat",
+            "subjects",
+            "reader",
+            "election"
+          ],
+          "description": "Elected primary. Handles writes and keeps local state up to date with the schema reader.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-karapace.md#§9"
+            }
+          ],
+          "management": {
+            "type": "customer",
+            "scope": "The customer manages VMs, configuration, and authentication."
+          }
+        },
+        "karapace-replica": {
+          "label": "Karapace VM（replica）",
+          "kind": "service",
+          "tier": "app",
+          "x": 8,
+          "y": 4,
+          "svc": "onprem:vm",
+          "replicas": 2,
+          "realizes": [
+            "api",
+            "compat",
+            "subjects",
+            "reader"
+          ],
+          "description": "Serves reads from local state and forwards supported writes to the primary, as covered by the 6.2.2 tagged tests.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-karapace.md#§9"
+            }
+          ],
+          "management": {
+            "type": "customer",
+            "scope": "The customer manages instance count and settings."
+          }
+        },
+        "karapace-proxy": {
+          "label": "REST Proxy（8082）",
+          "kind": "service",
+          "tier": "app",
+          "x": 14,
+          "y": 1,
+          "svc": "onprem:vm",
+          "realizes": [
+            "proxy"
+          ],
+          "description": "Process with karapace_rest enabled. Colocation on the same VM was not verified.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-karapace.md#§9"
+            }
+          ],
+          "management": {
+            "type": "customer",
+            "scope": "Operated by the customer."
+          }
+        },
+        "karapace-kafka": {
+          "label": "Kafka cluster (_schemas)",
+          "kind": "queue",
+          "tier": "data",
+          "x": 8,
+          "y": 1.5,
+          "svc": "oss:kafka",
+          "replicas": 3,
+          "realizes": [
+            "topic"
+          ],
+          "description": "Hosts the _schemas topic and the group used for primary election.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-karapace.md#§9"
+            }
+          ],
+          "management": {
+            "type": "customer",
+            "scope": "The customer operates Kafka and manages replication."
+          }
+        }
+      },
+      "links": [
+        {
+          "id": "karapace-admin-lb",
+          "from": "karapace-admin",
+          "to": "karapace-lb",
+          "label": "Submit registration",
+          "realizes": [
+            "register"
+          ],
+          "replace": true
+        },
+        {
+          "id": "karapace-clients-lb",
+          "from": "karapace-clients",
+          "to": "karapace-lb",
+          "label": "Request the schema by ID",
+          "realizes": [
+            "fetch"
+          ],
+          "replace": true
+        },
+        {
+          "id": "karapace-lb-replica",
+          "from": "karapace-lb",
+          "to": "karapace-replica",
+          "label": "Distribute HTTP requests",
+          "realizes": [
+            "register",
+            "fetch"
+          ],
+          "replace": true
+        },
+        {
+          "id": "karapace-lb-primary",
+          "from": "karapace-lb",
+          "to": "karapace-primary",
+          "label": "Distribute HTTP requests",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-karapace.md#§9"
+            }
+          ]
+        },
+        {
+          "id": "karapace-primary-kafka",
+          "from": "karapace-primary",
+          "to": "karapace-kafka",
+          "label": "Write changes",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-karapace.md#§5"
+            }
+          ]
+        },
+        {
+          "id": "karapace-kafka-replica",
+          "from": "karapace-kafka",
+          "to": "karapace-replica",
+          "label": "Read records",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-karapace.md#§5"
+            }
+          ]
+        },
+        {
+          "id": "karapace-proxy-lb",
+          "from": "karapace-proxy",
+          "to": "karapace-lb",
+          "label": "Call the schema operation",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-karapace.md#§2"
+            }
+          ]
+        }
+      ],
+      "groups": [
+        {
+          "kind": "datacenter",
+          "label": "Customer data center",
+          "provider": "onprem",
+          "tier": [
+            "app",
+            "data"
+          ],
+          "nodes": [
+            "karapace-lb",
+            "karapace-primary",
+            "karapace-replica",
+            "karapace-proxy",
+            "karapace-kafka"
+          ]
+        }
+      ],
+      "layout2d": {
+        "tiers": [
+          {
+            "id": "diagram",
+            "label": "On-premises Karapace",
+            "z": 0,
+            "size": [
+              28,
+              13
+            ]
+          }
+        ],
+        "nodes": {
+          "karapace-admin": {
+            "tier": "diagram",
+            "x": 1,
+            "y": 3
+          },
+          "karapace-clients": {
+            "tier": "diagram",
+            "x": 1,
+            "y": 8
+          },
+          "karapace-lb": {
+            "tier": "diagram",
+            "x": 8,
+            "y": 5.5
+          },
+          "karapace-primary": {
+            "tier": "diagram",
+            "x": 13.5,
+            "y": 2
+          },
+          "karapace-replica": {
+            "tier": "diagram",
+            "x": 13.5,
+            "y": 8.5
+          },
+          "karapace-proxy": {
+            "tier": "diagram",
+            "x": 13.5,
+            "y": 5.5
+          },
+          "karapace-kafka": {
+            "tier": "diagram",
+            "x": 21,
+            "y": 5.5
+          }
+        },
+        "groups": [
+          {
+            "kind": "datacenter",
+            "label": "Customer data center",
+            "provider": "onprem",
+            "tier": [
+              "diagram"
+            ],
+            "x0": 5.5,
+            "y0": -0.6,
+            "x1": 26.5,
+            "y1": 11,
+            "nodes": [
+              "karapace-lb",
+              "karapace-primary",
+              "karapace-replica",
+              "karapace-proxy",
+              "karapace-kafka"
+            ]
+          }
+        ]
+      },
+      "layout3d": {
+        "tiers": [
+          {
+            "id": "zone0",
+            "label": "Users",
+            "kind": "origin",
+            "z": 0,
+            "origin": [
+              -6,
+              0
+            ],
+            "size": [
+              4,
+              7
+            ]
+          },
+          {
+            "id": "zone1",
+            "label": "Interface",
+            "z": 0,
+            "size": [
+              5,
+              8
+            ]
+          },
+          {
+            "id": "zone2",
+            "label": "Karapace VMs",
+            "z": 0,
+            "origin": [
+              7,
+              0
+            ],
+            "size": [
+              5,
+              10
+            ]
+          },
+          {
+            "id": "zone3",
+            "label": "Kafka",
+            "z": 0,
+            "origin": [
+              14,
+              0
+            ],
+            "size": [
+              5,
+              6
+            ]
+          }
+        ],
+        "nodes": {
+          "karapace-admin": {
+            "tier": "zone0",
+            "x": 2,
+            "y": 1.5
+          },
+          "karapace-clients": {
+            "tier": "zone0",
+            "x": 2,
+            "y": 5
+          },
+          "karapace-lb": {
+            "tier": "zone1",
+            "x": 2,
+            "y": 4
+          },
+          "karapace-primary": {
+            "tier": "zone2",
+            "x": 2,
+            "y": 1
+          },
+          "karapace-proxy": {
+            "tier": "zone2",
+            "x": 2,
+            "y": 4
+          },
+          "karapace-replica": {
+            "tier": "zone2",
+            "x": 2,
+            "y": 7.5
+          },
+          "karapace-kafka": {
+            "tier": "zone3",
+            "x": 2,
+            "y": 3
+          }
+        },
+        "groups": [
+          {
+            "kind": "datacenter",
+            "label": "Customer data center",
+            "provider": "onprem",
+            "tier": [
+              "zone1",
+              "zone2",
+              "zone3"
+            ],
+            "nodes": [
+              "karapace-lb",
+              "karapace-primary",
+              "karapace-replica",
+              "karapace-proxy",
+              "karapace-kafka"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

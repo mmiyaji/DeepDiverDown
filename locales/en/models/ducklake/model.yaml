@@ -1,0 +1,995 @@
+{
+  "name": "DuckLake architecture",
+  "description": "A lakehouse format that stores metadata in a SQL database and data in Parquet. Trace the catalog, snapshots, data and delete files, and commits.",
+  "reference": {
+    "objectives": [
+      "Explain why metadata is stored in a SQL database and data in Parquet.",
+      "Trace how a snapshot selects data and delete files for a read.",
+      "For a non-inlined write, distinguish writing Parquet from committing a single SQL transaction."
+    ],
+    "sources": [
+      {
+        "title": "DuckLake 1.0",
+        "url": "https://duckdb.org/2026/04/13/ducklake-10.html"
+      },
+      {
+        "title": "DuckLake",
+        "url": "https://ducklake.select/"
+      },
+      {
+        "title": "DuckLake Manifesto",
+        "url": "https://ducklake.select/manifesto/"
+      },
+      {
+        "title": "DuckLake Introduction",
+        "url": "https://ducklake.select/docs/stable/duckdb/introduction"
+      },
+      {
+        "title": "Choosing a Catalog Database",
+        "url": "https://ducklake.select/docs/stable/duckdb/usage/choosing_a_catalog_database"
+      },
+      {
+        "title": "Recommended Maintenance",
+        "url": "https://ducklake.select/docs/stable/duckdb/maintenance/recommended_maintenance"
+      },
+      {
+        "title": "MotherDuck DuckLake",
+        "url": "https://motherduck.com/docs/integrations/file-formats/ducklake/"
+      }
+    ]
+  },
+  "sources": [
+    "docs/reference-ducklake.md"
+  ],
+  "evidence": [
+    {
+      "type": "doc",
+      "ref": "docs/reference-ducklake.md#§1"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-ducklake.md#§8"
+    }
+  ],
+  "tiers": [
+    {
+      "id": "engine",
+      "label": "Client and maintenance",
+      "z": 1,
+      "origin": [
+        0,
+        0
+      ],
+      "size": [
+        24,
+        3
+      ]
+    },
+    {
+      "id": "catalogdb",
+      "label": "SQL catalog database",
+      "z": 0,
+      "origin": [
+        0,
+        0
+      ],
+      "size": [
+        12,
+        3
+      ]
+    },
+    {
+      "id": "storage",
+      "label": "Data storage (DATA_PATH)",
+      "z": 0,
+      "origin": [
+        13,
+        0
+      ],
+      "size": [
+        11,
+        3
+      ]
+    }
+  ],
+  "nodes": {
+    "client": {
+      "label": "DuckDB client with the ducklake extension",
+      "kind": "service",
+      "tier": "engine",
+      "x": 3,
+      "y": 1.5,
+      "description": "Use ATTACH to connect to the catalog and run SQL. The client reads and writes Parquet itself.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-ducklake.md#§2"
+        }
+      ]
+    },
+    "maint": {
+      "label": "Maintenance",
+      "kind": "worker",
+      "tier": "engine",
+      "x": 20,
+      "y": 1.5,
+      "description": "Merge small files, expire snapshots, and delete unused files.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-ducklake.md#§7"
+        }
+      ]
+    },
+    "catalog": {
+      "label": "Catalog database",
+      "kind": "db",
+      "tier": "catalogdb",
+      "x": 1.5,
+      "y": 1.5,
+      "description": "The SQL database that holds metadata. Examples include DuckDB, SQLite, and PostgreSQL.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-ducklake.md#§2"
+        }
+      ]
+    },
+    "snapshot": {
+      "label": "Snapshots and schema",
+      "kind": "db",
+      "tier": "catalogdb",
+      "x": 4.5,
+      "y": 1.5,
+      "description": "Store snapshots added by changes and table and column definitions as rows.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-ducklake.md#§3"
+        }
+      ]
+    },
+    "files": {
+      "label": "File inventory and statistics",
+      "kind": "db",
+      "tier": "catalogdb",
+      "x": 7.5,
+      "y": 1.5,
+      "description": "Store data file locations and column statistics for tables and files.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-ducklake.md#§3"
+        }
+      ]
+    },
+    "inline": {
+      "label": "Inlined rows",
+      "kind": "db",
+      "tier": "catalogdb",
+      "x": 10.5,
+      "y": 1.5,
+      "description": "Rows for small changes stored in metadata instead of Parquet.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-ducklake.md#§5"
+        }
+      ]
+    },
+    "data": {
+      "label": "Parquet data file",
+      "kind": "file",
+      "drill": "parquet-internals",
+      "tier": "storage",
+      "x": 3,
+      "y": 1.5,
+      "description": "Parquet files containing table rows.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-ducklake.md#§4"
+        }
+      ]
+    },
+    "delete": {
+      "label": "Delete Files",
+      "kind": "file",
+      "tier": "storage",
+      "x": 8,
+      "y": 1.5,
+      "description": "The default is a positional Parquet delete file. An experimental option in DuckLake 1.1 can write Puffin deletion vectors instead. Updates are represented as a delete plus an insert.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-ducklake.md#§4"
+        }
+      ]
+    }
+  },
+  "links": [
+    {
+      "id": "attach",
+      "from": "client",
+      "to": "catalog",
+      "label": "Connect with ATTACH",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-ducklake.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "resolve",
+      "from": "catalog",
+      "to": "snapshot",
+      "label": "Select the current snapshot",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-ducklake.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "list",
+      "from": "snapshot",
+      "to": "files",
+      "label": "Get the file inventory",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-ducklake.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "scan",
+      "from": "files",
+      "to": "data",
+      "label": "Read files selected using statistics",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-ducklake.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "apply",
+      "from": "files",
+      "to": "delete",
+      "label": "Apply delete files",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-ducklake.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "inlineread",
+      "from": "snapshot",
+      "to": "inline",
+      "label": "Read inlined rows",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-ducklake.md#§5"
+        }
+      ]
+    },
+    {
+      "id": "travel",
+      "from": "client",
+      "to": "snapshot",
+      "label": "Specify an earlier version",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-ducklake.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "write",
+      "from": "client",
+      "to": "data",
+      "label": "Write Parquet",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-ducklake.md#§6"
+        }
+      ]
+    },
+    {
+      "id": "commit",
+      "from": "client",
+      "to": "catalog",
+      "label": "Commit one SQL transaction",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-ducklake.md#§6"
+        }
+      ]
+    },
+    {
+      "id": "merge",
+      "from": "maint",
+      "to": "data",
+      "label": "Merge small files and delete unused files",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-ducklake.md#§7"
+        }
+      ]
+    },
+    {
+      "id": "expire",
+      "from": "maint",
+      "to": "snapshot",
+      "label": "Expire old snapshots",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-ducklake.md#§7"
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "read",
+      "label": "Read a table",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-ducklake.md#§3"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "attach",
+            "resolve"
+          ],
+          "note": "The client connects to the catalog database and selects the current snapshot."
+        },
+        {
+          "links": [
+            "list",
+            "scan"
+          ],
+          "note": "Use the snapshot file inventory and column statistics to narrow the data files to read."
+        },
+        {
+          "links": [
+            "apply",
+            "inlineread"
+          ],
+          "note": "Exclude rows covered by delete files and include inlined rows."
+        }
+      ]
+    },
+    {
+      "id": "write",
+      "label": "Write rows",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-ducklake.md#§6"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "write"
+          ],
+          "note": "This diagram shows a non-inlined write. The client writes new Parquet to data storage, but the files cannot yet be read through the new snapshot."
+        },
+        {
+          "links": [
+            "commit"
+          ],
+          "note": "Register the files and add the snapshot in one SQL transaction. Readers can see the files after a successful commit."
+        }
+      ]
+    }
+  ],
+  "unknowns": [
+    {
+      "id": "UNK-01",
+      "text": "The sources reviewed did not verify the detailed rules for detecting and retrying catalog database conflicts.",
+      "refs": [
+        "catalog",
+        "commit"
+      ]
+    },
+    {
+      "id": "UNK-02",
+      "text": "Public documentation reviewed did not identify the SQL database underlying MotherDuck's catalog.",
+      "refs": [
+        "catalog"
+      ]
+    },
+    {
+      "id": "UNK-03",
+      "text": "Snapshot expiry and file cleanup use separate functions. The retention period and maintenance procedure for this example were not validated.",
+      "refs": [
+        "maint"
+      ]
+    },
+    {
+      "id": "UNK-04",
+      "text": "The sources reviewed did not verify who runs merging, expiry, and cleanup in MotherDuck DuckLake or when they run.",
+      "refs": [
+        "maint"
+      ]
+    }
+  ],
+  "gates": {
+    "maxDrift": 0,
+    "maxHigh": 0
+  },
+  "implementations": [
+    {
+      "id": "self-hosted-postgres-s3",
+      "label": "Self-managed: PostgreSQL catalog database and S3-compatible storage",
+      "description": "Use PostgreSQL as the catalog database and store Parquet in S3-compatible object storage. The DuckDB client connects to both.",
+      "sources": [
+        {
+          "title": "Choosing a Catalog Database",
+          "url": "https://ducklake.select/docs/stable/duckdb/usage/choosing_a_catalog_database"
+        },
+        {
+          "title": "DuckLake",
+          "url": "https://ducklake.select/"
+        },
+        {
+          "title": "DuckDB S3 API Support",
+          "url": "https://duckdb.org/docs/2.0/core_extensions/httpfs/s3api.html"
+        }
+      ],
+      "tiers": [
+        {
+          "id": "processing",
+          "label": "Self-managed environment",
+          "z": 0,
+          "size": [
+            14,
+            6
+          ]
+        }
+      ],
+      "groups": [
+        {
+          "kind": "datacenter",
+          "label": "Self-hosted server",
+          "provider": "onprem",
+          "tier": [
+            "processing"
+          ],
+          "nodes": [
+            "sh-duckdb",
+            "sh-pg",
+            "sh-store"
+          ]
+        }
+      ],
+      "nodes": {
+        "sh-duckdb": {
+          "svc": "oss:duckdb",
+          "label": "DuckDB with the ducklake, postgres, and httpfs extensions",
+          "kind": "worker",
+          "tier": "processing",
+          "x": 2,
+          "y": 3,
+          "realizes": [
+            "client",
+            "maint"
+          ],
+          "description": "Connect with ATTACH 'ducklake:postgres:…' (DATA_PATH 's3://…'). Call maintenance functions from this client as well.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-ducklake.md#§9"
+            }
+          ]
+        },
+        "sh-pg": {
+          "svc": "postgresql:server",
+          "label": "PostgreSQL catalog database",
+          "kind": "db",
+          "tier": "processing",
+          "x": 10,
+          "y": 1,
+          "realizes": [
+            "catalog",
+            "snapshot",
+            "files",
+            "inline"
+          ],
+          "description": "Holds metadata tables such as ducklake_snapshot. Requires PostgreSQL 12 or later.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-ducklake.md#§9"
+            }
+          ]
+        },
+        "sh-store": {
+          "label": "S3-compatible object storage",
+          "kind": "db",
+          "tier": "processing",
+          "x": 10,
+          "y": 5,
+          "realizes": [
+            "data",
+            "delete"
+          ],
+          "description": "Stores Parquet data files and applicable delete files. Clients must be able to access the same path.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-ducklake.md#§9"
+            }
+          ]
+        }
+      },
+      "links": [
+        {
+          "id": "sh-meta",
+          "from": "sh-duckdb",
+          "to": "sh-pg",
+          "label": "Read and write metadata",
+          "realizes": [
+            "attach",
+            "commit"
+          ],
+          "replace": true
+        },
+        {
+          "id": "sh-files",
+          "from": "sh-duckdb",
+          "to": "sh-store",
+          "label": "Read and write Parquet",
+          "realizes": [
+            "write",
+            "scan"
+          ],
+          "replace": true
+        }
+      ],
+      "layout2d": {
+        "tiers": [
+          {
+            "id": "diagram",
+            "label": "Implementation architecture",
+            "z": 0,
+            "size": [
+              14,
+              8
+            ]
+          }
+        ],
+        "nodes": {
+          "sh-duckdb": {
+            "tier": "diagram",
+            "x": 2,
+            "y": 4
+          },
+          "sh-pg": {
+            "tier": "diagram",
+            "x": 10,
+            "y": 2
+          },
+          "sh-store": {
+            "tier": "diagram",
+            "x": 10,
+            "y": 6
+          }
+        },
+        "groups": [
+          {
+            "kind": "datacenter",
+            "label": "Self-hosted server",
+            "provider": "onprem",
+            "tier": [
+              "diagram"
+            ],
+            "x0": 0,
+            "y0": 0,
+            "x1": 13,
+            "y1": 7.5,
+            "nodes": [
+              "sh-duckdb",
+              "sh-pg",
+              "sh-store"
+            ]
+          }
+        ]
+      },
+      "layout3d": {
+        "tiers": [
+          {
+            "id": "zone0",
+            "label": "Self-hosted server",
+            "z": 0,
+            "origin": [
+              0,
+              0
+            ],
+            "size": [
+              14,
+              8
+            ]
+          }
+        ],
+        "nodes": {
+          "sh-duckdb": {
+            "tier": "zone0",
+            "x": 2,
+            "y": 4
+          },
+          "sh-pg": {
+            "tier": "zone0",
+            "x": 10,
+            "y": 2
+          },
+          "sh-store": {
+            "tier": "zone0",
+            "x": 10,
+            "y": 6
+          }
+        },
+        "groups": [
+          {
+            "kind": "datacenter",
+            "label": "Self-hosted server",
+            "provider": "onprem",
+            "tier": [
+              "zone0"
+            ],
+            "nodes": [
+              "sh-duckdb",
+              "sh-pg",
+              "sh-store"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "motherduck-byob",
+      "label": "Managed: MotherDuck DuckLake with a user-owned S3 bucket",
+      "description": "MotherDuck provides the catalog and query execution, while data files live in the user's S3 bucket. Local DuckDB can also connect directly.",
+      "sources": [
+        {
+          "title": "MotherDuck DuckLake",
+          "url": "https://motherduck.com/docs/integrations/file-formats/ducklake/"
+        },
+        {
+          "title": "DuckLake 1.0",
+          "url": "https://duckdb.org/2026/04/13/ducklake-10.html"
+        }
+      ],
+      "tiers": [
+        {
+          "id": "processing",
+          "label": "Client and service",
+          "z": 0,
+          "size": [
+            20,
+            8
+          ]
+        }
+      ],
+      "groups": [
+        {
+          "kind": "cloud",
+          "label": "MotherDuck",
+          "provider": "motherduck",
+          "tier": [
+            "processing"
+          ],
+          "nodes": [
+            "md-duckling",
+            "md-catalog"
+          ]
+        },
+        {
+          "kind": "cloud",
+          "label": "Customer AWS account",
+          "provider": "aws",
+          "tier": [
+            "processing"
+          ],
+          "nodes": [
+            "md-bucket"
+          ]
+        }
+      ],
+      "nodes": {
+        "md-local": {
+          "svc": "oss:duckdb",
+          "label": "DuckDB on the user's PC",
+          "kind": "client",
+          "tier": "processing",
+          "x": 1,
+          "y": 4,
+          "realizes": [
+            "client"
+          ],
+          "description": "Connect to MotherDuck with md:. The client can also connect directly with ducklake: and read and write Parquet locally.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-ducklake.md#§10"
+            }
+          ]
+        },
+        "md-duckling": {
+          "svc": "motherduck:duckling",
+          "label": "MotherDuck compute (Duckling)",
+          "kind": "worker",
+          "tier": "processing",
+          "x": 8,
+          "y": 4,
+          "realizes": [
+            "client",
+            "maint"
+          ],
+          "description": "Run queries on MotherDuck and read and write the bucket's Parquet files. Maintenance ownership and scope were not verified.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-ducklake.md#§10"
+            }
+          ]
+        },
+        "md-catalog": {
+          "svc": "motherduck:storage",
+          "label": "MotherDuck metadata catalog",
+          "kind": "db",
+          "tier": "processing",
+          "x": 15,
+          "y": 2,
+          "realizes": [
+            "catalog",
+            "snapshot",
+            "files",
+            "inline"
+          ],
+          "description": "Stores metadata, table statistics, and inlined rows. The underlying catalog database was not verified.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-ducklake.md#§10"
+            }
+          ]
+        },
+        "md-bucket": {
+          "svc": "s3",
+          "label": "User-owned S3 bucket",
+          "kind": "db",
+          "tier": "processing",
+          "x": 15,
+          "y": 6,
+          "realizes": [
+            "data",
+            "delete"
+          ],
+          "description": "Store data and delete files. The user manages the bucket and access permissions.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates S3 infrastructure; the user manages the bucket, data, and permissions."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-ducklake.md#§10"
+            }
+          ]
+        }
+      },
+      "links": [
+        {
+          "id": "md-connect",
+          "from": "md-local",
+          "to": "md-duckling",
+          "label": "Connect with md: and send SQL",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-ducklake.md#§10"
+            }
+          ]
+        },
+        {
+          "id": "md-meta",
+          "from": "md-duckling",
+          "to": "md-catalog",
+          "label": "Read and write metadata",
+          "realizes": [
+            "attach",
+            "commit"
+          ],
+          "replace": true
+        },
+        {
+          "id": "md-files",
+          "from": "md-duckling",
+          "to": "md-bucket",
+          "label": "Read and write Parquet",
+          "realizes": [
+            "write",
+            "scan"
+          ],
+          "replace": true
+        }
+      ],
+      "layout2d": {
+        "tiers": [
+          {
+            "id": "diagram",
+            "label": "Implementation architecture",
+            "z": 0,
+            "size": [
+              20,
+              9
+            ]
+          }
+        ],
+        "nodes": {
+          "md-local": {
+            "tier": "diagram",
+            "x": 1,
+            "y": 4.5
+          },
+          "md-duckling": {
+            "tier": "diagram",
+            "x": 8,
+            "y": 4.5
+          },
+          "md-catalog": {
+            "tier": "diagram",
+            "x": 15,
+            "y": 2
+          },
+          "md-bucket": {
+            "tier": "diagram",
+            "x": 15,
+            "y": 7
+          }
+        },
+        "groups": [
+          {
+            "kind": "cloud",
+            "label": "MotherDuck",
+            "provider": "motherduck",
+            "tier": [
+              "diagram"
+            ],
+            "x0": 6,
+            "y0": 0.5,
+            "x1": 18,
+            "y1": 5.5,
+            "nodes": [
+              "md-duckling",
+              "md-catalog"
+            ]
+          },
+          {
+            "kind": "cloud",
+            "label": "Customer AWS account",
+            "provider": "aws",
+            "tier": [
+              "diagram"
+            ],
+            "x0": 12.5,
+            "y0": 5.8,
+            "x1": 18,
+            "y1": 8.5,
+            "nodes": [
+              "md-bucket"
+            ]
+          }
+        ]
+      },
+      "layout3d": {
+        "tiers": [
+          {
+            "id": "zone0",
+            "label": "Users",
+            "z": 0,
+            "origin": [
+              0,
+              0
+            ],
+            "size": [
+              4,
+              8
+            ]
+          },
+          {
+            "id": "zone1",
+            "label": "MotherDuck",
+            "z": 0,
+            "origin": [
+              6,
+              0
+            ],
+            "size": [
+              8,
+              8
+            ]
+          },
+          {
+            "id": "zone2",
+            "label": "Customer AWS account",
+            "z": 0,
+            "origin": [
+              16,
+              0
+            ],
+            "size": [
+              4,
+              8
+            ]
+          }
+        ],
+        "nodes": {
+          "md-local": {
+            "tier": "zone0",
+            "x": 2,
+            "y": 4
+          },
+          "md-duckling": {
+            "tier": "zone1",
+            "x": 2,
+            "y": 5
+          },
+          "md-catalog": {
+            "tier": "zone1",
+            "x": 6,
+            "y": 2
+          },
+          "md-bucket": {
+            "tier": "zone2",
+            "x": 2,
+            "y": 4
+          }
+        },
+        "groups": [
+          {
+            "kind": "cloud",
+            "label": "MotherDuck",
+            "provider": "motherduck",
+            "tier": [
+              "zone1"
+            ],
+            "nodes": [
+              "md-duckling",
+              "md-catalog"
+            ]
+          },
+          {
+            "kind": "cloud",
+            "label": "Customer AWS account",
+            "provider": "aws",
+            "tier": [
+              "zone2"
+            ],
+            "nodes": [
+              "md-bucket"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

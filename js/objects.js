@@ -1,3 +1,4 @@
+import { ui } from './ui-language.js';
 import { NODE_KINDS, SHAPE_OVERRIDES, nodeGlyph } from './node-kinds.js';
 import { loadServiceIcons } from './service-icons.js';
 import { applyAppearance, loadSettings } from './settings.js';
@@ -12,7 +13,51 @@ const clear = document.querySelector('#objects-clear');
 const status = document.querySelector('#objects-count');
 const catalog = window.Catalog;
 const sampleDialog = document.querySelector('#objects-sample-dialog');
-const sampleModes = [['2d', '2Dカード'], ['3d', '3D立体']];
+const sampleModes = [['2d', '2Dカード', '2D card'], ['3d', '3D立体', '3D model']];
+const objectCopy = {
+  actor: ["Actor","A person or role that interacts with the system, such as a user, operator, or approver."],
+  client: ["Client","A web client, CLI, SDK, or other requester."],
+  service: ["Service","An API or processing capability used by other components."],
+  worker: ["Worker","A process that executes jobs or tasks."],
+  external: ["External system","A connected system outside the model’s administrative boundary."],
+  lb: ["Load balancer","An entry point that selects destinations and distributes requests or connections."],
+  cdn: ["CDN","Delivers content from edge locations."],
+  gateway: ["Gateway","Accepts requests across an administrative boundary and forwards them for internal processing."],
+  host: ["Host","A physical machine, virtual machine, or runtime for processes or containers."],
+  scheduler: ["Scheduler","Decides where or when queued tasks run."],
+  db: ["Data store","Persists data and provides an interface to query, read, or write it."],
+  cache: ["Cache","Temporarily holds values or computed results for reuse."],
+  queue: ["Queue or log","Holds pending tasks or ordered events."],
+  segment: ["File section","A section within a file, such as a block, row group, or metadata region."],
+  catalog: ["Catalog","A registry for registering, finding, and resolving assets, schemas, or tables."],
+  file: ["File or artifact","An individual artifact, such as a manifest, configuration file, or output file."],
+  table: ["Table","Tabular data such as a fact table, dimension table, or aggregate."],
+  policy: ["Policy","Conditions that allow access or deployment, or a component that enforces them."],
+  workflow: ["Workflow control","Coordinates job dependencies, state transitions, and retries."],
+  monitor: ["Monitoring and observability","Collects, aggregates, and displays logs, metrics, and traces."],
+  plug: ["Plug","Highlights an input, output, or connection point."],
+  crate: ["Crate","Represents a bundle such as a collection of files or packages."],
+};
+const serviceCopy = {
+  "motherduck:storage": "MotherDuck storage",
+  "airbyte:declarative-source": "Airbyte declarative source",
+  "aws:approval": "Manual approval",
+  "gcp:knowledgecatalog": "Knowledge Catalog (formerly Dataplex Universal Catalog)",
+  "onprem:fw": "Firewall",
+  "onprem:router": "Router",
+  "onprem:vpn": "VPN appliance",
+  "onprem:lb": "Load balancer",
+  "onprem:server": "Physical server",
+  "onprem:vm": "Virtual machine",
+  "onprem:db": "Database",
+  "onprem:storage": "Storage",
+  "onprem:mq": "Message queue",
+  "onprem:batch": "Batch server",
+};
+const displayObject = info => ui(info.label, objectCopy[info.id]?.[0]);
+const displayDescription = info => ui(info.description, objectCopy[info.id]?.[1]);
+const displayService = service => ui(service.name, serviceCopy[service.id]);
+const displayAbbr = service => service.id === 'aws:approval' ? ui(service.abbr, 'Approval') : service.abbr;
 const serviceSamples = { box: 'service', cyl: 'db', queue: 'queue' };
 
 const kinds = Object.entries(NODE_KINDS).map(([id, info]) => ({ id, ...info }));
@@ -61,14 +106,14 @@ function preview(id, name, serviceId) {
   cell.setAttribute('role', 'cell');
   const button = element('button', '', 'objects-preview');
   button.type = 'button';
-  let title = compact ? name + 'の形状見本' : name + 'の画像サンプル';
+  let title = compact ? ui(name + 'の形状見本', name + ' shape sample') : ui(name + 'の画像サンプル', name + ' image sample');
   let officialIcon;
-  button.setAttribute('aria-label', title + 'を拡大');
+  button.setAttribute('aria-label', ui(title + 'を拡大', 'Enlarge ' + title));
   const modes = compact ? sampleModes.slice(1) : sampleModes;
-  for (const [mode, caption] of modes) {
+  for (const [mode, caption, englishCaption] of modes) {
     const item = element('span', '', 'objects-preview-item');
     item.append(sampleImage(id, mode, '', true));
-    if (!compact) item.append(element('span', caption));
+    if (!compact) item.append(element('span', ui(caption, englishCaption)));
     button.append(item);
   }
   if (compact) {
@@ -80,8 +125,8 @@ function preview(id, name, serviceId) {
       icon.loading = 'lazy';
       icon.addEventListener('load', () => {
         officialIcon = icon.src;
-        title = name + 'の公式アイコン';
-        button.setAttribute('aria-label', title + 'を拡大');
+        title = ui(name + 'の公式アイコン', name + ' official icon');
+        button.setAttribute('aria-label', ui(title + 'を拡大', 'Enlarge ' + title));
         icon.classList.remove('objects-service-icon-pending');
         icon.classList.add('objects-service-icon');
         item.replaceChildren(icon);
@@ -93,18 +138,18 @@ function preview(id, name, serviceId) {
   }
   button.addEventListener('click', () => {
     sampleDialog.querySelector('h2').textContent = title;
-    const images = sampleModes.map(([mode, caption]) => {
+    const images = sampleModes.map(([mode, caption, englishCaption]) => {
       const figure = element('figure');
-      figure.append(element('figcaption', compact ? caption + 'の形状見本' : caption),
-        sampleImage(id, mode, NODE_KINDS[id]?.label || name));
+      figure.append(element('figcaption', compact ? ui(caption + 'の形状見本', englishCaption + ' shape sample') : ui(caption, englishCaption)),
+        sampleImage(id, mode, NODE_KINDS[id] ? displayObject({ ...NODE_KINDS[id], id }) : name));
       return figure;
     });
     if (officialIcon) {
       const figure = element('figure', '', 'objects-official-figure');
       const icon = element('img', '', 'objects-service-icon');
-      icon.alt = name + 'の公式アイコン';
+      icon.alt = ui(name + 'の公式アイコン', name + ' official icon');
       icon.src = officialIcon;
-      figure.append(element('figcaption', '公式アイコン'), icon);
+      figure.append(element('figcaption', ui('公式アイコン')), icon);
       images.unshift(figure);
     }
     sampleDialog.querySelector('#objects-sample-figures').replaceChildren(...images);
@@ -121,21 +166,22 @@ function objectRow(info, showExample) {
   title.setAttribute('role', 'rowheader');
   title.scope = 'row';
   const key = element('div', '', 'objects-kind');
-  const name = element('span', info.label);
+  const label = displayObject(info);
+  const name = element('span', label);
   name.append(element('code', info.id));
   key.append(symbol(info.shape || info.id, showExample ? info.id : undefined), name);
   title.append(key);
-  const description = element('td', info.description);
+  const description = element('td', displayDescription(info));
   description.setAttribute('role', 'cell');
-  row.append(title, preview(info.id, info.label), description);
+  row.append(title, preview(info.id, label), description);
   if (showExample) {
     const example = element('td');
     example.className = 'objects-example';
     example.setAttribute('role', 'cell');
     if (info.example) {
-      const link = element('a', '図を開く');
+      const link = element('a', ui('図を開く'));
       link.href = './#/m/' + encodeURIComponent(info.example) + '/struct';
-      link.setAttribute('aria-label', info.label + 'の使用例の図を開く');
+      link.setAttribute('aria-label', ui(info.label + 'の使用例の図を開く', 'Open an example diagram for ' + label));
       example.append(link);
     } else {
       example.textContent = '—';
@@ -145,17 +191,24 @@ function objectRow(info, showExample) {
   return row;
 }
 
+function displayProvider(service) {
+  if (service.provider === 'onprem') return ui(service.providerLabel, 'On-premises');
+  if (service.provider === 'oss') return ui(service.providerLabel, 'Open-source software');
+  return service.providerLabel;
+}
+
 function serviceRow(service) {
   const row = element('tr');
   const name = element('th', '', 'objects-service-name');
   name.scope = 'row';
   const display = element('div', '', 'objects-kind');
-  display.append(symbol(service.shape || 'box'), element('span', service.name));
+  const label = displayService(service);
+  display.append(symbol(service.shape || 'box'), element('span', label));
   name.append(display);
   const value = element('td');
   const shape = serviceSamples[service.shape] || serviceSamples.box;
-  value.append(element('span', service.providerLabel), element('code', service.id));
-  row.append(name, preview(shape, service.name, service.id), value);
+  value.append(element('span', displayProvider(service)), element('code', service.id));
+  row.append(name, preview(shape, label, service.id), value);
   return row;
 }
 
@@ -174,13 +227,13 @@ function showRows(sectionId, pool, needles, searchable, rowFor) {
 function render() {
   const value = query.value.trim().normalize('NFKC').toLowerCase();
   const words = value ? value.split(/\s+/) : [];
-  const objectTerms = info => [info.id, info.label, info.description, info.shape];
+  const objectTerms = info => [info.id, info.label, info.description, info.shape, displayObject(info), displayDescription(info)];
   const kindCount = showRows('kinds', kinds, words, objectTerms, info => objectRow(info, true));
   const shapeCount = showRows('shapes', shapes, words, objectTerms, info => objectRow(info, false));
   const serviceCount = showRows('services', services, words,
-    service => [service.id, service.name, service.abbr, service.providerLabel], serviceRow);
+    service => [service.id, service.name, service.abbr, service.providerLabel, displayProvider(service), displayService(service), displayAbbr(service)], serviceRow);
   clear.disabled = !query.value;
-  status.textContent = `部品の種類 ${kindCount} 件 · 形状 ${shapeCount} 件 · サービス ${serviceCount} 件`;
+  status.textContent = ui(`部品の種類 ${kindCount} 件 · 形状 ${shapeCount} 件 · サービス ${serviceCount} 件`, `${kindCount} component types · ${shapeCount} shapes · ${serviceCount} services`);
 }
 
 form.addEventListener('submit', event => event.preventDefault());
@@ -191,6 +244,7 @@ form.addEventListener('reset', event => {
   query.focus();
 });
 query.addEventListener('input', render);
+document.addEventListener('ddd-languagechange', render);
 document.addEventListener('keydown', event => {
   if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
   if (event.key === '/' && !document.activeElement.matches('input, textarea, select, [contenteditable]')) {
@@ -201,3 +255,5 @@ document.addEventListener('keydown', event => {
 });
 
 render();
+
+document.addEventListener('ddd-languagechange', render);

@@ -3,6 +3,8 @@
    - DistMap：distribution（パーティションごとの量など）。ステップの highlight で棒を強調し、bars で値を差し替える
    どちらも sync({ steps, idx } | null, 選択中の部品) でシナリオと同期する */
 
+import { language, ui } from './ui-language.js';
+
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const acc = (steps, k) => new Set(steps.flatMap(x => x[k] || []));
 
@@ -10,7 +12,7 @@ function infoBox(item, hint) {
   if (!item) return `<div class="fm-info fm-hint">${esc(hint)}</div>`;
   return `<div class="fm-info"><div class="fm-info-head"><b>${esc(item.label)}</b>${item.sub ? `<span class="mono">${esc(item.sub)}</span>` : ''}</div>
     ${item.description ? `<p>${esc(item.description)}</p>` : ''}
-    ${item.sample ? `<div class="fm-sample-h">中身の例</div><pre class="fm-sample">${esc(String(item.sample).trimEnd())}</pre>` : ''}</div>`;
+    ${item.sample ? `<div class="fm-sample-h">${esc(ui('中身の例', 'Sample contents'))}</div><pre class="fm-sample">${esc(String(item.sample).trimEnd())}</pre>` : ''}</div>`;
 }
 
 /* ---------- 木：左から右へ枝分かれする ---------- */
@@ -64,18 +66,20 @@ export class TreeMap {
         <rect x="${x}" y="${yy}" width="${boxW}" height="${boxH}" rx="4"/>
         <text x="${x + 7}" y="${yy + 15}">${esc(r.n.label)}</text>${r.n.sub ? `<title>${esc(r.n.sub)}</title>` : ''}</g>`;
     }
-    const C = this.ctx, unit = L.unit || 'ファイル';
+    const C = this.ctx, unit = L.unit || ui('ファイル', 'Files');
     let meter = '';
     if (C) {
       const total = this.leaves.length, cut = this.leaves.filter(id => this.up(id, C.prune)).length;
       const read = this.leaves.filter(id => C.now.has(id) || C.done.has(id)).length;
-      meter = `<div class="fm-meter">${esc(unit)} ${total} 件中 <b>${cut} 件を開かずに除外</b>${read ? `・${read} 件を読む` : ''}</div>`;
+      const counts = ui(`${total} 件中 <b>${cut} 件を開かずに除外</b>${read ? `・${read} 件を読む` : ''}`,
+        `${total} total · <b>${cut} skipped without opening</b>${read ? ` · ${read} read` : ''}`);
+      meter = `<div class="fm-meter">${esc(unit)} ${counts}</div>`;
     }
     const lv = (L.levels || []).map((t, i) => `<span style="left:${i * colW + 4}px;width:${boxW}px">${esc(t)}</span>`).join('');
-    this.el.innerHTML = `<div class="fm-head"><span class="fm-title">${esc(L.title || 'メタデータの木')}</span>${meter}</div>
-      <div class="tm-scroll">${lv ? `<div class="tm-levels" style="width:${W}px">${lv}</div>` : ''}<svg class="tm" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="group" aria-label="${esc(L.title || 'メタデータの木')}">${edges}${boxes}</svg></div>
+    this.el.innerHTML = `<div class="fm-head"><span class="fm-title">${esc(L.title || ui('メタデータの木', 'Metadata tree'))}</span>${meter}</div>
+      <div class="tm-scroll">${lv ? `<div class="tm-levels" style="width:${W}px">${lv}</div>` : ''}<svg class="tm" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="group" aria-label="${esc(L.title || ui('メタデータの木', 'Metadata tree'))}">${edges}${boxes}</svg></div>
       ${L.note ? `<div class="fm-note">${esc(L.note)}</div>` : ''}
-      ${infoBox(this.sel && this.byId.get(this.sel)?.n, '枝を選ぶと説明と中身の例を表示します。シナリオを再生すると、除外された枝が灰色になり、読むファイルが光ります。')}`;
+      ${infoBox(this.sel && this.byId.get(this.sel)?.n, ui('枝を選ぶと説明と中身の例を表示します。シナリオを再生すると、除外された枝が灰色になり、読むファイルが光ります。', 'Select a branch to see its details and sample contents. When you play a scenario, skipped branches fade and files being read are highlighted.'))}`;
   }
 }
 
@@ -101,8 +105,9 @@ export class DistMap {
   sync(ctx, sel) {
     // 同じステップの再描画は飛ばす（動いている途中のアニメーションを消さないため）
     const key = ctx ? ctx.steps[ctx.idx] : null;
-    if (this.ctx && ctx && this.key === key && this.ctx.steps === ctx.steps) return;
-    this.ctx = ctx; this.key = key; this.render();
+    const locale = language();
+    if (this.locale === locale && this.ctx && ctx && this.key === key && this.ctx.steps === ctx.steps) return;
+    this.locale = locale; this.ctx = ctx; this.key = key; this.render();
   }
   render() {
     const L = this.L, bars = this.bars(), C = this.ctx;
@@ -124,14 +129,22 @@ export class DistMap {
     const line = (v, cls, label) => `<line class="dm-line ${cls}" x1="32" x2="${w}" y1="${Y(v)}" y2="${Y(v)}"/><text class="dm-lt ${cls}" x="${w}" y="${Y(v) - 3}">${esc(label)}</text>`;
     const ratio = med ? (max / med).toFixed(1) : '—', tot = vals.reduce((a, b) => a + b, 0);
     const sel = this.sel && bars.find(b => b.id === this.sel);
-    this.el.innerHTML = `<div class="fm-head"><span class="fm-title">${esc(L.title || '分布')}</span>
-        ${L.summary === 'files'
-          ? `<div class="fm-meter">ファイル <b>${bars.length} 個</b>・合計 ${esc(`${tot}${unit}`)}${L.target ? `・目標 ${esc(`${L.target}${unit}`)} の 3/4 未満 <b>${vals.filter(v => v < L.target * 0.75).length} 個</b>` : ''}</div>`
-          : `<div class="fm-meter">最大 <b>${esc(`${max}${unit}`)}</b> は中央値 ${esc(`${med}${unit}`)} の <b>${ratio} 倍</b>${L.maxNote ? `・${esc(L.maxNote)}` : ''}</div>`}</div>
+    const maxValue = esc(`${max}${unit}`), medValue = esc(`${med}${unit}`);
+    const totalValue = esc(`${tot}${unit}`), targetValue = esc(`${L.target}${unit}`);
+    const small = vals.filter(v => v < L.target * 0.75).length;
+    const belowTarget = L.target ? ui(`・目標 ${targetValue} の 3/4 未満 <b>${small} 個</b>`,
+      ` · <b>${small}</b> below 75% of target ${targetValue}`) : '';
+    const summary = L.summary === 'files'
+      ? ui(`ファイル <b>${bars.length} 個</b>・合計 ${totalValue}${belowTarget}`, `Files: <b>${bars.length}</b> · Total ${totalValue}${belowTarget}`)
+      : ui(`最大 <b>${maxValue}</b> は中央値 ${medValue} の <b>${ratio} 倍</b>`, `Max <b>${maxValue}</b> is <b>${ratio}×</b> the median ${medValue}`)
+        + (L.maxNote ? `${ui('・', ' · ')}${esc(L.maxNote)}` : '');
+    this.el.innerHTML = `<div class="fm-head"><span class="fm-title">${esc(L.title || ui('分布', 'Distribution'))}</span>
+      <div class="fm-meter">${summary}</div></div>
       <svg class="dm" width="${w}" height="${H + 18}" viewBox="0 0 ${w} ${H + 18}">
-        ${L.summary === 'files' ? (L.target ? line(L.target, 'mx', `目標 ${L.target}${unit}`) : '') : line(med, 'med', `中央値 ${med}${unit}`) + line(max, 'mx', `最大 ${max}${unit}`)}${g}</svg>
+        ${L.summary === 'files' ? (L.target ? line(L.target, 'mx', `${ui('目標', 'Target')} ${L.target}${unit}`) : '')
+          : line(med, 'med', `${ui('中央値', 'Median')} ${med}${unit}`) + line(max, 'mx', `${ui('最大', 'Max')} ${max}${unit}`)}${g}</svg>
       ${L.note ? `<div class="fm-note">${esc(L.note)}</div>` : ''}
-      ${infoBox(sel && { ...sel, sub: `${sel.value}${unit}` }, '棒を選ぶと説明を表示します。シナリオを再生すると、注目する棒が強調され、対処後の分布に切り替わります。')}`;
+      ${infoBox(sel && { ...sel, sub: `${sel.value}${unit}` }, ui('棒を選ぶと説明を表示します。シナリオを再生すると、注目する棒が強調され、対処後の分布に切り替わります。', 'Select a bar to see its details. Play a scenario to highlight relevant bars and see the distribution change.'))}`;
     const prev = this.prev; this.prev = { bars, geom };
     if (prev && prev.bars !== bars) this.animate(prev, bars, geom);
   }
@@ -237,7 +250,7 @@ export class GridMap {
   render() {
     const L = this.L, C = this.ctx, unit = L.unit || '';
     let total = 0, cut = 0, readN = 0, readV = 0, sum = 0;
-    const head = `<tr><th class="gm-corner">${esc(L.rowLabel || '')} ＼ ${esc(L.colLabel || '')}</th>${L.cols.map(c => `<th>${esc(c.label)}</th>`).join('')}</tr>`;
+    const head = `<tr><th class="gm-corner">${esc(L.rowLabel || '')}${ui(' ＼ ', ' / ')}${esc(L.colLabel || '')}</th>${L.cols.map(c => `<th>${esc(c.label)}</th>`).join('')}</tr>`;
     const body = L.rows.map((r, i) => `<tr><th>${esc(r.label)}</th>${L.cols.map((c, j) => {
       const v = L.values[i][j]; total++; sum += v;
       let st = '';
@@ -246,21 +259,28 @@ export class GridMap {
         else if (this.match(C.read, r.id, c.id)) { st = this.match(C.rnow, r.id, c.id) ? 'now' : 'done'; readN++; readV += v; }
       }
       const id = `${r.id}:${c.id}`;
-      return `<td class="gm-c ${st ? 's-' + st : ''} ${this.sel === id ? 'sel' : ''}" data-cell="${esc(id)}" style="--a:${Math.min(1, v / (L.scaleMax || Math.max(...L.values.flat())))}" title="${esc(r.label)} × ${esc(c.label)}：${esc(`${v}${unit}`)}">${esc(v)}</td>`;
+      return `<td class="gm-c ${st ? 's-' + st : ''} ${this.sel === id ? 'sel' : ''}" data-cell="${esc(id)}" style="--a:${Math.min(1, v / (L.scaleMax || Math.max(...L.values.flat())))}" title="${esc(r.label)} × ${esc(c.label)}${ui('：', ': ')}${esc(`${v}${unit}`)}">${esc(v)}</td>`;
     }).join('')}</tr>`).join('');
-    const meter = C ? `<div class="fm-meter">マス ${total} 件中 <b>${cut} 件を除外</b>${readN ? `・${readN} 件を読む（${esc(`${readV}${unit}`)} / 全体 ${esc(`${sum}${unit}`)}、${(readV / sum * 100).toFixed(1)}%）` : ''}</div>` : '';
+    const readValue = esc(`${readV}${unit}`), sumValue = esc(`${sum}${unit}`);
+    const readPct = (readV / sum * 100).toFixed(1);
+    const reads = readN ? ui(`・${readN} 件を読む（${readValue} / 全体 ${sumValue}、${readPct}%）`,
+      ` · ${readN} read (${readValue} of ${sumValue}, ${readPct}%)`) : '';
+    const meter = C ? `<div class="fm-meter">${ui(`マス ${total} 件中 <b>${cut} 件を除外</b>`,
+      `Cells: ${total} total · <b>${cut} excluded</b>`)}${reads}</div>` : '';
     const [sr, sc] = (this.sel || '').split(':');
     const selInfo = this.sel && { label: `${L.rows.find(r => r.id === sr)?.label} × ${L.cols.find(c => c.id === sc)?.label}`, sub: `${L.values[L.rows.findIndex(r => r.id === sr)]?.[L.cols.findIndex(c => c.id === sc)]}${unit}`, description: L.cellNote };
-    this.el.innerHTML = `<div class="fm-head"><span class="fm-title">${esc(L.title || '分布の表')}</span>${meter}</div>
+    this.el.innerHTML = `<div class="fm-head"><span class="fm-title">${esc(L.title || ui('分布の表', 'Distribution grid'))}</span>${meter}</div>
       <div class="gm-scroll"><table class="gm">${head}${body}</table></div>
       ${L.note ? `<div class="fm-note">${esc(L.note)}</div>` : ''}
-      ${infoBox(selInfo, 'マスはパーティションと保存ブロックの組で、数値はデータ量です。シナリオを再生すると、除外されたマスが灰色になり、読むマスが光ります。')}`;
+      ${infoBox(selInfo, ui('マスはパーティションと保存ブロックの組で、数値はデータ量です。シナリオを再生すると、除外されたマスが灰色になり、読むマスが光ります。', 'Each cell shows the amount of data for a partition and storage block. When you play a scenario, excluded cells fade and cells being read are highlighted.'))}`;
   }
 }
 
 /* ---------- タイムライン：コミット（スナップショット）の並び ----------
    timeline: { title, note, commits: [{ id, label, time, kind, node?, description?, sample? }] }
    ステップの current（現在の版）、travel（時点指定で読む版）、expire（失効した版）、highlight を反映する */
+const commitKinds = { append: ['追記', 'Append'], overwrite: ['上書き', 'Overwrite'],
+  delete: ['削除', 'Delete'], compact: ['コンパクション', 'Compaction'] };
 export class TimelineMap {
   constructor(el, layout, { onNode } = {}) {
     this.el = el; this.L = layout; this.onNode = onNode; this.ctx = null; this.sel = null;
@@ -278,14 +298,15 @@ export class TimelineMap {
     const items = cs.map(c => {
       const cls = [`k-${c.kind || 'append'}`, expired.has(c.id) ? 's-expired' : '', hi.has(c.id) ? 's-hi' : '', c.id === cur ? 'cur' : '', c.id === travel ? 'travel' : '', this.sel === c.id ? 'sel' : ''].join(' ');
       return `<button type="button" class="tl-c ${esc(cls)}" data-commit="${esc(c.id)}" aria-label="${esc(c.label)} ${esc(c.time || '')}">
-        ${c.id === cur ? '<span class="tl-pin cur">現在</span>' : ''}${c.id === travel ? '<span class="tl-pin travel">時点指定で読む</span>' : ''}
-        <span class="tl-dot"></span><span class="tl-l">${esc(c.label)}</span><span class="tl-t">${esc(c.time || '')}</span><span class="tl-k">${esc({ append: '追記', overwrite: '上書き', delete: '削除', compact: 'コンパクション' }[c.kind] || c.kind || '')}</span></button>`;
+        ${c.id === cur ? `<span class="tl-pin cur">${esc(ui('現在', 'Current'))}</span>` : ''}${c.id === travel ? `<span class="tl-pin travel">${esc(ui('時点指定で読む', 'Time travel'))}</span>` : ''}
+        <span class="tl-dot"></span><span class="tl-l">${esc(c.label)}</span><span class="tl-t">${esc(c.time || '')}</span><span class="tl-k">${esc(Object.hasOwn(commitKinds, c.kind) ? ui(...commitKinds[c.kind]) : c.kind || '')}</span></button>`;
     }).join('');
-    const meter = expired.size ? `<div class="fm-meter">失効 <b>${expired.size} 件</b>・それらだけが参照するファイルは削除対象</div>` : '';
-    this.el.innerHTML = `<div class="fm-head"><span class="fm-title">${esc(L.title || 'コミットのタイムライン')}</span>${meter}</div>
+    const meter = expired.size ? `<div class="fm-meter">${ui(`失効 <b>${expired.size} 件</b>・それらだけが参照するファイルは削除対象`,
+      `Expired: <b>${expired.size}</b> · Files referenced only by expired versions can be deleted`)}</div>` : '';
+    this.el.innerHTML = `<div class="fm-head"><span class="fm-title">${esc(L.title || ui('コミットのタイムライン', 'Commit timeline'))}</span>${meter}</div>
       <div class="tl-scroll"><div class="tl">${items}</div></div>
       ${L.note ? `<div class="fm-note">${esc(L.note)}</div>` : ''}
-      ${infoBox(this.sel && cs.find(c => c.id === this.sel), 'コミットを選ぶと内容を表示します。シナリオを再生すると、現在の版・時点指定で読む版・失効した版が変わります。')}`;
+      ${infoBox(this.sel && cs.find(c => c.id === this.sel), ui('コミットを選ぶと内容を表示します。シナリオを再生すると、現在の版・時点指定で読む版・失効した版が変わります。', 'Select a commit to see its details. Play a scenario to see which versions are current, read as of a point in time, or expired.'))}`;
   }
 }
 
@@ -308,8 +329,10 @@ export class BlockMap {
   state() { return this.latest('blocks') || this.L.items || {}; }
   sync(ctx) {
     const key = ctx ? ctx.steps[ctx.idx] : null;
-    if (this.key === key && this.ctx?.steps === ctx?.steps) return;
-    this.ctx = ctx; this.key = key; this.render(true);
+    const locale = language();
+    if (this.locale === locale && this.key === key && this.ctx?.steps === ctx?.steps) return;
+    const animate = !this.locale || this.locale === locale;
+    this.locale = locale; this.ctx = ctx; this.key = key; this.render(animate);
   }
   render(animate) {
     const L = this.L, S = this.state(), C = this.ctx;
@@ -329,15 +352,15 @@ export class BlockMap {
       const size = its.reduce((a, it) => a + width(it), 0);
       const sub = o.sub ?? l.sub;
       return `<div class="bm-lane ${o.tone ? 'bm-' + esc(o.tone) : ''}" data-lane="${esc(l.id)}">
-        <div class="bm-lh"><b>${esc(o.label || l.label)}</b>${sub ? `<span>${esc(sub)}</span>` : ''}<i>${its.length ? (L.unit ? `${+size.toFixed(1)}${esc(L.unit)}` : `${its.length} 個`) : '空'}</i></div>
+        <div class="bm-lh"><b>${esc(o.label || l.label)}</b>${sub ? `<span>${esc(sub)}</span>` : ''}<i>${its.length ? (L.unit ? `${+size.toFixed(1)}${esc(L.unit)}` : ui(`${its.length} 個`, `${its.length} ${its.length === 1 ? 'block' : 'blocks'}`)) : ui('空', 'Empty')}</i></div>
         <div class="bm-items">${its.map(it => `<button type="button" class="bm-it k${esc(it.k ?? 0)} ${hi.has(it.id) ? 'hi' : ''} ${this.sel === it.id ? 'sel' : ''}" data-item="${esc(it.id)}" data-k="${esc(it.k ?? 0)}" style="--w:${width(it)}" title="${esc(it.note || it.label || it.id)}">${esc(it.label ?? it.id)}</button>`).join('')}</div></div>`;
     }).join('');
     const legend = Object.entries(L.legend || {}).map(([k, v]) => `<span class="bm-lg"><span class="bm-sw k${esc(k)}"></span>${esc(v)}</span>`).join('');
     const sel = this.sel && all.get(this.sel);
-    this.el.innerHTML = `<div class="fm-head"><span class="fm-title">${esc(L.title || 'データの移動')}</span>${legend ? `<div class="bm-legend">${legend}</div>` : ''}</div>
+    this.el.innerHTML = `<div class="fm-head"><span class="fm-title">${esc(L.title || ui('データの移動', 'Data movement'))}</span>${legend ? `<div class="bm-legend">${legend}</div>` : ''}</div>
       <div class="bm" style="--lanes:${lanes.length}">${html}</div>
       ${L.note ? `<div class="fm-note">${esc(L.note)}</div>` : ''}
-      ${infoBox(sel && { label: sel.label ?? sel.id, description: sel.note }, L.hint || '塊を選ぶと説明を表示します。シナリオを再生すると、データの塊が箱の間を移動・結合・分割・複製します。')}`;
+      ${infoBox(sel && { label: sel.label ?? sel.id, description: sel.note }, L.hint || ui('塊を選ぶと説明を表示します。シナリオを再生すると、データの塊が箱の間を移動・結合・分割・複製します。', 'Select a block to see its details. Play a scenario to watch data blocks move, merge, split, or replicate.'))}`;
     this.items = all;
     if (before.size && !matchMedia('(prefers-reduced-motion: reduce)').matches) this.animate(before, prevItems, all);
   }

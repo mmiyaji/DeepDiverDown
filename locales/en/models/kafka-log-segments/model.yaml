@@ -1,0 +1,929 @@
+{
+  "name": "Kafka: Partitions, Log Segments, and Offsets",
+  "description": "Traces how a partition's log is appended to segment files, read by offset, and deleted segment by segment.",
+  "reference": {
+    "objectives": [
+      "Distinguish between the offset, the LEO, the committed range, and the Consumer's position.",
+      "Trace how the active segment is closed and how closed segments are deleted according to retention settings.",
+      "Explain the steps for locating the segment that contains an offset and reading from it."
+    ],
+    "sources": [
+      {
+        "title": "Kafka Log Implementation",
+        "url": "https://kafka.apache.org/44/implementation/log/"
+      },
+      {
+        "title": "Apache Kafka Design",
+        "url": "https://kafka.apache.org/44/design/design/"
+      },
+      {
+        "title": "Topic Configs",
+        "url": "https://kafka.apache.org/44/configuration/topic-configs/"
+      },
+      {
+        "title": "Broker Configs",
+        "url": "https://kafka.apache.org/44/configuration/broker-configs/"
+      }
+    ]
+  },
+  "sources": [
+    "docs/reference-kafka-log-segments.md"
+  ],
+  "evidence": [
+    {
+      "type": "doc",
+      "ref": "docs/reference-kafka-log-segments.md#§1"
+    }
+  ],
+  "tiers": [
+    {
+      "id": "flow",
+      "label": "Partition log",
+      "z": 0,
+      "size": [
+        28,
+        7
+      ]
+    }
+  ],
+  "nodes": {
+    "producer": {
+      "label": "Producer",
+      "kind": "client",
+      "tier": "flow",
+      "x": 0,
+      "y": 1.5,
+      "description": "Sends batches of records to the partition leader.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-kafka-log-segments.md#§4"
+        }
+      ]
+    },
+    "leader": {
+      "label": "Partition leader Broker",
+      "kind": "service",
+      "tier": "flow",
+      "x": 6,
+      "y": 1.5,
+      "replicas": 3,
+      "description": "Appends batches to the end of the active segment (the LEO) and serves read requests by offset.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-kafka-log-segments.md#§4"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-kafka-log-segments.md#§5"
+        }
+      ]
+    },
+    "active": {
+      "label": "Active segment",
+      "kind": "file",
+      "tier": "flow",
+      "x": 13,
+      "y": 1.5,
+      "description": "The last segment, currently being appended to. It consists of a set of .log, .index, and .timeindex files, and its file name is its base offset.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-kafka-log-segments.md#§3"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-kafka-log-segments.md#§4"
+        }
+      ]
+    },
+    "closed": {
+      "label": "Closed segment",
+      "kind": "file",
+      "tier": "flow",
+      "x": 20,
+      "y": 1.5,
+      "parallel": "N",
+      "description": "An older segment closed because of segment.bytes or segment.ms. It does not receive normal appends, but log compaction can replace it.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-kafka-log-segments.md#§3"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-kafka-log-segments.md#§5"
+        }
+      ]
+    },
+    "retention": {
+      "label": "Retention-based deletion",
+      "kind": "policy",
+      "tier": "flow",
+      "x": 26,
+      "y": 1.5,
+      "description": "Deletes data one segment at a time according to time- and size-based retention settings. The active segment is excluded.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-kafka-log-segments.md#§6"
+        }
+      ]
+    },
+    "consumer": {
+      "label": "Consumer",
+      "kind": "client",
+      "tier": "flow",
+      "x": 0,
+      "y": 5,
+      "description": "Fetches by offset. In the diagram's read_uncommitted example, the consumer can read up to, but not including, the high watermark.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-kafka-log-segments.md#§5"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-kafka-log-segments.md#§7"
+        }
+      ]
+    },
+    "offsets": {
+      "label": "__consumer_offsets",
+      "kind": "queue",
+      "tier": "flow",
+      "x": 6,
+      "y": 5,
+      "replicas": 3,
+      "description": "Internal Topic that stores the next offset for a Consumer Group to read.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-kafka-log-segments.md#§7"
+        }
+      ]
+    }
+  },
+  "links": [
+    {
+      "id": "append",
+      "from": "producer",
+      "to": "leader",
+      "label": "Send batch",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-kafka-log-segments.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "write",
+      "from": "leader",
+      "to": "active",
+      "label": "Append to end",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-kafka-log-segments.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "roll",
+      "from": "active",
+      "to": "closed",
+      "label": "Close at limit and roll to a new segment",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-kafka-log-segments.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "expire",
+      "from": "retention",
+      "to": "closed",
+      "label": "Delete expired data a whole segment at a time",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-kafka-log-segments.md#§6"
+        }
+      ]
+    },
+    {
+      "id": "lookup",
+      "from": "closed",
+      "to": "leader",
+      "label": "Locate position and read",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-kafka-log-segments.md#§5"
+        }
+      ]
+    },
+    {
+      "id": "fetch",
+      "from": "leader",
+      "to": "consumer",
+      "label": "Return committed range",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-kafka-log-segments.md#§5"
+        }
+      ]
+    },
+    {
+      "id": "commit",
+      "from": "consumer",
+      "to": "offsets",
+      "label": "Store next offset to read",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-kafka-log-segments.md#§7"
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "kafka-log-lifecycle",
+      "label": "Append, read, rewind, delete",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-kafka-log-segments.md#§2"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-kafka-log-segments.md#§3"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-kafka-log-segments.md#§4"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-kafka-log-segments.md#§5"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-kafka-log-segments.md#§6"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-kafka-log-segments.md#§7"
+        }
+      ],
+      "steps": [
+        {
+          "write": [
+            "seg2-new"
+          ],
+          "marks": [
+            {
+              "label": "Consumer position",
+              "at": [
+                "seg2-unread",
+                0
+              ],
+              "tone": "consumer"
+            },
+            {
+              "label": "High Watermark",
+              "at": [
+                "seg2-new",
+                0
+              ],
+              "tone": "hw"
+            },
+            {
+              "label": "LEO (end)",
+              "at": [
+                "seg2-new",
+                1
+              ],
+              "tone": "end"
+            }
+          ],
+          "links": [
+            "append",
+            "write"
+          ],
+          "note": "Append. The leader writes the batch to the end of the active segment. It is not visible to Consumers until replication completes."
+        },
+        {
+          "marks": [
+            {
+              "label": "Consumer position",
+              "at": [
+                "seg2-unread",
+                0
+              ],
+              "tone": "consumer"
+            },
+            {
+              "label": "High Watermark ＝ LEO",
+              "at": [
+                "seg2-new",
+                1
+              ],
+              "tone": "hw"
+            }
+          ],
+          "links": [
+            "write"
+          ],
+          "note": "Replication completes, and the committed range advances to the end."
+        },
+        {
+          "read": [
+            "seg2-unread",
+            "seg2-new"
+          ],
+          "links": [
+            "fetch"
+          ],
+          "note": "Read. In this diagram, a read_uncommitted consumer fetches from its current position up to, but not including, the high watermark."
+        },
+        {
+          "marks": [
+            {
+              "label": "Committed position",
+              "at": [
+                "seg2-new",
+                1
+              ],
+              "tone": "consumer"
+            },
+            {
+              "label": "High Watermark",
+              "at": [
+                "seg2-new",
+                1
+              ],
+              "tone": "hw"
+            }
+          ],
+          "links": [
+            "commit"
+          ],
+          "note": "Save progress. Writes the next offset to read to __consumer_offsets."
+        },
+        {
+          "read": [
+            "seg1-log"
+          ],
+          "marks": [
+            {
+              "label": "Rewound position",
+              "at": [
+                "seg1-log",
+                0.35
+              ],
+              "tone": "consumer"
+            },
+            {
+              "label": "High Watermark",
+              "at": [
+                "seg2-new",
+                1
+              ],
+              "tone": "hw"
+            }
+          ],
+          "links": [
+            "lookup",
+            "fetch"
+          ],
+          "note": "Rewind. The closed segment containing the offset is located; if that range still remains, it can be read again."
+        },
+        {
+          "marks": [
+            {
+              "label": "Retention expired",
+              "at": [
+                "seg0",
+                0.5
+              ],
+              "tone": "retention"
+            }
+          ],
+          "links": [
+            "roll",
+            "expire"
+          ],
+          "note": "Delete. The active segment is closed and a new one takes its place, and expired old segments are removed along with their files."
+        }
+      ]
+    }
+  ],
+  "fileLayout": {
+    "file": "orders-0/",
+    "note": "This log is on the leader broker for partition P0. A partition's log is a sequence of segment files. Band widths are proportional to byte counts (values are illustrative). The new batch is drawn larger for visibility.",
+    "markers": [
+      {
+        "label": "Consumer 1 position",
+        "at": [
+          "seg2-unread",
+          0
+        ],
+        "tone": "consumer"
+      },
+      {
+        "label": "High Watermark ＝ LEO",
+        "at": [
+          "seg2-new",
+          0
+        ],
+        "tone": "hw"
+      },
+      {
+        "label": "Retention expired",
+        "at": [
+          "seg0",
+          0.5
+        ],
+        "tone": "retention"
+      }
+    ],
+    "segments": [
+      {
+        "id": "seg0",
+        "label": "Segment …00000000 (expired)",
+        "kind": "expired",
+        "node": "closed",
+        "description": "Offsets 0–1,048,575. A closed segment that has passed retention.ms (default 7 days), so it is deleted all at once as a whole segment.",
+        "children": [
+          {
+            "id": "seg0-log",
+            "label": ".log (record batches)",
+            "bytes": 1073741824,
+            "kind": "log",
+            "node": "closed",
+            "description": "The main body, containing record batches in append order."
+          },
+          {
+            "id": "seg0-index",
+            "label": ".index",
+            "bytes": 1258291,
+            "kind": "index",
+            "node": "closed",
+            "description": "Sparse index mapping offset → position within .log. Used when reading from a specified offset.",
+            "sample": "offset 1048576 → position 0\noffset 1052672 → position 4194304\noffset 1056768 → position 8392011\n… (one entry roughly every 4 KB)"
+          },
+          {
+            "id": "seg0-time",
+            "label": ".timeindex",
+            "bytes": 1887437,
+            "kind": "index",
+            "node": "closed",
+            "description": "Index mapping timestamp → offset. Used for rewinding to a specified time and for determining time-based retention expiry."
+          }
+        ]
+      },
+      {
+        "id": "seg1",
+        "label": "Segment …01048576",
+        "kind": "log",
+        "node": "closed",
+        "description": "Offsets 1,048,576–2,097,151. This segment closed after reaching segment.bytes (default: 1 GiB). It no longer receives normal appends.",
+        "children": [
+          {
+            "id": "seg1-log",
+            "label": ".log (record batches)",
+            "bytes": 1073741824,
+            "kind": "log",
+            "node": "closed",
+            "description": "The main body, containing record batches in append order."
+          },
+          {
+            "id": "seg1-index",
+            "label": ".index",
+            "bytes": 1258291,
+            "kind": "index",
+            "node": "closed",
+            "description": "Sparse index mapping offset → position within .log. Used when reading from a specified offset.",
+            "sample": "offset 1048576 → position 0\noffset 1052672 → position 4194304\noffset 1056768 → position 8392011\n… (one entry roughly every 4 KB)"
+          },
+          {
+            "id": "seg1-time",
+            "label": ".timeindex",
+            "bytes": 1887437,
+            "kind": "index",
+            "node": "closed",
+            "description": "Index mapping timestamp → offset. Used for rewinding to a specified time and for determining time-based retention expiry."
+          }
+        ]
+      },
+      {
+        "id": "seg2",
+        "label": "Segment …02097152 (active)",
+        "kind": "active",
+        "node": "active",
+        "description": "The segment currently being appended to. New batches are added at the end (the LEO). The file name is the base offset (20 digits).",
+        "children": [
+          {
+            "id": "seg2-log",
+            "label": ".log (being appended)",
+            "kind": "active",
+            "node": "active",
+            "children": [
+              {
+                "id": "seg2-read",
+                "label": "Before the committed offset",
+                "bytes": 629145600,
+                "kind": "log",
+                "node": "active",
+                "description": "The range before the consumer group's committed offset. Committing the offset does not delete records; in this diagram, retention settings determine when they are deleted."
+              },
+              {
+                "id": "seg2-unread",
+                "label": "Committed-offset lag",
+                "bytes": 125829120,
+                "kind": "log",
+                "node": "consumer",
+                "description": "The lag shown here is the gap between the committed offset and the high watermark. The consumer's current position can be further ahead, so this range is not necessarily all unread."
+              },
+              {
+                "id": "seg2-new",
+                "label": "New batch",
+                "bytes": 25165824,
+                "kind": "new",
+                "node": "producer",
+                "description": "A record batch sent by the producer and appended by the leader. In this diagram, consumers cannot see it until every in-sync replica has received it and the high watermark advances past the batch's last offset.",
+                "sample": "RecordBatch {\n  baseOffset: 2,866,112, records: 512\n  producerId: 4001, producerEpoch: 0, baseSequence: 1536\n  compression: zstd, timestamps: 2026-11-23T10:15:02.118Z …\n}"
+              }
+            ]
+          },
+          {
+            "id": "seg2-index",
+            "label": ".index",
+            "bytes": 1258291,
+            "kind": "index",
+            "node": "active",
+            "description": "Sparse index mapping offset → position within .log. Used when reading from a specified offset.",
+            "sample": "offset 1048576 → position 0\noffset 1052672 → position 4194304\noffset 1056768 → position 8392011\n… (one entry roughly every 4 KB)"
+          },
+          {
+            "id": "seg2-time",
+            "label": ".timeindex",
+            "bytes": 1887437,
+            "kind": "index",
+            "node": "active",
+            "description": "Index mapping timestamp → offset. Used for rewinding to a specified time and for determining time-based retention expiry."
+          }
+        ]
+      }
+    ]
+  },
+  "unknowns": [
+    {
+      "id": "UNK-01",
+      "text": "The file format of .index and .timeindex and the indexing interval are not documented on the Implementation page that was checked.",
+      "refs": [
+        "active"
+      ]
+    },
+    {
+      "id": "UNK-02",
+      "text": "The diagram shows the read boundary for read_uncommitted. It does not depict the last stable offset used by read_committed.",
+      "refs": [
+        "leader"
+      ]
+    }
+  ],
+  "gates": {
+    "maxDrift": 0,
+    "maxHigh": 99
+  },
+  "implementations": [
+    {
+      "id": "onprem-log-dirs",
+      "label": "Log directories on a self-managed Linux host",
+      "description": "Runs the Broker on a single self-managed Linux host and stores segments on local disk (log.dirs). The Producer and Consumer are shown as external clients.",
+      "sources": [
+        {
+          "title": "Kafka Log Implementation",
+          "url": "https://kafka.apache.org/44/implementation/log/"
+        },
+        {
+          "title": "Topic Configs",
+          "url": "https://kafka.apache.org/44/configuration/topic-configs/"
+        },
+        {
+          "title": "Broker Configs",
+          "url": "https://kafka.apache.org/44/configuration/broker-configs/"
+        }
+      ],
+      "tiers": [
+        {
+          "id": "clients",
+          "label": "Users",
+          "kind": "origin",
+          "z": 1,
+          "size": [
+            18,
+            3
+          ]
+        },
+        {
+          "id": "processing",
+          "label": "Broker host",
+          "z": 0,
+          "size": [
+            18,
+            7
+          ]
+        }
+      ],
+      "groups": [
+        {
+          "kind": "datacenter",
+          "provider": "onprem",
+          "label": "User-managed Kafka runtime environment",
+          "tier": [
+            "processing"
+          ],
+          "nodes": [
+            "lseg-host",
+            "lseg-broker",
+            "lseg-disk",
+            "lseg-offsets"
+          ]
+        }
+      ],
+      "nodes": {
+        "lseg-producer": {
+          "label": "KafkaProducer",
+          "kind": "client",
+          "tier": "clients",
+          "x": 1,
+          "y": 1.5,
+          "realizes": [
+            "producer"
+          ],
+          "description": "Sends batches to the leader.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-kafka-log-segments.md#§8"
+            }
+          ]
+        },
+        "lseg-consumer": {
+          "label": "KafkaConsumer",
+          "kind": "client",
+          "tier": "clients",
+          "x": 9,
+          "y": 1.5,
+          "realizes": [
+            "consumer"
+          ],
+          "description": "Fetches by specifying an offset and commits its position.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-kafka-log-segments.md#§8"
+            }
+          ]
+        },
+        "lseg-host": {
+          "label": "Linux Broker host",
+          "kind": "host",
+          "replicas": 1,
+          "tier": "processing",
+          "x": 1,
+          "y": 1.5,
+          "description": "Hosts the Broker process and the log disk. Operated by the user.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-kafka-log-segments.md#§8"
+            }
+          ]
+        },
+        "lseg-broker": {
+          "label": "Kafka Broker process",
+          "kind": "service",
+          "replicas": 1,
+          "tier": "processing",
+          "x": 6,
+          "y": 1.5,
+          "realizes": [
+            "leader",
+            "retention"
+          ],
+          "description": "As the leader, accepts appends and reads, and deletes segments according to retention settings.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-kafka-log-segments.md#§8"
+            }
+          ]
+        },
+        "lseg-disk": {
+          "label": "Local disk for log.dirs",
+          "kind": "file",
+          "tier": "processing",
+          "x": 12,
+          "y": 1.5,
+          "realizes": [
+            "active",
+            "closed"
+          ],
+          "description": "Stores segment files (.log, .index, .timeindex).",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-kafka-log-segments.md#§8"
+            }
+          ]
+        },
+        "lseg-offsets": {
+          "label": "__consumer_offsets",
+          "kind": "queue",
+          "tier": "processing",
+          "x": 6,
+          "y": 5,
+          "realizes": [
+            "offsets"
+          ],
+          "description": "Internal Topic that stores committed offsets. This example sets offsets.topic.replication.factor to 1.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-kafka-log-segments.md#§8"
+            }
+          ]
+        }
+      },
+      "links": [
+        {
+          "id": "lseg-run",
+          "from": "lseg-host",
+          "to": "lseg-broker",
+          "label": "Run Broker",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-kafka-log-segments.md#§8"
+            }
+          ]
+        },
+        {
+          "id": "lseg-storage",
+          "from": "lseg-host",
+          "to": "lseg-disk",
+          "label": "Provide disk",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-kafka-log-segments.md#§8"
+            }
+          ]
+        }
+      ],
+      "layout2d": {
+        "tiers": [
+          {
+            "id": "diagram",
+            "label": "External clients and self-managed Broker host",
+            "z": 0,
+            "origin": [
+              -3,
+              0
+            ],
+            "size": [
+              25,
+              11
+            ]
+          }
+        ],
+        "nodes": {
+          "lseg-producer": {
+            "tier": "diagram",
+            "x": 0,
+            "y": 2
+          },
+          "lseg-consumer": {
+            "tier": "diagram",
+            "x": 0,
+            "y": 7
+          },
+          "lseg-host": {
+            "tier": "diagram",
+            "x": 9,
+            "y": 2
+          },
+          "lseg-broker": {
+            "tier": "diagram",
+            "x": 15,
+            "y": 4
+          },
+          "lseg-disk": {
+            "tier": "diagram",
+            "x": 20,
+            "y": 7
+          },
+          "lseg-offsets": {
+            "tier": "diagram",
+            "x": 9,
+            "y": 7
+          }
+        },
+        "groups": [
+          {
+            "kind": "datacenter",
+            "provider": "onprem",
+            "label": "User-managed Kafka runtime environment",
+            "tier": "diagram",
+            "x0": 5,
+            "y0": 0,
+            "x1": 23,
+            "y1": 10,
+            "nodes": [
+              "lseg-host",
+              "lseg-broker",
+              "lseg-disk",
+              "lseg-offsets"
+            ]
+          }
+        ]
+      },
+      "layout3d": {
+        "tiers": [
+          {
+            "id": "diagram",
+            "label": "External clients and self-managed Broker host",
+            "z": 0,
+            "origin": [
+              -3,
+              0
+            ],
+            "size": [
+              25,
+              11
+            ]
+          }
+        ],
+        "nodes": {
+          "lseg-producer": {
+            "tier": "diagram",
+            "x": 0,
+            "y": 2
+          },
+          "lseg-consumer": {
+            "tier": "diagram",
+            "x": 0,
+            "y": 7
+          },
+          "lseg-host": {
+            "tier": "diagram",
+            "x": 9,
+            "y": 2
+          },
+          "lseg-broker": {
+            "tier": "diagram",
+            "x": 15,
+            "y": 4
+          },
+          "lseg-disk": {
+            "tier": "diagram",
+            "x": 20,
+            "y": 7
+          },
+          "lseg-offsets": {
+            "tier": "diagram",
+            "x": 9,
+            "y": 7
+          }
+        },
+        "groups": [
+          {
+            "kind": "datacenter",
+            "provider": "onprem",
+            "label": "User-managed Kafka runtime environment",
+            "tier": "diagram",
+            "x0": 5,
+            "y0": 0,
+            "x1": 23,
+            "y1": 10,
+            "nodes": [
+              "lseg-host",
+              "lseg-broker",
+              "lseg-disk",
+              "lseg-offsets"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

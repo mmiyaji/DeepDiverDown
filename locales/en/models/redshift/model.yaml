@@ -1,0 +1,970 @@
+{
+  "name": "Amazon Redshift Cluster and Managed Storage Architecture",
+  "description": "The flow in which the leader node plans queries, and compute nodes and slices process them in parallel and access RMS.",
+  "reference": {
+    "objectives": [
+      "Distinguish the roles of the leader node and compute nodes.",
+      "Understand that slices and distribution styles relate to parallel processing.",
+      "Trace the flow of a query from the client through planning, parallel execution, and aggregation."
+    ],
+    "sources": [
+      {
+        "title": "Amazon Redshift provisioned clusters overview",
+        "url": "https://docs.aws.amazon.com/redshift/latest/mgmt/overview.html"
+      },
+      {
+        "title": "Data warehouse system architecture",
+        "url": "https://docs.aws.amazon.com/redshift/latest/dg/c_high_level_system_architecture.html"
+      },
+      {
+        "title": "Architecture components of an Amazon Redshift data warehouse",
+        "url": "https://docs.aws.amazon.com/prescriptive-guidance/latest/query-best-practices-redshift/data-warehouse-arch-components.html"
+      }
+    ]
+  },
+  "sources": [
+    "docs/reference-redshift.md"
+  ],
+  "evidence": [
+    {
+      "type": "doc",
+      "ref": "docs/reference-redshift.md#§1"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-redshift.md#§6"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-redshift.md#§7"
+    }
+  ],
+  "tiers": [
+    {
+      "id": "edge",
+      "label": "Clients and users",
+      "z": 2,
+      "size": [
+        12,
+        3
+      ]
+    },
+    {
+      "id": "cluster",
+      "label": "Redshift cluster",
+      "z": 1,
+      "origin": [
+        1,
+        0
+      ],
+      "size": [
+        10,
+        3
+      ]
+    },
+    {
+      "id": "storage",
+      "label": "Data retention",
+      "z": 0,
+      "size": [
+        8,
+        3
+      ]
+    }
+  ],
+  "groups": [
+    {
+      "kind": "parallel",
+      "label": "Parallel execution on compute nodes and slices",
+      "tier": "cluster",
+      "nodes": [
+        "compute",
+        "slice"
+      ]
+    }
+  ],
+  "nodes": {
+    "client": {
+      "label": "SQL client",
+      "kind": "external",
+      "tier": "edge",
+      "x": 0,
+      "y": 1.5,
+      "description": "External client that sends queries from SQL or BI tools.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-redshift.md#§1"
+        }
+      ]
+    },
+    "bi": {
+      "label": "BI user",
+      "kind": "actor",
+      "tier": "edge",
+      "x": 10,
+      "y": 1.5,
+      "description": "User who consumes aggregated analysis results.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-redshift.md#§6"
+        }
+      ]
+    },
+    "leader": {
+      "label": "Query planning and result coordination node",
+      "kind": "worker",
+      "tier": "cluster",
+      "x": 1,
+      "y": 1.5,
+      "description": "Parses and plans SQL, coordinates compute nodes, and aggregates results.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-redshift.md#§2"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-redshift.md#§3"
+        }
+      ]
+    },
+    "compute": {
+      "parallel": "N",
+      "label": "Distributed compute node",
+      "kind": "worker",
+      "tier": "cluster",
+      "x": 5,
+      "y": 1.5,
+      "description": "Executes the plan distributed by the leader and returns intermediate results.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-redshift.md#§2"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-redshift.md#§4"
+        }
+      ]
+    },
+    "slice": {
+      "slots": 4,
+      "label": "Parallel processing unit within a node",
+      "kind": "worker",
+      "tier": "cluster",
+      "x": 9,
+      "y": 1.5,
+      "description": "Parallel execution unit that shares data and processing within a compute node.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-redshift.md#§4"
+        }
+      ]
+    },
+    "database": {
+      "label": "Analytics database",
+      "kind": "db",
+      "tier": "storage",
+      "x": 1,
+      "y": 1.5,
+      "description": "Logical database boundary within the cluster.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-redshift.md#§2"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-redshift.md#§6"
+        }
+      ]
+    },
+    "rms": {
+      "label": "Decoupled managed storage",
+      "kind": "db",
+      "tier": "storage",
+      "x": 6,
+      "y": 1.5,
+      "description": "Persists data separately from compute. The AWS-managed S3 backing RMS is separate from the customer’s S3 bucket used by COPY.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-redshift.md#§5"
+        }
+      ]
+    }
+  },
+  "links": [
+    {
+      "id": "submit",
+      "from": "client",
+      "to": "leader",
+      "label": "Submit SQL",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-redshift.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "plan",
+      "from": "leader",
+      "to": "compute",
+      "label": "Distribute execution plan",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-redshift.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "parallel",
+      "from": "compute",
+      "to": "slice",
+      "label": "Execute in parallel on slices",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-redshift.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "read-db",
+      "from": "slice",
+      "to": "database",
+      "label": "Process data",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-redshift.md#§4"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-redshift.md#§6"
+        }
+      ]
+    },
+    {
+      "id": "read-rms",
+      "from": "database",
+      "to": "rms",
+      "label": "Read/write managed storage",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-redshift.md#§5"
+        }
+      ]
+    },
+    {
+      "id": "intermediate",
+      "from": "compute",
+      "to": "leader",
+      "label": "Return intermediate results",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-redshift.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "result",
+      "from": "leader",
+      "to": "bi",
+      "label": "Return aggregated results",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-redshift.md#§3"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-redshift.md#§6"
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "query",
+      "label": "Execute a query in parallel",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-redshift.md#§2"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-redshift.md#§3"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-redshift.md#§4"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-redshift.md#§6"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "submit"
+          ],
+          "note": "Intake. The client sends SQL to the leader node."
+        },
+        {
+          "links": [
+            "plan"
+          ],
+          "note": "Planning. The leader node parses the SQL and distributes the execution plan to the compute nodes."
+        },
+        {
+          "links": [
+            "parallel"
+          ],
+          "note": "Parallelization. Slices within the compute nodes process their assigned portions."
+        },
+        {
+          "links": [
+            "read-db",
+            "read-rms"
+          ],
+          "note": "Read. Slices process data in the database and access RMS as needed."
+        },
+        {
+          "links": [
+            "intermediate",
+            "result"
+          ],
+          "note": "Aggregation. The leader consolidates intermediate results and returns them to BI users."
+        }
+      ]
+    },
+    {
+      "id": "storage-scale",
+      "label": "Scale storage",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-redshift.md#§5"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "read-rms"
+          ],
+          "note": "Retention. Data is retained in RMS."
+        },
+        {
+          "links": [
+            "parallel"
+          ],
+          "note": "Compute. The compute side handles parallel query processing."
+        },
+        {
+          "links": [
+            "result"
+          ],
+          "note": "Independence. Compute capacity and storage capacity are treated as separate concerns."
+        }
+      ]
+    }
+  ],
+  "requirements": [
+    {
+      "id": "BR-01",
+      "kind": "usecase",
+      "title": "Parallel analytics",
+      "text": "Execute leader-planned queries in parallel on compute node slices.",
+      "links": [
+        "plan",
+        "parallel",
+        "intermediate"
+      ],
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-redshift.md#§3"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-redshift.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "NFR-01",
+      "kind": "nfr",
+      "title": "Managed storage",
+      "text": "Retain data in RMS and treat compute and storage independently.",
+      "links": [
+        "read-rms"
+      ],
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-redshift.md#§5"
+        }
+      ]
+    }
+  ],
+  "unknowns": [
+    {
+      "id": "UNK-01",
+      "text": "Actual Region, node type, distribution key, and workload settings are not yet determined.",
+      "refs": [
+        "leader",
+        "compute",
+        "rms"
+      ]
+    }
+  ],
+  "gates": {
+    "maxDrift": 0,
+    "maxHigh": 0
+  },
+  "implementations": [
+    {
+      "id": "redshift-ra3",
+      "label": "Amazon Redshift RA3 private cluster",
+      "description": "Configuration that connects to a private RA3 cluster with two or more compute nodes and loads orders from Amazon S3.",
+      "sources": [
+        {
+          "title": "Amazon Redshift provisioned clusters overview",
+          "url": "https://docs.aws.amazon.com/redshift/latest/mgmt/overview.html"
+        },
+        {
+          "title": "Data warehouse system architecture",
+          "url": "https://docs.aws.amazon.com/redshift/latest/dg/c_high_level_system_architecture.html"
+        },
+        {
+          "title": "Architecture components of an Amazon Redshift data warehouse",
+          "url": "https://docs.aws.amazon.com/prescriptive-guidance/latest/query-best-practices-redshift/data-warehouse-arch-components.html"
+        },
+        {
+          "title": "Redshift resources in a VPC",
+          "url": "https://docs.aws.amazon.com/redshift/latest/mgmt/managing-clusters-vpc.html"
+        },
+        {
+          "title": "Enhanced VPC routing",
+          "url": "https://docs.aws.amazon.com/redshift/latest/mgmt/enhanced-vpc-enabling-cluster.html"
+        },
+        {
+          "title": "Redshift COPY and S3 VPC endpoints",
+          "url": "https://docs.aws.amazon.com/redshift/latest/mgmt/enhanced-vpc-working-with-endpoints.html"
+        },
+        {
+          "title": "Connecting with Redshift RSQL",
+          "url": "https://docs.aws.amazon.com/redshift/latest/mgmt/rsql-query-tool-starting-tool-connection.html"
+        }
+      ],
+      "tiers": [
+        {
+          "id": "edge",
+          "label": "Clients and users",
+          "z": 2,
+          "size": [
+            12,
+            3
+          ]
+        },
+        {
+          "id": "cluster",
+          "label": "Redshift cluster",
+          "z": 1,
+          "origin": [
+            1,
+            0
+          ],
+          "size": [
+            10,
+            3
+          ]
+        },
+        {
+          "id": "storage",
+          "label": "Data retention",
+          "z": 0,
+          "size": [
+            8,
+            3
+          ]
+        },
+        {
+          "id": "implementation-setup",
+          "label": "Implementation setup and observability",
+          "z": 3,
+          "size": [
+            18,
+            3
+          ]
+        }
+      ],
+      "groups": [
+        {
+          "kind": "cloud",
+          "label": "AWS analytics account",
+          "provider": "aws",
+          "tier": [
+            "cluster",
+            "storage",
+            "implementation-setup"
+          ]
+        },
+        {
+          "kind": "vpc",
+          "label": "Private RA3 and S3 gateway endpoint",
+          "tier": [
+            "cluster",
+            "implementation-setup"
+          ],
+          "nodes": [
+            "example-leader",
+            "example-compute",
+            "example-s3-endpoint"
+          ]
+        }
+      ],
+      "nodes": {
+        "example-client": {
+          "label": "VPC-connected RSQL client",
+          "kind": "external",
+          "tier": "edge",
+          "x": 0,
+          "y": 1.5,
+          "realizes": [
+            "client"
+          ],
+          "description": "Connects to the Redshift cluster's SQL endpoint.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-redshift.md#§8"
+            }
+          ]
+        },
+        "example-bi": {
+          "label": "BI analyst",
+          "kind": "actor",
+          "tier": "edge",
+          "x": 10,
+          "y": 1.5,
+          "realizes": [
+            "bi"
+          ],
+          "description": "Views aggregated results.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-redshift.md#§8"
+            }
+          ]
+        },
+        "example-leader": {
+          "label": "RA3 cluster leader node",
+          "kind": "worker",
+          "tier": "cluster",
+          "x": 1,
+          "y": 1.5,
+          "realizes": [
+            "leader"
+          ],
+          "description": "Creates execution plans and coordinates distributed processing.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-redshift.md#§8"
+            }
+          ],
+          "svc": "redshift",
+          "management": {
+            "type": "aws",
+            "scope": "AWS operates the leader node. Users work with SQL and cluster settings and do not log in to the node directly."
+          }
+        },
+        "example-compute": {
+          "label": "RA3 compute nodes and slices",
+          "kind": "worker",
+          "tier": "cluster",
+          "x": 5,
+          "y": 1.5,
+          "realizes": [
+            "compute",
+            "slice"
+          ],
+          "description": "Runs parts of the plan in parallel within each node.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-redshift.md#§8"
+            }
+          ],
+          "svc": "redshift",
+          "management": {
+            "type": "aws",
+            "scope": "AWS operates the compute nodes. Users specify the node count and type, and SQL settings."
+          }
+        },
+        "example-database": {
+          "label": "Redshift database and Redshift Managed Storage",
+          "kind": "table",
+          "tier": "storage",
+          "x": 1,
+          "y": 1.5,
+          "realizes": [
+            "database",
+            "rms"
+          ],
+          "description": "Stores the logical database's tables on managed storage.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-redshift.md#§8"
+            }
+          ],
+          "svc": "redshift",
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the managed storage; users manage tables, data, and access permissions."
+          }
+        },
+        "example-s3": {
+          "label": "Amazon S3 landing files",
+          "kind": "file",
+          "tier": "implementation-setup",
+          "x": 1,
+          "y": 1.5,
+          "svc": "s3",
+          "description": "Order files used as the COPY input. Associate an IAM role that Redshift can use to read the files.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-redshift.md#§8"
+            }
+          ],
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the S3 infrastructure; users manage buckets, files, and permissions."
+          }
+        },
+        "example-s3-endpoint": {
+          "label": "S3 gateway VPC endpoint",
+          "kind": "gateway",
+          "tier": "implementation-setup",
+          "x": 7,
+          "y": 1.5,
+          "description": "Connects the RA3 cluster, with enhanced VPC routing enabled, to S3 in the same Region.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-redshift.md#§8"
+            }
+          ],
+          "svc": "vpcendpoint",
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the VPC endpoint infrastructure; users configure routes and policies."
+          }
+        },
+        "example-copy-role": {
+          "label": "IAM (Redshift COPY execution role)",
+          "svc": "iam",
+          "kind": "policy",
+          "tier": "implementation-setup",
+          "x": 14,
+          "y": 1.5,
+          "description": "Associated with the RA3 cluster; allows reading the target bucket.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-redshift.md#§8"
+            }
+          ],
+          "management": {
+            "type": "customer",
+            "scope": "Users create the IAM role and configure S3 read permissions."
+          }
+        }
+      },
+      "links": [
+        {
+          "id": "example-s3-connection",
+          "from": "example-s3",
+          "to": "example-s3-endpoint",
+          "label": "Read COPY source files",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-redshift.md#§8"
+            }
+          ]
+        },
+        {
+          "id": "example-copy",
+          "from": "example-s3-endpoint",
+          "to": "example-compute",
+          "label": "Load via in-VPC COPY path"
+        },
+        {
+          "id": "example-copy-store",
+          "from": "example-compute",
+          "to": "example-database",
+          "label": "Read/write Redshift managed tables",
+          "realizes": [
+            "read-db"
+          ],
+          "replace": true
+        },
+        {
+          "id": "example-copy-policy",
+          "from": "example-copy-role",
+          "to": "example-leader",
+          "label": "Grant S3 read permission used by COPY"
+        }
+      ],
+      "layout2d": {
+        "tiers": [
+          {
+            "id": "diagram",
+            "label": "RA3 cluster configuration",
+            "z": 0,
+            "size": [
+              24,
+              13
+            ]
+          }
+        ],
+        "nodes": {
+          "example-client": {
+            "tier": "diagram",
+            "x": 1,
+            "y": 2
+          },
+          "example-bi": {
+            "tier": "diagram",
+            "x": 1,
+            "y": 8
+          },
+          "example-leader": {
+            "tier": "diagram",
+            "x": 7,
+            "y": 2
+          },
+          "example-compute": {
+            "tier": "diagram",
+            "x": 11,
+            "y": 5
+          },
+          "example-s3-endpoint": {
+            "tier": "diagram",
+            "x": 16,
+            "y": 2
+          },
+          "example-copy-role": {
+            "tier": "diagram",
+            "x": 7,
+            "y": 10
+          },
+          "example-s3": {
+            "tier": "diagram",
+            "x": 21,
+            "y": 2
+          },
+          "example-database": {
+            "tier": "diagram",
+            "x": 21,
+            "y": 7
+          }
+        },
+        "groups": [
+          {
+            "kind": "cloud",
+            "label": "AWS analytics account (logical service affiliation)",
+            "provider": "aws",
+            "tier": [
+              "diagram"
+            ],
+            "x0": 4,
+            "y0": -0.5,
+            "x1": 23.5,
+            "y1": 12,
+            "nodes": [
+              "example-leader",
+              "example-compute",
+              "example-s3-endpoint",
+              "example-copy-role",
+              "example-s3",
+              "example-database"
+            ]
+          },
+          {
+            "kind": "vpc",
+            "label": "Redshift customer VPC",
+            "provider": "aws",
+            "tier": [
+              "diagram"
+            ],
+            "x0": 4.5,
+            "y0": 0,
+            "x1": 18.5,
+            "y1": 8.5,
+            "nodes": [
+              "example-leader",
+              "example-compute",
+              "example-s3-endpoint"
+            ]
+          },
+          {
+            "kind": "cluster",
+            "label": "RA3 cluster",
+            "tier": [
+              "diagram"
+            ],
+            "x0": 4.7,
+            "y0": 0.3,
+            "x1": 13.5,
+            "y1": 7.5,
+            "nodes": [
+              "example-leader",
+              "example-compute"
+            ]
+          }
+        ]
+      },
+      "layout3d": {
+        "tiers": [
+          {
+            "id": "clients",
+            "label": "Client",
+            "kind": "origin",
+            "z": 0,
+            "origin": [
+              -5,
+              0
+            ],
+            "size": [
+              3,
+              7
+            ]
+          },
+          {
+            "id": "cluster",
+            "label": "RA3 and VPC endpoint",
+            "z": 0,
+            "size": [
+              14,
+              7
+            ]
+          },
+          {
+            "id": "services",
+            "label": "Independent storage and permissions",
+            "z": 0,
+            "origin": [
+              18,
+              0
+            ],
+            "size": [
+              12,
+              7
+            ]
+          }
+        ],
+        "nodes": {
+          "example-client": {
+            "tier": "clients",
+            "x": 1,
+            "y": 1
+          },
+          "example-bi": {
+            "tier": "clients",
+            "x": 1,
+            "y": 5
+          },
+          "example-leader": {
+            "tier": "cluster",
+            "x": 2,
+            "y": 3
+          },
+          "example-compute": {
+            "tier": "cluster",
+            "x": 6,
+            "y": 3
+          },
+          "example-s3-endpoint": {
+            "tier": "cluster",
+            "x": 11,
+            "y": 3
+          },
+          "example-s3": {
+            "tier": "services",
+            "x": 2,
+            "y": 3
+          },
+          "example-database": {
+            "tier": "services",
+            "x": 6,
+            "y": 3
+          },
+          "example-copy-role": {
+            "tier": "services",
+            "x": 10,
+            "y": 3
+          }
+        },
+        "groups": [
+          {
+            "kind": "cloud",
+            "label": "AWS analytics account (logical service affiliation)",
+            "provider": "aws",
+            "tier": [
+              "cluster",
+              "services"
+            ],
+            "nodes": [
+              "example-leader",
+              "example-compute",
+              "example-s3-endpoint",
+              "example-copy-role",
+              "example-s3",
+              "example-database"
+            ]
+          },
+          {
+            "kind": "vpc",
+            "label": "Redshift customer VPC",
+            "provider": "aws",
+            "tier": [
+              "cluster"
+            ],
+            "nodes": [
+              "example-leader",
+              "example-compute",
+              "example-s3-endpoint"
+            ]
+          },
+          {
+            "kind": "cluster",
+            "label": "RA3 cluster",
+            "tier": [
+              "cluster"
+            ],
+            "nodes": [
+              "example-leader",
+              "example-compute"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

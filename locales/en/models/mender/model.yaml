@@ -1,0 +1,790 @@
+{
+  "name": "Mender OTA updates",
+  "description": "Mender Server authenticates the device and assigns an update. Device-side mender-update retrieves the artifact, writes the inactive partition, and commits or rolls back after reboot.",
+  "reference": {
+    "objectives": [
+      "Distinguish the roles of the server and device-side client",
+      "Follow device authentication, retrieving and applying updates, and reporting results",
+      "Review rollback with A/B partitions"
+    ],
+    "sources": [
+      {
+        "title": "Mender overview (introduction)",
+        "url": "https://docs.mender.io/overview/introduction"
+      },
+      {
+        "title": "Device authentication",
+        "url": "https://docs.mender.io/overview/device-authentication"
+      },
+      {
+        "title": "mendersoftware/mender (client)",
+        "url": "https://github.com/mendersoftware/mender"
+      },
+      {
+        "title": "mendersoftware/mender-server",
+        "url": "https://github.com/mendersoftware/mender-server"
+      }
+    ]
+  },
+  "sources": [
+    "docs/reference-mender.md"
+  ],
+  "evidence": [
+    {
+      "type": "doc",
+      "ref": "docs/reference-mender.md#§1"
+    }
+  ],
+  "tiers": [
+    {
+      "id": "flow",
+      "label": "Operator, server, and devices",
+      "z": 0,
+      "size": [
+        28,
+        13
+      ]
+    }
+  ],
+  "nodes": {
+    "operator": {
+      "label": "Operator",
+      "kind": "actor",
+      "tier": "flow",
+      "x": 1,
+      "y": 3,
+      "description": "Registers artifacts and deploys to a device group. Approves pending devices.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-mender.md#§2"
+        }
+      ]
+    },
+    "gateway": {
+      "label": "Management UI and API",
+      "kind": "service",
+      "tier": "flow",
+      "x": 7,
+      "y": 3,
+      "description": "Accepts operator actions and device API calls. Names and counts of separate server services were not verified.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-mender.md#§2"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-mender.md#§6"
+        }
+      ]
+    },
+    "deviceauth": {
+      "label": "Device authentication",
+      "kind": "service",
+      "tier": "flow",
+      "x": 13,
+      "y": 1,
+      "description": "Tracks authentication sets of identity attributes, public key, and tier in pending, accepted, rejected, or preauthorized states, issuing JWTs to accepted devices.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-mender.md#§3"
+        }
+      ]
+    },
+    "deployments": {
+      "label": "Deployment management",
+      "kind": "service",
+      "tier": "flow",
+      "x": 13,
+      "y": 5,
+      "description": "Manages artifacts and deployments, assigns updates when devices check, and records results.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-mender.md#§2"
+        }
+      ]
+    },
+    "artifacts": {
+      "label": "Artifact storage",
+      "kind": "db",
+      "tier": "flow",
+      "x": 13,
+      "y": 9,
+      "description": "Holds Mender Artifacts. The documentation suggests S3-compatible storage, without confirming a product.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-mender.md#§2"
+        }
+      ]
+    },
+    "auth": {
+      "label": "mender-auth",
+      "kind": "service",
+      "tier": "flow",
+      "x": 20,
+      "y": 1,
+      "description": "Sends authentication requests signed by the device's private key and holds the resulting JWT for D-Bus clients. The default token lifetime is one week, with automatic renewal.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-mender.md#§3"
+        }
+      ]
+    },
+    "update": {
+      "label": "mender-update",
+      "kind": "client",
+      "tier": "flow",
+      "x": 20,
+      "y": 5,
+      "description": "Device-side client. Polls with the JWT, downloads and applies updates, and reports results.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-mender.md#§4"
+        }
+      ]
+    },
+    "inactive": {
+      "label": "Inactive partition",
+      "kind": "db",
+      "tier": "flow",
+      "x": 25,
+      "y": 3,
+      "description": "Write target for a full OS image update.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-mender.md#§5"
+        }
+      ]
+    },
+    "active": {
+      "label": "Active partition",
+      "kind": "db",
+      "tier": "flow",
+      "x": 25,
+      "y": 8,
+      "description": "The running OS before the update. It is the rollback target when compatible bootloader and recovery settings are in place.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-mender.md#§5"
+        }
+      ]
+    }
+  },
+  "links": [
+    {
+      "id": "op-gw",
+      "from": "operator",
+      "to": "gateway",
+      "label": "Register artifacts, create deployments, and approve devices",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-mender.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "gw-auth",
+      "from": "gateway",
+      "to": "deviceauth",
+      "label": "Forward authentication requests",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-mender.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "gw-dep",
+      "from": "gateway",
+      "to": "deployments",
+      "label": "Forward deployment actions and update checks",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-mender.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "dep-art",
+      "from": "deployments",
+      "to": "artifacts",
+      "label": "Store and retrieve artifacts",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-mender.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "a-req",
+      "from": "auth",
+      "to": "gateway",
+      "label": "Send a signed authentication request",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-mender.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "a-tok",
+      "from": "auth",
+      "to": "update",
+      "label": "Pass the JWT over D-Bus",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-mender.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "u-poll",
+      "from": "update",
+      "to": "gateway",
+      "label": "Check for updates, retrieve artifacts, and report results",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-mender.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "u-write",
+      "from": "update",
+      "to": "inactive",
+      "label": "Write the image",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-mender.md#§5"
+        }
+      ]
+    },
+    {
+      "id": "u-fallback",
+      "from": "inactive",
+      "to": "active",
+      "label": "Roll back after a boot failure",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-mender.md#§5"
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "os-update",
+      "label": "Distribute and commit a full OS image update",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-mender.md#§5"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "op-gw",
+            "gw-dep",
+            "dep-art"
+          ],
+          "note": "The operator registers the artifact and creates a deployment for the devices."
+        },
+        {
+          "links": [
+            "a-req",
+            "gw-auth",
+            "a-tok"
+          ],
+          "note": "The device obtains a JWT with an accepted authentication set."
+        },
+        {
+          "links": [
+            "u-poll"
+          ],
+          "note": "mender-update checks for the update and downloads the artifact."
+        },
+        {
+          "links": [
+            "u-write",
+            "u-fallback"
+          ],
+          "note": "The inactive partition is the update target. After a trial boot, configured checks determine whether to commit or recover. The diagram assumes a compatible A/B recovery design."
+        }
+      ]
+    }
+  ],
+  "requirements": [
+    {
+      "id": "MD-01",
+      "kind": "usecase",
+      "title": "Roll back a failed full-image update",
+      "text": "In this A/B example, the update is committed only after post-boot checks pass. Rollback requires a compatible device recovery design.",
+      "links": [
+        "u-write",
+        "u-fallback"
+      ],
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-mender.md#§5"
+        }
+      ]
+    }
+  ],
+  "unknowns": [
+    {
+      "id": "UNK-01",
+      "text": "Individual server services such as deployments, inventory, and workflows, as well as database, messaging, and storage products, were not confirmed in the sources checked.",
+      "refs": [
+        "gateway",
+        "deployments",
+        "artifacts"
+      ]
+    },
+    {
+      "id": "UNK-02",
+      "text": "The public mender-server repository LICENSE specifies Apache License 2.0 unless otherwise noted. Check commercial distribution terms and edition-specific features separately.",
+      "refs": [
+        "gateway"
+      ]
+    },
+    {
+      "id": "UNK-03",
+      "text": "Polling intervals, state scripts, delta updates, Update Module details, and the Mender version were not verified.",
+      "refs": [
+        "update"
+      ]
+    }
+  ],
+  "gates": {
+    "maxDrift": 0,
+    "maxHigh": 0
+  },
+  "implementations": [
+    {
+      "id": "self-hosted",
+      "label": "Self-managed Mender Server and embedded devices",
+      "description": "An example with Mender Server on a user-managed server and mender-auth and mender-update on Linux devices with A/B partitions. This is not a customer deployment. The server is not broken down into individual services beyond what was verified in official sources.",
+      "sources": [
+        {
+          "title": "Mender overview (introduction)",
+          "url": "https://docs.mender.io/overview/introduction"
+        },
+        {
+          "title": "Device authentication",
+          "url": "https://docs.mender.io/overview/device-authentication"
+        },
+        {
+          "title": "mendersoftware/mender-server",
+          "url": "https://github.com/mendersoftware/mender-server"
+        }
+      ],
+      "tiers": [
+        {
+          "id": "diagram",
+          "label": "Operator, server, and devices",
+          "z": 0,
+          "size": [
+            28,
+            11
+          ]
+        }
+      ],
+      "nodes": {
+        "md-operator": {
+          "label": "Operator",
+          "kind": "actor",
+          "tier": "diagram",
+          "x": 1,
+          "y": 5,
+          "realizes": [
+            "operator"
+          ],
+          "description": "Uses the management UI or API.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-mender.md#§7"
+            }
+          ]
+        },
+        "md-server": {
+          "label": "Mender Server",
+          "kind": "service",
+          "tier": "diagram",
+          "x": 8,
+          "y": 3,
+          "realizes": [
+            "gateway",
+            "deviceauth",
+            "deployments"
+          ],
+          "description": "Runs the management UI and API, device authentication, and deployment management.",
+          "management": {
+            "type": "customer",
+            "scope": "Customer operates the hosts, server deployment, database and upgrades."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-mender.md#§7"
+            }
+          ]
+        },
+        "md-store": {
+          "label": "Artifact storage",
+          "kind": "db",
+          "tier": "diagram",
+          "x": 8,
+          "y": 8,
+          "realizes": [
+            "artifacts"
+          ],
+          "description": "Stores Mender Artifacts. S3 compatibility is suggested; no product is confirmed.",
+          "management": {
+            "type": "customer",
+            "scope": "Customer operates the storage and backups."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-mender.md#§7"
+            }
+          ]
+        },
+        "md-auth": {
+          "label": "mender-auth",
+          "kind": "service",
+          "tier": "diagram",
+          "x": 16,
+          "y": 2,
+          "realizes": [
+            "auth"
+          ],
+          "description": "Authenticates the device and refreshes its JWT.",
+          "management": {
+            "type": "customer",
+            "scope": "Customer builds the image and configures the client."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-mender.md#§7"
+            }
+          ]
+        },
+        "md-update": {
+          "label": "mender-update",
+          "kind": "service",
+          "tier": "diagram",
+          "x": 16,
+          "y": 5.5,
+          "realizes": [
+            "update"
+          ],
+          "description": "Checks for updates, downloads them, and applies them on the device.",
+          "management": {
+            "type": "customer",
+            "scope": "Customer builds the image and configures the client."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-mender.md#§7"
+            }
+          ]
+        },
+        "md-parts": {
+          "label": "A/B partitions",
+          "kind": "db",
+          "tier": "diagram",
+          "x": 23,
+          "y": 4,
+          "realizes": [
+            "inactive",
+            "active"
+          ],
+          "description": "Two OS partitions, one running and one for the update.",
+          "management": {
+            "type": "customer",
+            "scope": "Customer defines the partition layout and bootloader integration."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-mender.md#§7"
+            }
+          ]
+        }
+      },
+      "links": [
+        {
+          "id": "md-ui",
+          "from": "md-operator",
+          "to": "md-server",
+          "label": "Register artifacts, create deployments, and approve devices",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-mender.md#§7"
+            }
+          ]
+        },
+        {
+          "id": "md-save",
+          "from": "md-server",
+          "to": "md-store",
+          "label": "Store and retrieve artifacts",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-mender.md#§7"
+            }
+          ]
+        },
+        {
+          "id": "md-authreq",
+          "from": "md-auth",
+          "to": "md-server",
+          "label": "Send a signed authentication request",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-mender.md#§7"
+            }
+          ]
+        },
+        {
+          "id": "md-token",
+          "from": "md-auth",
+          "to": "md-update",
+          "label": "Pass the JWT over D-Bus",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-mender.md#§7"
+            }
+          ]
+        },
+        {
+          "id": "md-poll",
+          "from": "md-update",
+          "to": "md-server",
+          "label": "Check for updates, retrieve the artifact, and report results",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-mender.md#§7"
+            }
+          ]
+        },
+        {
+          "id": "md-write",
+          "from": "md-update",
+          "to": "md-parts",
+          "label": "Write the inactive partition",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-mender.md#§7"
+            }
+          ]
+        }
+      ],
+      "groups": [
+        {
+          "kind": "datacenter",
+          "label": "Self-managed servers",
+          "provider": "onprem",
+          "tier": "diagram",
+          "nodes": [
+            "md-server",
+            "md-store"
+          ]
+        },
+        {
+          "kind": "datacenter",
+          "label": "Embedded device",
+          "provider": "onprem",
+          "tier": "diagram",
+          "nodes": [
+            "md-auth",
+            "md-update",
+            "md-parts"
+          ]
+        }
+      ],
+      "layout2d": {
+        "tiers": [
+          {
+            "id": "diagram",
+            "label": "Operator, server, and devices",
+            "z": 0,
+            "size": [
+              28,
+              11
+            ]
+          }
+        ],
+        "nodes": {
+          "md-operator": {
+            "tier": "diagram",
+            "x": 1,
+            "y": 5
+          },
+          "md-server": {
+            "tier": "diagram",
+            "x": 8,
+            "y": 3
+          },
+          "md-store": {
+            "tier": "diagram",
+            "x": 8,
+            "y": 8
+          },
+          "md-auth": {
+            "tier": "diagram",
+            "x": 16,
+            "y": 2
+          },
+          "md-update": {
+            "tier": "diagram",
+            "x": 16,
+            "y": 5.5
+          },
+          "md-parts": {
+            "tier": "diagram",
+            "x": 23,
+            "y": 4
+          }
+        },
+        "groups": [
+          {
+            "kind": "datacenter",
+            "label": "Self-managed servers",
+            "provider": "onprem",
+            "tier": "diagram",
+            "nodes": [
+              "md-server",
+              "md-store"
+            ]
+          },
+          {
+            "kind": "datacenter",
+            "label": "Embedded device",
+            "provider": "onprem",
+            "tier": "diagram",
+            "nodes": [
+              "md-auth",
+              "md-update",
+              "md-parts"
+            ]
+          }
+        ]
+      },
+      "layout3d": {
+        "tiers": [
+          {
+            "id": "clients",
+            "label": "Operator",
+            "z": 0,
+            "size": [
+              6,
+              11
+            ]
+          },
+          {
+            "id": "servers",
+            "label": "Server and devices",
+            "z": 0,
+            "origin": [
+              8,
+              0
+            ],
+            "size": [
+              20,
+              11
+            ]
+          }
+        ],
+        "nodes": {
+          "md-operator": {
+            "tier": "clients",
+            "x": 3,
+            "y": 5
+          },
+          "md-server": {
+            "tier": "servers",
+            "x": 2,
+            "y": 3
+          },
+          "md-store": {
+            "tier": "servers",
+            "x": 2,
+            "y": 8
+          },
+          "md-auth": {
+            "tier": "servers",
+            "x": 9,
+            "y": 2
+          },
+          "md-update": {
+            "tier": "servers",
+            "x": 9,
+            "y": 5.5
+          },
+          "md-parts": {
+            "tier": "servers",
+            "x": 16,
+            "y": 4
+          }
+        },
+        "groups": [
+          {
+            "kind": "datacenter",
+            "label": "Self-managed servers",
+            "provider": "onprem",
+            "tier": [
+              "servers"
+            ],
+            "nodes": [
+              "md-server",
+              "md-store"
+            ]
+          },
+          {
+            "kind": "datacenter",
+            "label": "Embedded device",
+            "provider": "onprem",
+            "tier": [
+              "servers"
+            ],
+            "nodes": [
+              "md-auth",
+              "md-update",
+              "md-parts"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

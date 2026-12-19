@@ -1,0 +1,674 @@
+{
+  "name": "Spark: Remote Shuffle with Celeborn",
+  "description": "Follow the storage, partition-by-partition retrieval, and recovery of Spark map output on separate workers.",
+  "parent": {
+    "model": "spark",
+    "node": "executor-a"
+  },
+  "reference": {
+    "objectives": [
+      "Distinguish Spark's built-in local shuffle, External Shuffle Service, and remote shuffle.",
+      "Follow control and data paths from placement through writes, reads, and release.",
+      "Understand worker replication, chunks, retries, and dynamic allocation requirements."
+    ],
+    "sources": [
+      {
+        "title": "Spark Dynamic Resource Allocation",
+        "url": "https://spark.apache.org/docs/4.0.0/job-scheduling.html#dynamic-resource-allocation"
+      },
+      {
+        "title": "Celeborn Architecture",
+        "url": "https://celeborn.apache.org/docs/latest/developers/overview/"
+      },
+      {
+        "title": "Celeborn ShuffleClient",
+        "url": "https://celeborn.apache.org/docs/latest/developers/shuffleclient/"
+      },
+      {
+        "title": "Celeborn Worker Storage",
+        "url": "https://celeborn.apache.org/docs/latest/developers/storage/"
+      },
+      {
+        "title": "Celeborn Fault Tolerance",
+        "url": "https://celeborn.apache.org/docs/latest/developers/faulttolerant/"
+      },
+      {
+        "title": "Apache Uniffle",
+        "url": "https://uniffle.apache.org/docs/intro/"
+      }
+    ]
+  },
+  "sources": [
+    "docs/reference-spark-celeborn-shuffle.md"
+  ],
+  "evidence": [
+    {
+      "type": "doc",
+      "ref": "docs/reference-spark-celeborn-shuffle.md#§1"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-spark-celeborn-shuffle.md#§6"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-spark-celeborn-shuffle.md#§7"
+    }
+  ],
+  "tiers": [
+    {
+      "id": "control",
+      "label": "Shuffle Control",
+      "z": 2,
+      "size": [
+        20,
+        4
+      ]
+    },
+    {
+      "id": "data",
+      "label": "Distributed Processing and Intermediate Data",
+      "z": 1,
+      "size": [
+        20,
+        4
+      ]
+    },
+    {
+      "id": "disk",
+      "label": "Worker Storage",
+      "z": 0,
+      "size": [
+        20,
+        4
+      ]
+    }
+  ],
+  "nodes": {
+    "lifecycle": {
+      "label": "Placement and Progress",
+      "kind": "service",
+      "tier": "control",
+      "x": 2,
+      "y": 1.5,
+      "description": "Manages shuffle registration, locations, successful attempts, and commits within the driver.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-spark-celeborn-shuffle.md#§2"
+        }
+      ]
+    },
+    "master": {
+      "label": "Workers and Slots",
+      "kind": "service",
+      "tier": "control",
+      "x": 9,
+      "y": 1.5,
+      "description": "Manages worker resources and determines placement on request. High availability can use Raft.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-spark-celeborn-shuffle.md#§2"
+        }
+      ]
+    },
+    "map": {
+      "label": "Map Tasks and Writes",
+      "kind": "worker",
+      "tier": "data",
+      "x": 2,
+      "y": 1.5,
+      "description": "Pushes partitioned intermediate data.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-spark-celeborn-shuffle.md#§3"
+        }
+      ]
+    },
+    "worker": {
+      "label": "Shuffle Worker",
+      "kind": "service",
+      "tier": "data",
+      "x": 9,
+      "y": 1.5,
+      "description": "Merges and stores incoming batches and handles read requests.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-spark-celeborn-shuffle.md#§3"
+        }
+      ]
+    },
+    "replica": {
+      "label": "Replica Worker",
+      "kind": "service",
+      "tier": "data",
+      "x": 14,
+      "y": 3,
+      "description": "A second worker receives batches when replication is enabled.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-spark-celeborn-shuffle.md#§3"
+        }
+      ]
+    },
+    "reduce": {
+      "label": "Reduce Tasks and Shuffle Reads",
+      "kind": "worker",
+      "tier": "data",
+      "x": 19,
+      "y": 1.5,
+      "description": "Gets file locations and reads the requested partition.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-spark-celeborn-shuffle.md#§4"
+        }
+      ]
+    },
+    "files": {
+      "label": "Partition Files and Chunk Index",
+      "kind": "db",
+      "tier": "disk",
+      "x": 9,
+      "y": 1.5,
+      "description": "Stores reducer partition data as chunks with an index.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-spark-celeborn-shuffle.md#§3"
+        }
+      ]
+    },
+    "fail": {
+      "label": "Retries and Placement Changes",
+      "kind": "service",
+      "tier": "control",
+      "x": 16,
+      "y": 1.5,
+      "description": "Uses Revive and replica failover. Returns an error when recovery is not possible.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-spark-celeborn-shuffle.md#§5"
+        }
+      ]
+    }
+  },
+  "links": [
+    {
+      "id": "register",
+      "from": "map",
+      "to": "lifecycle",
+      "label": "Register Shuffle",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-spark-celeborn-shuffle.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "allocate",
+      "from": "lifecycle",
+      "to": "master",
+      "label": "Request slots",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-spark-celeborn-shuffle.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "reserve",
+      "from": "lifecycle",
+      "to": "worker",
+      "label": "Reserve Worker Slots",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-spark-celeborn-shuffle.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "push",
+      "from": "map",
+      "to": "worker",
+      "label": "Push Partition Data",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-spark-celeborn-shuffle.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "replicate",
+      "from": "worker",
+      "to": "replica",
+      "label": "Replicate if Enabled",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-spark-celeborn-shuffle.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "store",
+      "from": "worker",
+      "to": "files",
+      "label": "Merge and Store",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-spark-celeborn-shuffle.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "commit",
+      "from": "lifecycle",
+      "to": "worker",
+      "label": "Commit Files After Mappers Finish",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-spark-celeborn-shuffle.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "location",
+      "from": "reduce",
+      "to": "lifecycle",
+      "label": "Get Read Locations",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-spark-celeborn-shuffle.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "fetch",
+      "from": "worker",
+      "to": "reduce",
+      "label": "Open Stream and Fetch Chunks",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-spark-celeborn-shuffle.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "retry",
+      "from": "worker",
+      "to": "fail",
+      "label": "Detect Failure",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-spark-celeborn-shuffle.md#§5"
+        }
+      ]
+    },
+    {
+      "id": "revive",
+      "from": "fail",
+      "to": "lifecycle",
+      "label": "Request New Placement",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-spark-celeborn-shuffle.md#§5"
+        }
+      ]
+    },
+    {
+      "id": "cleanup",
+      "from": "lifecycle",
+      "to": "master",
+      "label": "Release Shuffle",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-spark-celeborn-shuffle.md#§4"
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "shuffle",
+      "label": "From Registration to Reading and Release",
+      "steps": [
+        {
+          "links": [
+            "register",
+            "allocate",
+            "reserve"
+          ],
+          "note": "Register the shuffle on the first push and assign worker locations."
+        },
+        {
+          "links": [
+            "push",
+            "replicate",
+            "store"
+          ],
+          "note": "Send by partition and push to the peer if replication is enabled."
+        },
+        {
+          "links": [
+            "commit"
+          ],
+          "note": "When every map ID has reported completion, workers attempt to commit the files and report the outcome to LifecycleManager."
+        },
+        {
+          "links": [
+            "location",
+            "fetch"
+          ],
+          "note": "The reduce task looks up file locations and fetches chunks from worker streams."
+        },
+        {
+          "links": [
+            "cleanup"
+          ],
+          "note": "Release shuffle data that is no longer needed."
+        }
+      ]
+    },
+    {
+      "id": "failure",
+      "label": "Change Placement After Failure",
+      "steps": [
+        {
+          "links": [
+            "push",
+            "retry"
+          ],
+          "note": "Detect a write failure."
+        },
+        {
+          "links": [
+            "revive",
+            "reserve"
+          ],
+          "note": "Assign a location in a new epoch and continue pushing."
+        },
+        {
+          "links": [
+            "location",
+            "fetch"
+          ],
+          "note": "Read successful attempts and use batch IDs to discard duplicates."
+        }
+      ]
+    }
+  ],
+  "blocks": [
+    {
+      "id": "files",
+      "title": "Reduce Partition File (Illustrative)",
+      "note": "Stores batches for the same partition together. Chunk boundaries can differ on a replica.",
+      "lanes": [
+        {
+          "id": "batches",
+          "label": "Map Output",
+          "node": "map"
+        },
+        {
+          "id": "chunks",
+          "label": "Worker File",
+          "node": "files"
+        },
+        {
+          "id": "reader",
+          "label": "Read",
+          "node": "reduce"
+        }
+      ],
+      "items": {
+        "batches": [
+          {
+            "id": "a",
+            "label": "map A / batch 1",
+            "k": 0,
+            "note": "Batch from a successful attempt."
+          },
+          {
+            "id": "b",
+            "label": "map B / batch 1",
+            "k": 1,
+            "note": "For the same reducer partition."
+          }
+        ],
+        "chunks": [
+          {
+            "id": "c",
+            "label": "chunk 0",
+            "k": 0,
+            "note": "Store starting offsets in the index."
+          },
+          {
+            "id": "d",
+            "label": "chunk 1",
+            "k": 1,
+            "note": "Do not match replica content by chunk number alone."
+          }
+        ],
+        "reader": [
+          {
+            "id": "r",
+            "label": "Fetch Chunk",
+            "k": 0,
+            "note": "Check the successful attempt and batch IDs at read time."
+          }
+        ]
+      }
+    }
+  ],
+  "implementations": [
+    {
+      "id": "standalone-celeborn",
+      "label": "Spark Standalone and Independent Celeborn Cluster",
+      "description": "Representative deployment with Spark executors and Celeborn workers on separate self-managed hosts and replication between workers enabled.",
+      "sources": [
+        {
+          "title": "Celeborn Spark configuration",
+          "url": "https://celeborn.apache.org/docs/latest/deploy/"
+        },
+        {
+          "title": "Spark Standalone Mode",
+          "url": "https://spark.apache.org/docs/4.0.0/spark-standalone.html"
+        }
+      ],
+      "tiers": [
+        {
+          "id": "platform",
+          "label": "Self-Managed Environment",
+          "z": 0,
+          "size": [
+            24,
+            10
+          ]
+        }
+      ],
+      "groups": [
+        {
+          "kind": "datacenter",
+          "label": "Self-managed servers",
+          "provider": "onprem",
+          "tier": [
+            "platform"
+          ],
+          "nodes": [
+            "ex-driver",
+            "ex-map",
+            "ex-reduce",
+            "ex-master",
+            "ex-worker",
+            "ex-replica",
+            "ex-files"
+          ]
+        },
+        {
+          "kind": "cluster",
+          "label": "Spark Standalone",
+          "tier": [
+            "platform"
+          ],
+          "nodes": [
+            "ex-driver",
+            "ex-map",
+            "ex-reduce"
+          ]
+        },
+        {
+          "kind": "cluster",
+          "label": "Independent Celeborn Cluster",
+          "tier": [
+            "platform"
+          ],
+          "nodes": [
+            "ex-master",
+            "ex-worker",
+            "ex-replica",
+            "ex-files"
+          ]
+        }
+      ],
+      "nodes": {
+        "ex-driver": {
+          "label": "Driver and LifecycleManager",
+          "kind": "service",
+          "tier": "platform",
+          "x": 4,
+          "y": 2,
+          "realizes": [
+            "lifecycle",
+            "fail"
+          ],
+          "description": "Manages shuffle registration and placement within the Spark driver.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-spark-celeborn-shuffle.md#§7"
+            }
+          ]
+        },
+        "ex-map": {
+          "label": "Executor Map Task",
+          "kind": "worker",
+          "tier": "platform",
+          "x": 4,
+          "y": 6,
+          "realizes": [
+            "map"
+          ],
+          "description": "Sends partition data with the Celeborn client.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-spark-celeborn-shuffle.md#§7"
+            }
+          ]
+        },
+        "ex-reduce": {
+          "label": "Executor Reduce Task",
+          "kind": "worker",
+          "tier": "platform",
+          "x": 9,
+          "y": 6,
+          "realizes": [
+            "reduce"
+          ],
+          "description": "Fetches chunks with the Celeborn client.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-spark-celeborn-shuffle.md#§7"
+            }
+          ]
+        },
+        "ex-master": {
+          "label": "Celeborn Master",
+          "kind": "service",
+          "tier": "platform",
+          "x": 15,
+          "y": 2,
+          "realizes": [
+            "master"
+          ],
+          "description": "Manages worker resources and slot allocations.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-spark-celeborn-shuffle.md#§7"
+            }
+          ]
+        },
+        "ex-worker": {
+          "label": "Celeborn Worker",
+          "kind": "service",
+          "tier": "platform",
+          "x": 15,
+          "y": 6,
+          "realizes": [
+            "worker"
+          ],
+          "description": "Receives partition batches and writes them to files.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-spark-celeborn-shuffle.md#§7"
+            }
+          ]
+        },
+        "ex-replica": {
+          "label": "Replica Celeborn Worker",
+          "kind": "service",
+          "tier": "platform",
+          "x": 21,
+          "y": 6,
+          "realizes": [
+            "replica"
+          ],
+          "description": "Peer used when replication is enabled.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-spark-celeborn-shuffle.md#§7"
+            }
+          ]
+        },
+        "ex-files": {
+          "label": "Worker Local Disk",
+          "kind": "db",
+          "tier": "platform",
+          "x": 21,
+          "y": 9,
+          "realizes": [
+            "files"
+          ],
+          "description": "Temporarily stores partition files.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-spark-celeborn-shuffle.md#§7"
+            }
+          ]
+        }
+      },
+      "links": []
+    }
+  ]
+}

@@ -1,0 +1,845 @@
+{
+  "name": "ClickHouse: Distributed tables and cross-shard queries",
+  "description": "Traces how a Distributed table routes SELECT and INSERT to each shard according to the cluster definition, aggregates the results, and selects replicas.",
+  "parent": {
+    "model": "clickhouse",
+    "node": "distributed"
+  },
+  "reference": {
+    "objectives": [
+      "Explain that a Distributed table stores no data itself and uses shards through the cluster definition.",
+      "Follow the example's parallel queries to all shards and see how shards can perform partial aggregation.",
+      "Explain the sharding key, shard weights, and background sending for INSERT.",
+      "Distinguish how internal_replication and replica selection (load_balancing) take effect in combination with replicated tables."
+    ],
+    "sources": [
+      {
+        "title": "ClickHouse Distributed table engine",
+        "url": "https://clickhouse.com/docs/engines/table-engines/special/distributed"
+      },
+      {
+        "title": "ClickHouse horizontal scaling (example shard configuration)",
+        "url": "https://clickhouse.com/docs/architecture/horizontal-scaling"
+      },
+      {
+        "title": "ClickHouse replication (shard and replica configuration example)",
+        "url": "https://clickhouse.com/docs/architecture/replication"
+      }
+    ]
+  },
+  "sources": [
+    "docs/reference-clickhouse-distributed-query.md"
+  ],
+  "evidence": [
+    {
+      "type": "doc",
+      "ref": "docs/reference-clickhouse-distributed-query.md#§1"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-clickhouse-distributed-query.md#§2"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-clickhouse-distributed-query.md#§3"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-clickhouse-distributed-query.md#§4"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-clickhouse-distributed-query.md#§5"
+    }
+  ],
+  "tiers": [
+    {
+      "id": "entry",
+      "label": "Server hosting the Distributed table",
+      "z": 1,
+      "size": [
+        22,
+        7
+      ]
+    },
+    {
+      "id": "shards",
+      "label": "Shards",
+      "z": 0,
+      "size": [
+        22,
+        8
+      ]
+    }
+  ],
+  "nodes": {
+    "client": {
+      "label": "SQL client",
+      "kind": "client",
+      "tier": "entry",
+      "x": 1,
+      "y": 3,
+      "description": "Sends SELECT or INSERT to the Distributed table.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-clickhouse-distributed-query.md#§3"
+        }
+      ]
+    },
+    "distributed": {
+      "label": "Distributed table",
+      "kind": "service",
+      "tier": "entry",
+      "x": 7,
+      "y": 3,
+      "replicas": 2,
+      "description": "Stores no data; points to each shard's table by cluster name and table name.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-clickhouse-distributed-query.md#§2"
+        }
+      ]
+    },
+    "cluster-config": {
+      "label": "Cluster definition in remote_servers",
+      "kind": "policy",
+      "tier": "entry",
+      "x": 13,
+      "y": 1,
+      "replicas": 2,
+      "description": "Configuration holding shard and replica hosts, ports, weights, and so on.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-clickhouse-distributed-query.md#§2"
+        }
+      ]
+    },
+    "aggregate": {
+      "label": "Result aggregation",
+      "kind": "worker",
+      "tier": "entry",
+      "x": 13,
+      "y": 5,
+      "replicas": 2,
+      "description": "Combines each shard's results or intermediate aggregation states.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-clickhouse-distributed-query.md#§3"
+        }
+      ]
+    },
+    "send-queue": {
+      "label": "Local data pending send",
+      "kind": "queue",
+      "tier": "entry",
+      "x": 18,
+      "y": 3,
+      "replicas": 2,
+      "description": "In background mode, INSERT blocks are written to a queue on the initiating server's local disk.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-clickhouse-distributed-query.md#§4"
+        }
+      ]
+    },
+    "shard-1": {
+      "label": "Shard 1 replicas",
+      "kind": "db",
+      "tier": "shards",
+      "x": 7,
+      "y": 1.5,
+      "replicas": 2,
+      "description": "One or more servers replicating the same shard's data. The read shown here selects one.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-clickhouse-distributed-query.md#§3"
+        }
+      ]
+    },
+    "shard-2": {
+      "label": "Shard 2 replicas",
+      "kind": "db",
+      "tier": "shards",
+      "x": 7,
+      "y": 5.5,
+      "replicas": 2,
+      "description": "A shard holding different data.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-clickhouse-distributed-query.md#§3"
+        }
+      ]
+    }
+  },
+  "links": [
+    {
+      "id": "query",
+      "from": "client",
+      "to": "distributed",
+      "label": "Send SELECT / INSERT",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-clickhouse-distributed-query.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "topology",
+      "from": "cluster-config",
+      "to": "distributed",
+      "label": "Determine destination shards",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-clickhouse-distributed-query.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "fan-1",
+      "from": "distributed",
+      "to": "shard-1",
+      "label": "Select one replica and query it",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-clickhouse-distributed-query.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "fan-2",
+      "from": "distributed",
+      "to": "shard-2",
+      "label": "Select one replica and query it",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-clickhouse-distributed-query.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "partial-1",
+      "from": "shard-1",
+      "to": "aggregate",
+      "label": "Return results or aggregation states",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-clickhouse-distributed-query.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "partial-2",
+      "from": "shard-2",
+      "to": "aggregate",
+      "label": "Return results or aggregation states",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-clickhouse-distributed-query.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "answer",
+      "from": "aggregate",
+      "to": "client",
+      "label": "Return results",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-clickhouse-distributed-query.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "stage",
+      "from": "distributed",
+      "to": "send-queue",
+      "label": "Write INSERT locally",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-clickhouse-distributed-query.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "ship-1",
+      "from": "send-queue",
+      "to": "shard-1",
+      "label": "Send according to sharding key and weights",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-clickhouse-distributed-query.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "ship-2",
+      "from": "send-queue",
+      "to": "shard-2",
+      "label": "Send according to sharding key and weights",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-clickhouse-distributed-query.md#§4"
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "select-all",
+      "label": "Read all shards",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-clickhouse-distributed-query.md#§3"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "query",
+            "topology"
+          ],
+          "note": "The Distributed table determines the destination shards from the cluster definition."
+        },
+        {
+          "links": [
+            "fan-1",
+            "fan-2"
+          ],
+          "note": "This example queries the selected shards in parallel using one replica per shard. If a connection fails, the next replica is tried."
+        },
+        {
+          "links": [
+            "partial-1",
+            "partial-2",
+            "answer"
+          ],
+          "note": "Shards send results or intermediate aggregate states to the initiating server. With partial aggregation, that server merges the states and returns the final results to the client."
+        }
+      ]
+    },
+    {
+      "id": "insert-sharded",
+      "label": "Write by sharding key",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-clickhouse-distributed-query.md#§4"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "query",
+            "stage"
+          ],
+          "note": "With default background sending, blocks are first written to the initiating server's disk. Destination writes have not completed at this stage."
+        },
+        {
+          "links": [
+            "ship-1",
+            "ship-2"
+          ],
+          "note": "Sends blocks in the background to the corresponding shards, based on the sharding key and shard weights."
+        }
+      ]
+    }
+  ],
+  "requirements": [
+    {
+      "id": "BR-01",
+      "kind": "usecase",
+      "title": "Read all shards as one table",
+      "text": "The example reads all shards in parallel. Settings and query predicates can let the engine skip unneeded shards.",
+      "scenario": "select-all",
+      "links": [
+        "fan-1",
+        "fan-2",
+        "answer"
+      ],
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-clickhouse-distributed-query.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "BR-02",
+      "kind": "rule",
+      "title": "Writes to replicated tables go to only one replica",
+      "text": "If each shard's table is Replicated*MergeTree, set internal_replication to true and send writes to only one healthy replica.",
+      "links": [
+        "ship-1",
+        "ship-2"
+      ],
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-clickhouse-distributed-query.md#§5"
+        }
+      ]
+    }
+  ],
+  "unknowns": [
+    {
+      "id": "UNK-01",
+      "text": "The actual shard count, weights, sharding key, and pending-send backlog have not been verified.",
+      "refs": [
+        "distributed",
+        "shard-1",
+        "shard-2",
+        "send-queue"
+      ]
+    },
+    {
+      "id": "UNK-02",
+      "text": "The detailed conditions under which partial aggregation applies on remote shards have not been verified within the scope of the official documentation.",
+      "refs": [
+        "partial-1",
+        "partial-2"
+      ]
+    }
+  ],
+  "gates": {
+    "maxDrift": 0,
+    "maxHigh": 0
+  },
+  "implementations": [
+    {
+      "id": "self-managed",
+      "label": "Self-managed (Server and Keeper, 2 shards × 2 replicas per shard)",
+      "description": "A representative example in which the user operates the Server hosting the Distributed table, each shard's replicas, and Keeper on Linux hosts.",
+      "sources": [
+        {
+          "title": "ClickHouse horizontal scaling (example shard configuration)",
+          "url": "https://clickhouse.com/docs/architecture/horizontal-scaling"
+        },
+        {
+          "title": "ClickHouse replication (shard and replica configuration example)",
+          "url": "https://clickhouse.com/docs/architecture/replication"
+        },
+        {
+          "title": "ClickHouse Distributed table engine",
+          "url": "https://clickhouse.com/docs/engines/table-engines/special/distributed"
+        }
+      ],
+      "tiers": [
+        {
+          "id": "access",
+          "label": "Client",
+          "z": 0,
+          "origin": [
+            -6,
+            0
+          ],
+          "size": [
+            4,
+            7
+          ]
+        },
+        {
+          "id": "servers",
+          "label": "ClickHouse Server hosts",
+          "z": 1,
+          "size": [
+            22,
+            8
+          ]
+        },
+        {
+          "id": "keeperhosts",
+          "label": "ClickHouse Keeper hosts",
+          "z": 0,
+          "size": [
+            22,
+            4
+          ]
+        }
+      ],
+      "groups": [
+        {
+          "kind": "datacenter",
+          "label": "Self-managed servers",
+          "provider": "onprem",
+          "tier": [
+            "servers",
+            "keeperhosts"
+          ],
+          "nodes": [
+            "sd-distributed",
+            "sd-config",
+            "sd-aggregate",
+            "sd-queue",
+            "sd-shard1",
+            "sd-shard2",
+            "sd-keeper"
+          ]
+        },
+        {
+          "kind": "nodegroup",
+          "label": "Self-managed cluster",
+          "tier": [
+            "servers",
+            "keeperhosts"
+          ],
+          "nodes": [
+            "sd-distributed",
+            "sd-config",
+            "sd-aggregate",
+            "sd-queue",
+            "sd-shard1",
+            "sd-shard2",
+            "sd-keeper"
+          ]
+        }
+      ],
+      "nodes": {
+        "sd-client": {
+          "label": "clickhouse-client",
+          "kind": "client",
+          "tier": "access",
+          "x": 1,
+          "y": 3,
+          "realizes": [
+            "client"
+          ],
+          "description": "Sends SQL to the host with the Distributed table.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-clickhouse-distributed-query.md#§6"
+            }
+          ]
+        },
+        "sd-distributed": {
+          "label": "Distributed engine table",
+          "kind": "service",
+          "tier": "servers",
+          "x": 2,
+          "y": 3,
+          "realizes": [
+            "distributed"
+          ],
+          "description": "Points to each shard's table by specifying the cluster name.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-clickhouse-distributed-query.md#§6"
+            }
+          ]
+        },
+        "sd-config": {
+          "label": "Configuration file (remote_servers)",
+          "kind": "policy",
+          "tier": "servers",
+          "x": 8,
+          "y": 0.5,
+          "realizes": [
+            "cluster-config"
+          ],
+          "description": "Lists the host and TCP port of each shard's replicas.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-clickhouse-distributed-query.md#§6"
+            }
+          ]
+        },
+        "sd-aggregate": {
+          "label": "Aggregation on the same Server",
+          "kind": "worker",
+          "tier": "servers",
+          "x": 8,
+          "y": 6.5,
+          "realizes": [
+            "aggregate"
+          ],
+          "description": "Combines each shard's results or intermediate aggregation states.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-clickhouse-distributed-query.md#§6"
+            }
+          ]
+        },
+        "sd-queue": {
+          "label": "Pending sends on local disk",
+          "kind": "file",
+          "tier": "servers",
+          "x": 2,
+          "y": 6.5,
+          "realizes": [
+            "send-queue"
+          ],
+          "description": "With background sending, unsent INSERT blocks are stored on the initiating server's disk.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-clickhouse-distributed-query.md#§6"
+            }
+          ]
+        },
+        "sd-shard1": {
+          "label": "Shard 1 ReplicatedMergeTree (2 replicas)",
+          "kind": "db",
+          "tier": "servers",
+          "x": 14,
+          "y": 2,
+          "realizes": [
+            "shard-1"
+          ],
+          "description": "Sets internal_replication to true and sends writes to only one replica.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-clickhouse-distributed-query.md#§6"
+            }
+          ]
+        },
+        "sd-shard2": {
+          "label": "Shard 2 ReplicatedMergeTree (2 replicas)",
+          "kind": "db",
+          "tier": "servers",
+          "x": 14,
+          "y": 5.5,
+          "realizes": [
+            "shard-2"
+          ],
+          "description": "Holds data different from shard 1.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-clickhouse-distributed-query.md#§6"
+            }
+          ]
+        },
+        "sd-keeper": {
+          "label": "ClickHouse Keeper (3 nodes)",
+          "kind": "catalog",
+          "tier": "keeperhosts",
+          "x": 14,
+          "y": 1.5,
+          "description": "Coordinates replication among each shard's replicas.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-clickhouse-distributed-query.md#§6"
+            }
+          ]
+        }
+      },
+      "links": [
+        {
+          "id": "sd-replicate",
+          "from": "sd-shard1",
+          "to": "sd-keeper",
+          "label": "Replication coordination"
+        }
+      ],
+      "layout2d": {
+        "tiers": [
+          {
+            "id": "diagram",
+            "label": "Distributed table and shards",
+            "z": 0,
+            "size": [
+              31,
+              19
+            ]
+          }
+        ],
+        "nodes": {
+          "sd-client": {
+            "tier": "diagram",
+            "x": 1,
+            "y": 7
+          },
+          "sd-distributed": {
+            "tier": "diagram",
+            "x": 10,
+            "y": 7
+          },
+          "sd-config": {
+            "tier": "diagram",
+            "x": 10,
+            "y": 2.5
+          },
+          "sd-aggregate": {
+            "tier": "diagram",
+            "x": 18,
+            "y": 7
+          },
+          "sd-queue": {
+            "tier": "diagram",
+            "x": 10,
+            "y": 12
+          },
+          "sd-shard1": {
+            "tier": "diagram",
+            "x": 26,
+            "y": 4
+          },
+          "sd-shard2": {
+            "tier": "diagram",
+            "x": 26,
+            "y": 10
+          },
+          "sd-keeper": {
+            "tier": "diagram",
+            "x": 26,
+            "y": 16
+          }
+        },
+        "groups": [
+          {
+            "kind": "datacenter",
+            "label": "Self-managed servers",
+            "provider": "onprem",
+            "tier": "diagram",
+            "x0": 5.1,
+            "y0": -0.7,
+            "x1": 31,
+            "y1": 19,
+            "nodes": [
+              "sd-distributed",
+              "sd-config",
+              "sd-aggregate",
+              "sd-queue",
+              "sd-shard1",
+              "sd-shard2",
+              "sd-keeper"
+            ]
+          },
+          {
+            "kind": "nodegroup",
+            "label": "ClickHouse Server hosts",
+            "tier": "diagram",
+            "x0": 6.2,
+            "y0": 0.4,
+            "x1": 30,
+            "y1": 14,
+            "nodes": [
+              "sd-distributed",
+              "sd-config",
+              "sd-aggregate",
+              "sd-queue",
+              "sd-shard1",
+              "sd-shard2"
+            ]
+          }
+        ]
+      },
+      "layout3d": {
+        "tiers": [
+          {
+            "id": "diagram",
+            "label": "Distributed table and shards",
+            "z": 0,
+            "size": [
+              24,
+              15
+            ]
+          }
+        ],
+        "nodes": {
+          "sd-client": {
+            "tier": "diagram",
+            "x": 0,
+            "y": 5.5
+          },
+          "sd-distributed": {
+            "tier": "diagram",
+            "x": 7,
+            "y": 5.5
+          },
+          "sd-config": {
+            "tier": "diagram",
+            "x": 7,
+            "y": 2
+          },
+          "sd-aggregate": {
+            "tier": "diagram",
+            "x": 14,
+            "y": 5.5
+          },
+          "sd-queue": {
+            "tier": "diagram",
+            "x": 7,
+            "y": 9
+          },
+          "sd-shard1": {
+            "tier": "diagram",
+            "x": 21,
+            "y": 3
+          },
+          "sd-shard2": {
+            "tier": "diagram",
+            "x": 21,
+            "y": 8
+          },
+          "sd-keeper": {
+            "tier": "diagram",
+            "x": 21,
+            "y": 12
+          }
+        },
+        "groups": [
+          {
+            "kind": "datacenter",
+            "label": "Self-managed servers",
+            "provider": "onprem",
+            "tier": "diagram",
+            "x0": 3.7,
+            "y0": -0.5,
+            "x1": 23.7,
+            "y1": 14.7,
+            "nodes": [
+              "sd-distributed",
+              "sd-config",
+              "sd-aggregate",
+              "sd-queue",
+              "sd-shard1",
+              "sd-shard2",
+              "sd-keeper"
+            ]
+          },
+          {
+            "kind": "nodegroup",
+            "label": "ClickHouse Server hosts",
+            "tier": "diagram",
+            "x0": 4.6,
+            "y0": 0.3,
+            "x1": 22.7,
+            "y1": 10.6,
+            "nodes": [
+              "sd-distributed",
+              "sd-config",
+              "sd-aggregate",
+              "sd-queue",
+              "sd-shard1",
+              "sd-shard2"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

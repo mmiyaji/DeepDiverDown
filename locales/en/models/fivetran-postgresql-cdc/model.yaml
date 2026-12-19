@@ -1,0 +1,822 @@
+{
+  "name": "Fivetran: Initial Sync and PostgreSQL WAL",
+  "description": "From ingesting history in the initial sync and reading changes through logical replication to advancing to the next sync.",
+  "parent": {
+    "model": "fivetran",
+    "node": "incremental"
+  },
+  "reference": {
+    "objectives": [
+      "Distinguish the initial sync, which reads history, from incremental syncs, which read the change log.",
+      "Distinguish the roles of the publication, the replication slot, and the cursor.",
+      "Explain the relationship between WAL retention and resyncs when syncing stops."
+    ],
+    "sources": [
+      {
+        "title": "Sync Overview",
+        "url": "https://fivetran.com/docs/core-concepts/syncoverview"
+      },
+      {
+        "title": "Fivetran Glossary",
+        "url": "https://fivetran.com/docs/getting-started/glossary#cursor"
+      },
+      {
+        "title": "Fivetran PostgreSQL Connector",
+        "url": "https://fivetran.com/docs/connectors/databases/postgresql"
+      },
+      {
+        "title": "PostgreSQL Connector Setup Guide",
+        "url": "https://fivetran.com/docs/connectors/databases/postgresql/setup-guide"
+      },
+      {
+        "title": "Amazon RDS for PostgreSQL · Logical replication",
+        "url": "https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/PostgreSQL.Concepts.General.FeatureSupport.LogicalReplication.html"
+      }
+    ]
+  },
+  "sources": [
+    "docs/reference-fivetran-postgresql-cdc.md"
+  ],
+  "evidence": [
+    {
+      "type": "doc",
+      "ref": "docs/reference-fivetran-postgresql-cdc.md#§1"
+    }
+  ],
+  "tiers": [
+    {
+      "id": "flow",
+      "label": "Syncing History and Updates",
+      "z": 0,
+      "size": [
+        26,
+        12
+      ]
+    }
+  ],
+  "nodes": {
+    "source": {
+      "label": "Source Table",
+      "kind": "table",
+      "tier": "flow",
+      "x": 3,
+      "y": 3,
+      "description": "Reads existing rows during the initial sync. The example uses an orders table with a primary key.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-fivetran-postgresql-cdc.md#§1"
+        }
+      ]
+    },
+    "log": {
+      "label": "Change Log and Retained Position",
+      "kind": "queue",
+      "tier": "flow",
+      "x": 3,
+      "y": 8,
+      "description": "Entry point for capturing changes to the selected tables. The log's retained position is managed on the source.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-fivetran-postgresql-cdc.md#§2"
+        }
+      ]
+    },
+    "initial": {
+      "label": "Initial Sync",
+      "kind": "worker",
+      "tier": "flow",
+      "x": 11,
+      "y": 3,
+      "description": "Extracts existing history and loads it progressively into the destination.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-fivetran-postgresql-cdc.md#§1"
+        }
+      ]
+    },
+    "incremental": {
+      "label": "Incremental Sync",
+      "kind": "worker",
+      "tier": "flow",
+      "x": 11,
+      "y": 8,
+      "description": "After the initial sync, reads updates using the progress position.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-fivetran-postgresql-cdc.md#§2"
+        }
+      ]
+    },
+    "cursor": {
+      "label": "Sync Progress Position",
+      "kind": "db",
+      "tier": "flow",
+      "x": 18,
+      "y": 8,
+      "description": "A logical progress marker for where the next sync starts. Its internal storage and its correspondence to a physical WAL LSN or logical slot position are unverified.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-fivetran-postgresql-cdc.md#§3"
+        }
+      ]
+    },
+    "target": {
+      "label": "Destination Table",
+      "kind": "table",
+      "tier": "flow",
+      "x": 22,
+      "y": 3,
+      "description": "Stores the rows read during the initial sync and applies inserts and updates using the primary key. In this example, deletes captured through Logical Replication are marked as soft deletes.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-fivetran-postgresql-cdc.md#§3"
+        }
+      ]
+    }
+  },
+  "links": [
+    {
+      "id": "historical-read",
+      "from": "source",
+      "to": "initial",
+      "label": "Pass existing rows from selected tables",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-fivetran-postgresql-cdc.md#§1"
+        }
+      ]
+    },
+    {
+      "id": "initial-load",
+      "from": "initial",
+      "to": "target",
+      "label": "Load history",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-fivetran-postgresql-cdc.md#§1"
+        }
+      ]
+    },
+    {
+      "id": "read-changes",
+      "from": "log",
+      "to": "incremental",
+      "label": "Pass changes from selected tables",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-fivetran-postgresql-cdc.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "change-load",
+      "from": "incremental",
+      "to": "target",
+      "label": "Apply inserts, updates, and deletes",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-fivetran-postgresql-cdc.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "remember",
+      "from": "incremental",
+      "to": "cursor",
+      "label": "Record sync progress",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-fivetran-postgresql-cdc.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "resume",
+      "from": "cursor",
+      "to": "incremental",
+      "label": "Determine next read start position",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-fivetran-postgresql-cdc.md#§3"
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "initial-to-cdc",
+      "label": "From History Load to Incremental Changes",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-fivetran-postgresql-cdc.md#§4"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "historical-read",
+            "initial-load"
+          ],
+          "note": "Run the initial sync of the selected tables."
+        },
+        {
+          "links": [
+            "read-changes",
+            "change-load"
+          ],
+          "note": "Read the changes and apply them to the destination."
+        },
+        {
+          "links": [
+            "remember",
+            "resume"
+          ],
+          "note": "Carry over the start position for the next sync."
+        }
+      ]
+    }
+  ],
+  "unknowns": [
+    {
+      "id": "UNK-01",
+      "text": "Where the cursor is stored, commit ordering, and the precise boundaries of retries on failure are unconfirmed in official documentation.",
+      "refs": [
+        "cursor",
+        "remember"
+      ]
+    },
+    {
+      "id": "UNK-02",
+      "text": "WAL retention monitoring thresholds appropriate to actual load and network configuration are unconfirmed.",
+      "refs": [
+        "log",
+        "read-changes"
+      ]
+    }
+  ],
+  "gates": {
+    "maxDrift": 0,
+    "maxHigh": 0
+  },
+  "implementations": [
+    {
+      "id": "postgres-snowflake",
+      "label": "Sync logical changes derived from RDS for PostgreSQL WAL to Snowflake",
+      "description": "Example configuration using Amazon RDS for PostgreSQL logical replication, in which Fivetran SaaS loads the history and changes of an orders table into Snowflake.",
+      "sources": [
+        {
+          "title": "Fivetran PostgreSQL Connector",
+          "url": "https://fivetran.com/docs/connectors/databases/postgresql"
+        },
+        {
+          "title": "PostgreSQL Connector Setup Guide",
+          "url": "https://fivetran.com/docs/connectors/databases/postgresql/setup-guide"
+        },
+        {
+          "title": "Amazon RDS for PostgreSQL · Logical replication",
+          "url": "https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/PostgreSQL.Concepts.General.FeatureSupport.LogicalReplication.html"
+        },
+        {
+          "title": "Sync Overview",
+          "url": "https://fivetran.com/docs/core-concepts/syncoverview"
+        },
+        {
+          "title": "Fivetran Glossary",
+          "url": "https://fivetran.com/docs/getting-started/glossary#cursor"
+        },
+        {
+          "title": "Snowflake Destination Setup Guide",
+          "url": "https://fivetran.com/docs/destinations/snowflake/setup-guide"
+        }
+      ],
+      "tiers": [
+        {
+          "id": "aws",
+          "label": "Customer AWS account",
+          "z": 0,
+          "origin": [
+            0,
+            0
+          ],
+          "size": [
+            8,
+            8
+          ]
+        },
+        {
+          "id": "fivetran",
+          "label": "Fivetran Sync Processing",
+          "z": 0,
+          "origin": [
+            12,
+            0
+          ],
+          "size": [
+            9,
+            8
+          ]
+        },
+        {
+          "id": "snowflake",
+          "label": "Snowflake Compute and Storage",
+          "z": 0,
+          "origin": [
+            25,
+            0
+          ],
+          "size": [
+            8,
+            8
+          ]
+        }
+      ],
+      "nodes": {
+        "cdc-rds": {
+          "label": "Amazon RDS for PostgreSQL",
+          "kind": "db",
+          "svc": "rds",
+          "tier": "aws",
+          "x": 3.3,
+          "y": 2,
+          "realizes": [
+            "source"
+          ],
+          "description": "Places an orders table with a primary key on the primary instance. Configures TLS, a PostgreSQL user for Fivetran, and SELECT privileges on the table.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the underlying infrastructure; the customer configures parameters, TLS, allowed connection sources, and privileges."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-fivetran-postgresql-cdc.md#§5"
+            }
+          ]
+        },
+        "cdc-wal": {
+          "label": "WAL & Logical Slot",
+          "kind": "queue",
+          "provider": "aws",
+          "tier": "aws",
+          "x": 3.3,
+          "y": 6,
+          "realizes": [
+            "log"
+          ],
+          "description": "The publication determines the scope of tables and operations published. RDS retains the WAL needed by the logical slot and delivers changes decoded with pgoutput to Fivetran.",
+          "management": {
+            "type": "customer",
+            "scope": "The customer configures logical replication and the pgoutput slot, and monitors WAL retention volume."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-fivetran-postgresql-cdc.md#§5"
+            }
+          ]
+        },
+        "cdc-connection": {
+          "label": "Fivetran PostgreSQL Connection",
+          "kind": "worker",
+          "svc": "fivetran:platform",
+          "tier": "fivetran",
+          "x": 4,
+          "y": 2,
+          "realizes": [
+            "initial",
+            "incremental"
+          ],
+          "description": "Fivetran SaaS connects to RDS over TLS. It reads existing rows initially, then reads changes through logical replication.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-fivetran-postgresql-cdc.md#§5"
+            }
+          ]
+        },
+        "cdc-cursor": {
+          "label": "Connection Progress Position",
+          "kind": "db",
+          "provider": "fivetran",
+          "tier": "fivetran",
+          "x": 4,
+          "y": 6,
+          "realizes": [
+            "cursor"
+          ],
+          "description": "Logical progress for where the next sync begins. Its correspondence to a physical WAL LSN or slot position, and its internal storage location, are unverified.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-fivetran-postgresql-cdc.md#§5"
+            }
+          ]
+        },
+        "cdc-compute": {
+          "label": "Snowflake Warehouse",
+          "kind": "service",
+          "svc": "snowflake:warehouse",
+          "tier": "snowflake",
+          "x": 3.5,
+          "y": 2,
+          "description": "A dedicated service user authenticates with a key pair and uses the configured role and warehouse.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-fivetran-postgresql-cdc.md#§5"
+            }
+          ]
+        },
+        "cdc-table": {
+          "label": "Destination Orders Table",
+          "kind": "table",
+          "provider": "snowflake",
+          "tier": "snowflake",
+          "x": 3.5,
+          "y": 6,
+          "realizes": [
+            "target"
+          ],
+          "description": "Include every primary-key column in the publication and grant the Fivetran user read access to each. In the destination, rows are matched by primary key. In this example's soft delete mode, deletes captured through Logical Replication are indicated by _fivetran_deleted = TRUE.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-fivetran-postgresql-cdc.md#§5"
+            }
+          ]
+        }
+      },
+      "links": [
+        {
+          "id": "cdc-connect",
+          "from": "cdc-connection",
+          "to": "cdc-rds",
+          "label": "TLS connection as PostgreSQL user",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-fivetran-postgresql-cdc.md#§5"
+            }
+          ]
+        },
+        {
+          "id": "cdc-read-history",
+          "from": "cdc-rds",
+          "to": "cdc-connection",
+          "label": "Pass existing rows initially",
+          "realizes": [
+            "historical-read"
+          ],
+          "replace": true,
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-fivetran-postgresql-cdc.md#§5"
+            }
+          ]
+        },
+        {
+          "id": "cdc-read-wal",
+          "from": "cdc-wal",
+          "to": "cdc-connection",
+          "label": "Pass pgoutput changes",
+          "realizes": [
+            "read-changes"
+          ],
+          "replace": true,
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-fivetran-postgresql-cdc.md#§5"
+            }
+          ]
+        },
+        {
+          "id": "cdc-record-cursor",
+          "from": "cdc-connection",
+          "to": "cdc-cursor",
+          "label": "Record sync progress",
+          "realizes": [
+            "remember"
+          ],
+          "replace": true,
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-fivetran-postgresql-cdc.md#§5"
+            }
+          ]
+        },
+        {
+          "id": "cdc-resume-read",
+          "from": "cdc-cursor",
+          "to": "cdc-connection",
+          "label": "Pass next read start position",
+          "realizes": [
+            "resume"
+          ],
+          "replace": true,
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-fivetran-postgresql-cdc.md#§5"
+            }
+          ]
+        },
+        {
+          "id": "cdc-load",
+          "from": "cdc-connection",
+          "to": "cdc-compute",
+          "label": "Load with key-pair authentication",
+          "realizes": [
+            "initial-load",
+            "change-load"
+          ],
+          "replace": true,
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-fivetran-postgresql-cdc.md#§5"
+            }
+          ]
+        },
+        {
+          "id": "cdc-write",
+          "from": "cdc-compute",
+          "to": "cdc-table",
+          "label": "Apply history and row changes",
+          "realizes": [
+            "initial-load",
+            "change-load"
+          ],
+          "replace": true,
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-fivetran-postgresql-cdc.md#§5"
+            }
+          ]
+        }
+      ],
+      "groups": [
+        {
+          "kind": "cloud",
+          "provider": "aws",
+          "label": "AWS account",
+          "tier": [
+            "aws"
+          ],
+          "nodes": [
+            "cdc-rds",
+            "cdc-wal"
+          ]
+        },
+        {
+          "kind": "cloud",
+          "provider": "fivetran",
+          "label": "Fivetran SaaS",
+          "tier": [
+            "fivetran"
+          ],
+          "nodes": [
+            "cdc-connection",
+            "cdc-cursor"
+          ]
+        },
+        {
+          "kind": "cloud",
+          "provider": "snowflake",
+          "label": "Snowflake account",
+          "tier": [
+            "snowflake"
+          ],
+          "nodes": [
+            "cdc-compute",
+            "cdc-table"
+          ]
+        }
+      ],
+      "layout2d": {
+        "tiers": [
+          {
+            "id": "diagram",
+            "label": "From RDS Initial Data and Logical Changes to Snowflake",
+            "z": 0,
+            "size": [
+              32,
+              13
+            ]
+          }
+        ],
+        "nodes": {
+          "cdc-rds": {
+            "tier": "diagram",
+            "x": 4,
+            "y": 3
+          },
+          "cdc-wal": {
+            "tier": "diagram",
+            "x": 4,
+            "y": 9
+          },
+          "cdc-connection": {
+            "tier": "diagram",
+            "x": 15.5,
+            "y": 3
+          },
+          "cdc-cursor": {
+            "tier": "diagram",
+            "x": 15.5,
+            "y": 9
+          },
+          "cdc-compute": {
+            "tier": "diagram",
+            "x": 26.5,
+            "y": 3
+          },
+          "cdc-table": {
+            "tier": "diagram",
+            "x": 26.5,
+            "y": 9
+          }
+        },
+        "groups": [
+          {
+            "kind": "cloud",
+            "provider": "aws",
+            "label": "AWS account",
+            "tier": [
+              "diagram"
+            ],
+            "x0": 0.6,
+            "y0": 0.7,
+            "x1": 7.4,
+            "y1": 11.8,
+            "nodes": [
+              "cdc-rds",
+              "cdc-wal"
+            ]
+          },
+          {
+            "kind": "cloud",
+            "provider": "fivetran",
+            "label": "Fivetran SaaS",
+            "tier": [
+              "diagram"
+            ],
+            "x0": 11.8,
+            "y0": 0.7,
+            "x1": 19.2,
+            "y1": 11.8,
+            "nodes": [
+              "cdc-connection",
+              "cdc-cursor"
+            ]
+          },
+          {
+            "kind": "cloud",
+            "provider": "snowflake",
+            "label": "Snowflake account",
+            "tier": [
+              "diagram"
+            ],
+            "x0": 22.7,
+            "y0": 0.7,
+            "x1": 30.4,
+            "y1": 11.8,
+            "nodes": [
+              "cdc-compute",
+              "cdc-table"
+            ]
+          }
+        ]
+      },
+      "layout3d": {
+        "tiers": [
+          {
+            "id": "aws",
+            "label": "Customer AWS account",
+            "z": 0,
+            "origin": [
+              0,
+              0
+            ],
+            "size": [
+              8,
+              8
+            ]
+          },
+          {
+            "id": "fivetran",
+            "label": "Fivetran Sync Processing",
+            "z": 0,
+            "origin": [
+              12,
+              0
+            ],
+            "size": [
+              9,
+              8
+            ]
+          },
+          {
+            "id": "snowflake",
+            "label": "Snowflake Compute and Storage",
+            "z": 0,
+            "origin": [
+              25,
+              0
+            ],
+            "size": [
+              8,
+              8
+            ]
+          }
+        ],
+        "nodes": {
+          "cdc-rds": {
+            "tier": "aws",
+            "x": 3.3,
+            "y": 2
+          },
+          "cdc-wal": {
+            "tier": "aws",
+            "x": 3.3,
+            "y": 6
+          },
+          "cdc-connection": {
+            "tier": "fivetran",
+            "x": 4,
+            "y": 2
+          },
+          "cdc-cursor": {
+            "tier": "fivetran",
+            "x": 4,
+            "y": 6
+          },
+          "cdc-compute": {
+            "tier": "snowflake",
+            "x": 3.5,
+            "y": 2
+          },
+          "cdc-table": {
+            "tier": "snowflake",
+            "x": 3.5,
+            "y": 6
+          }
+        },
+        "groups": [
+          {
+            "kind": "cloud",
+            "provider": "aws",
+            "label": "AWS account",
+            "tier": [
+              "aws"
+            ],
+            "nodes": [
+              "cdc-rds",
+              "cdc-wal"
+            ]
+          },
+          {
+            "kind": "cloud",
+            "provider": "fivetran",
+            "label": "Fivetran SaaS",
+            "tier": [
+              "fivetran"
+            ],
+            "nodes": [
+              "cdc-connection",
+              "cdc-cursor"
+            ]
+          },
+          {
+            "kind": "cloud",
+            "provider": "snowflake",
+            "label": "Snowflake account",
+            "tier": [
+              "snowflake"
+            ],
+            "nodes": [
+              "cdc-compute",
+              "cdc-table"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

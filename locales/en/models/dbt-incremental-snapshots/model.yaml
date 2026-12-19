@@ -1,0 +1,783 @@
+{
+  "name": "dbt: Incremental models and snapshots",
+  "description": "An incremental model incorporates rows selected by the model SQL into an existing warehouse table. A snapshot detects changes and preserves historical row versions.",
+  "parent": {
+    "model": "dbt",
+    "node": "compute"
+  },
+  "reference": {
+    "objectives": [
+      "Distinguish the SQL determined by is_incremental, unique_key, and incremental_strategy.",
+      "Follow how the timestamp and check snapshot strategies detect changes differently.",
+      "Verify that the warehouse detects changes and writes rows."
+    ],
+    "sources": [
+      {
+        "title": "Incremental models",
+        "url": "https://docs.getdbt.com/docs/build/incremental-models"
+      },
+      {
+        "title": "About incremental strategy",
+        "url": "https://docs.getdbt.com/docs/build/incremental-strategy"
+      },
+      {
+        "title": "Snapshots",
+        "url": "https://docs.getdbt.com/docs/build/snapshots"
+      }
+    ]
+  },
+  "sources": [
+    "docs/reference-dbt-incremental-snapshots.md"
+  ],
+  "evidence": [
+    {
+      "type": "doc",
+      "ref": "docs/reference-dbt-incremental-snapshots.md#§1"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-dbt-incremental-snapshots.md#§6"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-dbt-incremental-snapshots.md#§8"
+    }
+  ],
+  "tiers": [
+    {
+      "id": "dbt",
+      "label": "dbt control process",
+      "z": 1,
+      "size": [
+        24,
+        6
+      ]
+    },
+    {
+      "id": "wh",
+      "label": "Warehouse (SQL and data)",
+      "z": 0,
+      "size": [
+        24,
+        8
+      ]
+    }
+  ],
+  "nodes": {
+    "inc-model": {
+      "label": "Incremental model SQL",
+      "kind": "file",
+      "tier": "dbt",
+      "x": 2,
+      "y": 1,
+      "description": "Contains an is_incremental() branch and settings for unique_key and incremental_strategy.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-dbt-incremental-snapshots.md#§2"
+        }
+      ]
+    },
+    "inc-compile": {
+      "label": "Incremental SQL generation",
+      "kind": "worker",
+      "tier": "dbt",
+      "x": 8,
+      "y": 1,
+      "description": "Switches the incremental branch according to whether the target table exists and whether a full refresh is in effect, then generates SQL for the strategy.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-dbt-incremental-snapshots.md#§2"
+        }
+      ]
+    },
+    "snap-def": {
+      "label": "Snapshot definition",
+      "kind": "file",
+      "tier": "dbt",
+      "x": 14,
+      "y": 1,
+      "description": "Contains strategy (timestamp or check), unique_key, and updated_at or check_cols.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-dbt-incremental-snapshots.md#§4"
+        }
+      ]
+    },
+    "snap-compile": {
+      "label": "Snapshot SQL generation",
+      "kind": "worker",
+      "tier": "dbt",
+      "x": 20,
+      "y": 1,
+      "description": "Generates change-detection SQL for the selected strategy and statements to update and add historical rows.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-dbt-incremental-snapshots.md#§4"
+        }
+      ]
+    },
+    "engine": {
+      "label": "Warehouse SQL execution",
+      "kind": "service",
+      "tier": "wh",
+      "x": 11,
+      "y": 1.5,
+      "description": "Uses the received SQL to detect changes and write rows. dbt does not perform this data processing.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-dbt-incremental-snapshots.md#§3"
+        }
+      ]
+    },
+    "source-table": {
+      "label": "Upstream table",
+      "kind": "db",
+      "tier": "wh",
+      "x": 2,
+      "y": 1.5,
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-dbt-incremental-snapshots.md#§3"
+        }
+      ]
+    },
+    "inc-table": {
+      "label": "Incremental model table",
+      "kind": "db",
+      "tier": "wh",
+      "x": 4,
+      "y": 5.5,
+      "description": "Retains prior results and receives added or updated rows.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-dbt-incremental-snapshots.md#§3"
+        }
+      ]
+    },
+    "snap-source": {
+      "label": "Table tracked for changes",
+      "kind": "db",
+      "tier": "wh",
+      "x": 18,
+      "y": 1.5,
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-dbt-incremental-snapshots.md#§5"
+        }
+      ]
+    },
+    "snap-table": {
+      "label": "Snapshot table",
+      "kind": "db",
+      "tier": "wh",
+      "x": 18,
+      "y": 5.5,
+      "description": "Stores dbt_valid_from and dbt_valid_to for each row version. The current version’s dbt_valid_to defaults to SQL NULL; supported versions can override it with dbt_valid_to_current.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-dbt-incremental-snapshots.md#§5"
+        }
+      ]
+    }
+  },
+  "links": [
+    {
+      "id": "define-inc",
+      "from": "inc-model",
+      "to": "inc-compile",
+      "label": "Pass model and settings",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-dbt-incremental-snapshots.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "send-inc",
+      "from": "inc-compile",
+      "to": "engine",
+      "label": "Send incremental statements",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-dbt-incremental-snapshots.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "read-new",
+      "from": "source-table",
+      "to": "engine",
+      "label": "Read rows selected by the model",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-dbt-incremental-snapshots.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "check-target",
+      "from": "inc-table",
+      "to": "engine",
+      "label": "Match existing rows",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-dbt-incremental-snapshots.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "merge-rows",
+      "from": "engine",
+      "to": "inc-table",
+      "label": "Insert or update rows",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-dbt-incremental-snapshots.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "define-snap",
+      "from": "snap-def",
+      "to": "snap-compile",
+      "label": "Pass the definition",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-dbt-incremental-snapshots.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "send-snap",
+      "from": "snap-compile",
+      "to": "engine",
+      "label": "Send change-detection SQL",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-dbt-incremental-snapshots.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "read-current",
+      "from": "snap-source",
+      "to": "engine",
+      "label": "Read current rows",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-dbt-incremental-snapshots.md#§5"
+        }
+      ]
+    },
+    {
+      "id": "compare-history",
+      "from": "snap-table",
+      "to": "engine",
+      "label": "Compare with the current version",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-dbt-incremental-snapshots.md#§5"
+        }
+      ]
+    },
+    {
+      "id": "write-history",
+      "from": "engine",
+      "to": "snap-table",
+      "label": "Close old versions and add new ones",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-dbt-incremental-snapshots.md#§5"
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "incremental-run",
+      "label": "Second run of the incremental model",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-dbt-incremental-snapshots.md#§3"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "define-inc",
+            "send-inc"
+          ],
+          "note": "In this example, the table exists and no full refresh is in effect, so dbt sends SQL using the incremental branch."
+        },
+        {
+          "links": [
+            "read-new",
+            "check-target",
+            "merge-rows"
+          ],
+          "note": "The warehouse reads rows selected by the model SQL and writes them to the existing table according to the strategy."
+        }
+      ]
+    },
+    {
+      "id": "snapshot-run",
+      "label": "Snapshot run",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-dbt-incremental-snapshots.md#§5"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "define-snap",
+            "send-snap"
+          ],
+          "note": "Send change-detection statements for the strategy."
+        },
+        {
+          "links": [
+            "read-current",
+            "compare-history",
+            "write-history"
+          ],
+          "note": "The warehouse compares current rows with history, closes old versions for changed rows, and adds new ones."
+        }
+      ]
+    }
+  ],
+  "unknowns": [
+    {
+      "id": "unverified",
+      "text": "Production change volumes, runtime for each strategy, and handling of late-arriving rows have not been verified.",
+      "refs": [
+        "read-new",
+        "write-history"
+      ]
+    }
+  ],
+  "implementations": [
+    {
+      "id": "core-postgres",
+      "label": "dbt Core in self-hosted CI with PostgreSQL",
+      "description": "Runs dbt Core on a self-hosted CI runner; dbt-postgres sends incremental model and snapshot SQL to PostgreSQL. The PostgreSQL server detects differences and writes the rows.",
+      "sources": [
+        {
+          "title": "Connect Postgres to dbt",
+          "url": "https://docs.getdbt.com/docs/local/connect-data-platform/postgres-setup"
+        },
+        {
+          "title": "Incremental models",
+          "url": "https://docs.getdbt.com/docs/build/incremental-models"
+        },
+        {
+          "title": "Snapshots",
+          "url": "https://docs.getdbt.com/docs/build/snapshots"
+        }
+      ],
+      "tiers": [
+        {
+          "id": "diagram",
+          "label": "CI runner and PostgreSQL",
+          "z": 0,
+          "size": [
+            26,
+            12
+          ]
+        }
+      ],
+      "nodes": {
+        "ci-inc-sql": {
+          "label": "Incremental model files",
+          "kind": "file",
+          "tier": "diagram",
+          "x": 2,
+          "y": 2,
+          "realizes": [
+            "inc-model"
+          ],
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-dbt-incremental-snapshots.md#§7"
+            }
+          ]
+        },
+        "ci-snap-sql": {
+          "label": "Snapshot definition files",
+          "kind": "file",
+          "tier": "diagram",
+          "x": 2,
+          "y": 6,
+          "realizes": [
+            "snap-def"
+          ],
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-dbt-incremental-snapshots.md#§7"
+            }
+          ]
+        },
+        "ci-dbt": {
+          "label": "dbt Core and dbt-postgres",
+          "kind": "worker",
+          "tier": "diagram",
+          "x": 8,
+          "y": 4,
+          "realizes": [
+            "inc-compile",
+            "snap-compile"
+          ],
+          "description": "Builds incremental and snapshot statements from the settings and sends them to the connected database.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-dbt-incremental-snapshots.md#§7"
+            }
+          ]
+        },
+        "pg-engine": {
+          "label": "PostgreSQL server",
+          "svc": "postgresql:server",
+          "kind": "db",
+          "tier": "diagram",
+          "x": 15,
+          "y": 4,
+          "realizes": [
+            "engine"
+          ],
+          "description": "Detects changes and writes rows.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-dbt-incremental-snapshots.md#§7"
+            }
+          ]
+        },
+        "pg-source": {
+          "label": "Upstream schema",
+          "kind": "db",
+          "tier": "diagram",
+          "x": 15,
+          "y": 0.5,
+          "realizes": [
+            "source-table",
+            "snap-source"
+          ],
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-dbt-incremental-snapshots.md#§7"
+            }
+          ]
+        },
+        "pg-inc": {
+          "label": "Incremental model table",
+          "kind": "db",
+          "tier": "diagram",
+          "x": 20,
+          "y": 8.5,
+          "realizes": [
+            "inc-table"
+          ],
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-dbt-incremental-snapshots.md#§7"
+            }
+          ]
+        },
+        "pg-snap": {
+          "label": "Snapshot table",
+          "kind": "db",
+          "tier": "diagram",
+          "x": 23.5,
+          "y": 4,
+          "realizes": [
+            "snap-table"
+          ],
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-dbt-incremental-snapshots.md#§7"
+            }
+          ]
+        }
+      },
+      "links": [
+        {
+          "id": "ci-define-inc",
+          "from": "ci-inc-sql",
+          "to": "ci-dbt",
+          "label": "Pass model and settings",
+          "realizes": [
+            "define-inc"
+          ],
+          "replace": true
+        },
+        {
+          "id": "ci-define-snap",
+          "from": "ci-snap-sql",
+          "to": "ci-dbt",
+          "label": "Pass the definition",
+          "realizes": [
+            "define-snap"
+          ],
+          "replace": true
+        },
+        {
+          "id": "ci-send",
+          "from": "ci-dbt",
+          "to": "pg-engine",
+          "label": "Send incremental and snapshot SQL",
+          "realizes": [
+            "send-inc",
+            "send-snap"
+          ],
+          "replace": true
+        },
+        {
+          "id": "ci-read",
+          "from": "pg-source",
+          "to": "pg-engine",
+          "label": "Read upstream rows",
+          "realizes": [
+            "read-new",
+            "read-current"
+          ],
+          "replace": true
+        },
+        {
+          "id": "ci-check-inc",
+          "from": "pg-inc",
+          "to": "pg-engine",
+          "label": "Match existing rows",
+          "realizes": [
+            "check-target"
+          ],
+          "replace": true
+        },
+        {
+          "id": "ci-write-inc",
+          "from": "pg-engine",
+          "to": "pg-inc",
+          "label": "Insert or update rows",
+          "realizes": [
+            "merge-rows"
+          ],
+          "replace": true
+        },
+        {
+          "id": "ci-compare",
+          "from": "pg-snap",
+          "to": "pg-engine",
+          "label": "Compare with the current version",
+          "realizes": [
+            "compare-history"
+          ],
+          "replace": true
+        },
+        {
+          "id": "ci-write-snap",
+          "from": "pg-engine",
+          "to": "pg-snap",
+          "label": "Close old versions and add new ones",
+          "realizes": [
+            "write-history"
+          ],
+          "replace": true
+        }
+      ],
+      "groups": [
+        {
+          "kind": "datacenter",
+          "provider": "onprem",
+          "label": "Self-hosted CI runner",
+          "tier": "diagram",
+          "x0": 0.5,
+          "y0": 0.5,
+          "x1": 11.5,
+          "y1": 9,
+          "nodes": [
+            "ci-inc-sql",
+            "ci-snap-sql",
+            "ci-dbt"
+          ]
+        },
+        {
+          "kind": "datacenter",
+          "provider": "onprem",
+          "label": "Self-managed PostgreSQL server",
+          "tier": "diagram",
+          "x0": 13.5,
+          "y0": -0.5,
+          "x1": 25.5,
+          "y1": 11.5,
+          "nodes": [
+            "pg-engine",
+            "pg-source",
+            "pg-inc",
+            "pg-snap"
+          ]
+        }
+      ],
+      "layout2d": {
+        "tiers": [
+          {
+            "id": "diagram",
+            "label": "CI runner and PostgreSQL",
+            "z": 0,
+            "size": [
+              26,
+              12
+            ]
+          }
+        ],
+        "nodes": {},
+        "groups": [
+          {
+            "kind": "datacenter",
+            "provider": "onprem",
+            "label": "Self-hosted CI runner",
+            "tier": "diagram",
+            "x0": 0.5,
+            "y0": 0.5,
+            "x1": 11.5,
+            "y1": 9,
+            "nodes": [
+              "ci-inc-sql",
+              "ci-snap-sql",
+              "ci-dbt"
+            ]
+          },
+          {
+            "kind": "datacenter",
+            "provider": "onprem",
+            "label": "Self-managed PostgreSQL server",
+            "tier": "diagram",
+            "x0": 13.5,
+            "y0": -0.5,
+            "x1": 25.5,
+            "y1": 11.5,
+            "nodes": [
+              "pg-engine",
+              "pg-source",
+              "pg-inc",
+              "pg-snap"
+            ]
+          }
+        ]
+      },
+      "layout3d": {
+        "tiers": [
+          {
+            "id": "ci",
+            "label": "CI runner",
+            "z": 0,
+            "size": [
+              9,
+              9
+            ]
+          },
+          {
+            "id": "db",
+            "label": "PostgreSQL server",
+            "z": 0,
+            "origin": [
+              11,
+              0
+            ],
+            "size": [
+              12,
+              10
+            ]
+          }
+        ],
+        "nodes": {
+          "ci-inc-sql": {
+            "tier": "ci",
+            "x": 2,
+            "y": 1.5
+          },
+          "ci-snap-sql": {
+            "tier": "ci",
+            "x": 2,
+            "y": 6.5
+          },
+          "ci-dbt": {
+            "tier": "ci",
+            "x": 6,
+            "y": 4
+          },
+          "pg-engine": {
+            "tier": "db",
+            "x": 5,
+            "y": 4
+          },
+          "pg-source": {
+            "tier": "db",
+            "x": 5,
+            "y": 1
+          },
+          "pg-inc": {
+            "tier": "db",
+            "x": 2.5,
+            "y": 7.5
+          },
+          "pg-snap": {
+            "tier": "db",
+            "x": 8.5,
+            "y": 7.5
+          }
+        },
+        "groups": [
+          {
+            "kind": "datacenter",
+            "provider": "onprem",
+            "label": "Self-hosted CI runner",
+            "tier": "ci",
+            "nodes": [
+              "ci-inc-sql",
+              "ci-snap-sql",
+              "ci-dbt"
+            ]
+          },
+          {
+            "kind": "datacenter",
+            "provider": "onprem",
+            "label": "Self-managed PostgreSQL server",
+            "tier": "db",
+            "nodes": [
+              "pg-engine",
+              "pg-source",
+              "pg-inc",
+              "pg-snap"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

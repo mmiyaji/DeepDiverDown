@@ -1,0 +1,694 @@
+{
+  "name": "Basic Valkey architecture",
+  "description": "Follow I/O threads, in-memory data, replicas, cluster slots, and RDB and AOF in Valkey, which forked from Redis 7.2.4.",
+  "reference": {
+    "objectives": [
+      "Distinguish the main thread from I/O threads.",
+      "See how replicas, clustering, and persistence relate to the dataset.",
+      "Check the scope of Redis compatibility."
+    ],
+    "sources": [
+      {
+        "title": "Linux Foundation Launches Open Source Valkey Community",
+        "url": "https://linuxfoundation.org/press/linux-foundation-launches-open-source-valkey-community"
+      },
+      {
+        "title": "Unlock one million RPS",
+        "url": "https://valkey.io/blog/unlock-one-million-rps/"
+      },
+      {
+        "title": "Valkey replication",
+        "url": "https://valkey.io/topics/replication/"
+      },
+      {
+        "title": "Valkey Cluster specification",
+        "url": "https://valkey.io/topics/cluster-spec/"
+      },
+      {
+        "title": "Valkey persistence",
+        "url": "https://valkey.io/topics/persistence/"
+      },
+      {
+        "title": "Migration from Redis to Valkey",
+        "url": "https://valkey.io/topics/migration/"
+      }
+    ]
+  },
+  "sources": [
+    "docs/reference-valkey.md"
+  ],
+  "evidence": [
+    {
+      "type": "doc",
+      "ref": "docs/reference-valkey.md#§1"
+    }
+  ],
+  "tiers": [
+    {
+      "id": "flow",
+      "label": "Clients, server, and persistence",
+      "z": 0,
+      "size": [
+        28,
+        13
+      ]
+    }
+  ],
+  "nodes": {
+    "client": {
+      "label": "Client",
+      "kind": "client",
+      "tier": "flow",
+      "x": 1,
+      "y": 5,
+      "description": "Connect over RESP2 or RESP3. Clients for Redis OSS 7.2 can be reused.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-valkey.md#§6"
+        }
+      ]
+    },
+    "iothreads": {
+      "label": "I/O threads",
+      "kind": "service",
+      "tier": "flow",
+      "x": 8,
+      "y": 2,
+      "description": "Read and parse input, write responses, and handle epoll_wait and memory cleanup. The main thread adjusts active thread count with load.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-valkey.md#§2"
+        }
+      ]
+    },
+    "main": {
+      "label": "Main thread",
+      "kind": "service",
+      "tier": "flow",
+      "x": 8,
+      "y": 7,
+      "description": "Commands execute here only. Pass I/O tasks to I/O threads.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-valkey.md#§2"
+        }
+      ]
+    },
+    "dataset": {
+      "label": "In-memory dataset",
+      "kind": "db",
+      "tier": "flow",
+      "x": 15,
+      "y": 5,
+      "description": "Holds keys and values. Valkey Cluster divides the key space into 16,384 hash slots.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-valkey.md#§4"
+        }
+      ]
+    },
+    "slots": {
+      "label": "Hash slots",
+      "kind": "db",
+      "tier": "flow",
+      "x": 15,
+      "y": 9.5,
+      "description": "CRC16(key) mod 16384 selects the slot. Valkey 9.0 supports atomic slot migration for rebalancing.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-valkey.md#§4"
+        }
+      ]
+    },
+    "replica": {
+      "label": "Replicas",
+      "kind": "service",
+      "tier": "flow",
+      "x": 22,
+      "y": 1.5,
+      "description": "Receive incremental updates with PSYNC. Full sync is diskless by default, with an optional dual-channel mode from 8.0.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-valkey.md#§3"
+        }
+      ]
+    },
+    "rdb": {
+      "label": "RDB snapshot",
+      "kind": "db",
+      "tier": "flow",
+      "x": 22,
+      "y": 4.5,
+      "description": "Write a point-in-time snapshot to a single file under save rules.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-valkey.md#§5"
+        }
+      ]
+    },
+    "aof": {
+      "label": "Multipart AOF",
+      "kind": "db",
+      "tier": "flow",
+      "x": 22,
+      "y": 7.5,
+      "description": "Manage base and incremental files using a manifest. appendfsync defaults to everysec.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-valkey.md#§5"
+        }
+      ]
+    },
+    "bus": {
+      "label": "Cluster bus",
+      "kind": "service",
+      "tier": "flow",
+      "x": 22,
+      "y": 11,
+      "description": "Exchange gossip and detect failures on client port plus 10,000.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-valkey.md#§4"
+        }
+      ]
+    }
+  },
+  "links": [
+    {
+      "id": "c-io",
+      "from": "client",
+      "to": "iothreads",
+      "label": "Send commands",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-valkey.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "io-main",
+      "from": "iothreads",
+      "to": "main",
+      "label": "Pass parsed commands",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-valkey.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "main-data",
+      "from": "main",
+      "to": "dataset",
+      "label": "Execute commands",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-valkey.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "data-slots",
+      "from": "dataset",
+      "to": "slots",
+      "label": "Partition by slot",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-valkey.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "repl",
+      "from": "dataset",
+      "to": "replica",
+      "label": "Replicate asynchronously",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-valkey.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "snap",
+      "from": "dataset",
+      "to": "rdb",
+      "label": "Save a snapshot",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-valkey.md#§5"
+        }
+      ]
+    },
+    {
+      "id": "log",
+      "from": "dataset",
+      "to": "aof",
+      "label": "Append writes",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-valkey.md#§5"
+        }
+      ]
+    },
+    {
+      "id": "gossip",
+      "from": "slots",
+      "to": "bus",
+      "label": "Share slot ownership",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-valkey.md#§4"
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "write-and-replicate",
+      "label": "Execute a write, replicate it, and persist it",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-valkey.md#§3"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "c-io",
+            "io-main"
+          ],
+          "note": "I/O threads read and parse commands, then hand them to the main thread."
+        },
+        {
+          "links": [
+            "main-data"
+          ],
+          "note": "The main thread writes to the dataset."
+        },
+        {
+          "links": [
+            "repl",
+            "log"
+          ],
+          "note": "Send updates asynchronously to the replica and append to AOF. Acknowledged writes can still be lost on failover."
+        }
+      ]
+    }
+  ],
+  "requirements": [
+    {
+      "id": "VK-01",
+      "kind": "usecase",
+      "title": "Reuse Redis OSS 7.2 clients and RDB files",
+      "text": "RESP and RDB/AOF compatibility allow clients and data files to migrate. Redis CE 7.4 and later are outside this scope.",
+      "links": [
+        "c-io",
+        "snap",
+        "log"
+      ],
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-valkey.md#§6"
+        }
+      ]
+    }
+  ],
+  "unknowns": [
+    {
+      "id": "UNK-01",
+      "text": "This diagram reflects Valkey 8.0's I/O-threading overhaul. Check io-threads behavior and settings for the deployed version.",
+      "refs": [
+        "iothreads"
+      ]
+    },
+    {
+      "id": "UNK-02",
+      "text": "The last 20,000 characters of the cluster specification and the complete multi-database restrictions were not reviewed.",
+      "refs": [
+        "slots",
+        "bus"
+      ]
+    },
+    {
+      "id": "UNK-03",
+      "text": "Official sources consulted did not verify detailed replication, cluster, and multipart AOF differences from Redis, nor feature differences from Redis 8 and later.",
+      "refs": [
+        "replica",
+        "aof"
+      ]
+    }
+  ],
+  "gates": {
+    "maxDrift": 0,
+    "maxHigh": 0
+  },
+  "implementations": [
+    {
+      "id": "onprem-cluster",
+      "label": "Self-managed Linux cluster (primaries and replicas)",
+      "description": "Primaries divide slots and communicate over the cluster bus, save RDB and AOF to local disk, and replicate asynchronously to separate hosts. The example simplifies the topology to two primaries. It is not a customer deployment.",
+      "sources": [
+        {
+          "title": "Valkey replication",
+          "url": "https://valkey.io/topics/replication/"
+        },
+        {
+          "title": "Valkey persistence",
+          "url": "https://valkey.io/topics/persistence/"
+        },
+        {
+          "title": "Unlock one million RPS",
+          "url": "https://valkey.io/blog/unlock-one-million-rps/"
+        }
+      ],
+      "tiers": [
+        {
+          "id": "diagram",
+          "label": "Client, Valkey, and disk",
+          "z": 0,
+          "size": [
+            28,
+            11
+          ]
+        }
+      ],
+      "nodes": {
+        "vk-client": {
+          "label": "Client",
+          "kind": "client",
+          "tier": "diagram",
+          "x": 1,
+          "y": 5,
+          "realizes": [
+            "client"
+          ],
+          "description": "RESP client such as valkey-cli.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-valkey.md#§7"
+            }
+          ]
+        },
+        "vk-primary": {
+          "svc": "oss:valkey",
+          "label": "Valkey primary",
+          "kind": "service",
+          "tier": "diagram",
+          "x": 9,
+          "y": 5,
+          "realizes": [
+            "iothreads",
+            "main",
+            "dataset",
+            "slots"
+          ],
+          "description": "I/O and main threads process commands. Memory holds the dataset for this primary's subset of slots.",
+          "management": {
+            "type": "customer",
+            "scope": "Customer operates the host, Valkey process and configuration."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-valkey.md#§7"
+            }
+          ]
+        },
+        "vk-primary-b": {
+          "svc": "oss:valkey",
+          "label": "Valkey primary B (cluster bus)",
+          "kind": "service",
+          "tier": "diagram",
+          "x": 9,
+          "y": 8.5,
+          "realizes": [
+            "bus"
+          ],
+          "description": "Owns other slots and participates in gossip and failure detection over the cluster bus.",
+          "management": {
+            "type": "customer",
+            "scope": "Customer operates the host, Valkey process and configuration."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-valkey.md#§7"
+            }
+          ]
+        },
+        "vk-replica": {
+          "svc": "oss:valkey",
+          "label": "Valkey replica",
+          "kind": "service",
+          "tier": "diagram",
+          "x": 17,
+          "y": 2,
+          "realizes": [
+            "replica"
+          ],
+          "description": "Receives replication asynchronously from the primary on a separate host.",
+          "management": {
+            "type": "customer",
+            "scope": "Customer operates the host, Valkey process and configuration."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-valkey.md#§7"
+            }
+          ]
+        },
+        "vk-disk": {
+          "label": "Local disk (RDB and AOF)",
+          "kind": "db",
+          "tier": "diagram",
+          "x": 17,
+          "y": 8,
+          "realizes": [
+            "rdb",
+            "aof"
+          ],
+          "description": "Store RDB files, the AOF manifest, and incremental files.",
+          "management": {
+            "type": "customer",
+            "scope": "Customer operates the disk, backups and access."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-valkey.md#§7"
+            }
+          ]
+        }
+      },
+      "links": [
+        {
+          "id": "vk-gossip",
+          "from": "vk-primary",
+          "to": "vk-primary-b",
+          "label": "Share slot ownership over the cluster bus",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-valkey.md#§7"
+            }
+          ]
+        },
+        {
+          "id": "vk-req",
+          "from": "vk-client",
+          "to": "vk-primary",
+          "label": "Send commands",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-valkey.md#§7"
+            }
+          ]
+        },
+        {
+          "id": "vk-repl",
+          "from": "vk-primary",
+          "to": "vk-replica",
+          "label": "Replicate asynchronously",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-valkey.md#§7"
+            }
+          ]
+        },
+        {
+          "id": "vk-save",
+          "from": "vk-primary",
+          "to": "vk-disk",
+          "label": "Save RDB and AOF",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-valkey.md#§7"
+            }
+          ]
+        }
+      ],
+      "groups": [
+        {
+          "kind": "datacenter",
+          "label": "Self-managed servers",
+          "provider": "onprem",
+          "tier": "diagram",
+          "nodes": [
+            "vk-primary",
+            "vk-replica",
+            "vk-disk",
+            "vk-primary-b"
+          ]
+        }
+      ],
+      "layout2d": {
+        "tiers": [
+          {
+            "id": "diagram",
+            "label": "Client, Valkey, and disk",
+            "z": 0,
+            "size": [
+              28,
+              11
+            ]
+          }
+        ],
+        "nodes": {
+          "vk-client": {
+            "tier": "diagram",
+            "x": 1,
+            "y": 5
+          },
+          "vk-primary": {
+            "tier": "diagram",
+            "x": 9,
+            "y": 5
+          },
+          "vk-primary-b": {
+            "tier": "diagram",
+            "x": 9,
+            "y": 8.5
+          },
+          "vk-replica": {
+            "tier": "diagram",
+            "x": 17,
+            "y": 2
+          },
+          "vk-disk": {
+            "tier": "diagram",
+            "x": 17,
+            "y": 8
+          }
+        },
+        "groups": [
+          {
+            "kind": "datacenter",
+            "label": "Self-managed servers",
+            "provider": "onprem",
+            "tier": "diagram",
+            "nodes": [
+              "vk-primary",
+              "vk-replica",
+              "vk-disk",
+              "vk-primary-b"
+            ]
+          }
+        ]
+      },
+      "layout3d": {
+        "tiers": [
+          {
+            "id": "clients",
+            "label": "Client",
+            "z": 0,
+            "size": [
+              6,
+              11
+            ]
+          },
+          {
+            "id": "servers",
+            "label": "Valkey and disk",
+            "z": 0,
+            "origin": [
+              8,
+              0
+            ],
+            "size": [
+              18,
+              11
+            ]
+          }
+        ],
+        "nodes": {
+          "vk-client": {
+            "tier": "clients",
+            "x": 3,
+            "y": 5
+          },
+          "vk-primary": {
+            "tier": "servers",
+            "x": 3,
+            "y": 5
+          },
+          "vk-primary-b": {
+            "tier": "servers",
+            "x": 3,
+            "y": 8.5
+          },
+          "vk-replica": {
+            "tier": "servers",
+            "x": 10,
+            "y": 2
+          },
+          "vk-disk": {
+            "tier": "servers",
+            "x": 10,
+            "y": 8
+          }
+        },
+        "groups": [
+          {
+            "kind": "datacenter",
+            "label": "Self-managed servers",
+            "provider": "onprem",
+            "tier": [
+              "servers"
+            ],
+            "nodes": [
+              "vk-primary",
+              "vk-replica",
+              "vk-disk",
+              "vk-primary-b"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

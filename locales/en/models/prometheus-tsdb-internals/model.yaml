@@ -1,0 +1,615 @@
+{
+  "name": "Prometheus TSDB: WAL, Head, and Blocks",
+  "description": "Run Prometheus on user-managed Linux, scrape targets, and store the WAL and blocks on local disk.",
+  "parent": {
+    "model": "time-series-data",
+    "node": "store"
+  },
+  "reference": {
+    "objectives": [
+      "Trace write and query paths.",
+      "Distinguish data structures and their roles in storage and recovery.",
+      "Identify deployment assumptions and limits."
+    ],
+    "sources": [
+      {
+        "title": "Prometheus Storage",
+        "url": "https://prometheus.io/docs/prometheus/latest/storage/"
+      },
+      {
+        "title": "Prometheus data model",
+        "url": "https://prometheus.io/docs/concepts/data_model/"
+      }
+    ]
+  },
+  "sources": [
+    "docs/reference-prometheus-tsdb-internals.md"
+  ],
+  "evidence": [
+    {
+      "type": "doc",
+      "ref": "docs/reference-prometheus-tsdb-internals.md#§1"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-prometheus-tsdb-internals.md#§2"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-prometheus-tsdb-internals.md#§3"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-prometheus-tsdb-internals.md#§5"
+    }
+  ],
+  "tiers": [
+    {
+      "id": "write",
+      "label": "Processing and queries",
+      "z": 1,
+      "size": [
+        21,
+        4
+      ]
+    },
+    {
+      "id": "disk",
+      "label": "Data and storage",
+      "z": 0,
+      "size": [
+        21,
+        4
+      ]
+    }
+  ],
+  "nodes": {
+    "scrape": {
+      "label": "Monitored metrics",
+      "kind": "client",
+      "tier": "write",
+      "x": 0,
+      "y": 1.5,
+      "description": "Scrape samples from targets exposing metrics.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-prometheus-tsdb-internals.md#§1"
+        }
+      ]
+    },
+    "head": {
+      "label": "Head: recent samples",
+      "kind": "db",
+      "tier": "write",
+      "x": 4,
+      "y": 1.5,
+      "description": "Retain recent samples for querying.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-prometheus-tsdb-internals.md#§1"
+        }
+      ]
+    },
+    "wal": {
+      "label": "WAL: recovery log",
+      "kind": "file",
+      "tier": "disk",
+      "x": 4,
+      "y": 1.5,
+      "description": "Write-ahead log used to recover the Head.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-prometheus-tsdb-internals.md#§2"
+        }
+      ]
+    },
+    "blocks": {
+      "label": "Time-range blocks",
+      "kind": "db",
+      "tier": "disk",
+      "x": 9,
+      "y": 1.5,
+      "description": "Store chunks, indexes, and metadata by time range.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-prometheus-tsdb-internals.md#§2"
+        }
+      ]
+    },
+    "index": {
+      "label": "Block index",
+      "kind": "file",
+      "tier": "disk",
+      "x": 14,
+      "y": 1.5,
+      "description": "Identify series within a block from metric names and labels.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-prometheus-tsdb-internals.md#§2"
+        }
+      ]
+    },
+    "compact": {
+      "label": "Compaction and retention",
+      "kind": "service",
+      "tier": "write",
+      "x": 9,
+      "y": 1.5,
+      "description": "Merge older blocks and delete expired blocks under the retention policy.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-prometheus-tsdb-internals.md#§1"
+        }
+      ]
+    },
+    "query": {
+      "label": "PromQL query",
+      "kind": "service",
+      "tier": "write",
+      "x": 14,
+      "y": 1.5,
+      "description": "Query both the Head and stored blocks with PromQL.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-prometheus-tsdb-internals.md#§1"
+        }
+      ]
+    }
+  },
+  "links": [
+    {
+      "id": "s",
+      "from": "scrape",
+      "to": "head",
+      "label": "Scrape samples",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-prometheus-tsdb-internals.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "w",
+      "from": "head",
+      "to": "wal",
+      "label": "Write recovery log",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-prometheus-tsdb-internals.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "b",
+      "from": "head",
+      "to": "blocks",
+      "label": "Build blocks for time ranges",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-prometheus-tsdb-internals.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "i",
+      "from": "blocks",
+      "to": "index",
+      "label": "Index series and labels",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-prometheus-tsdb-internals.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "c",
+      "from": "blocks",
+      "to": "compact",
+      "label": "Merge older blocks",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-prometheus-tsdb-internals.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "q1",
+      "from": "query",
+      "to": "head",
+      "label": "Read recent samples",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-prometheus-tsdb-internals.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "q2",
+      "from": "query",
+      "to": "index",
+      "label": "Find series",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-prometheus-tsdb-internals.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "q3",
+      "from": "index",
+      "to": "blocks",
+      "label": "Read matching chunks",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-prometheus-tsdb-internals.md#§2"
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "write",
+      "label": "Collection and persistence",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-prometheus-tsdb-internals.md#§2"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "s"
+          ],
+          "note": "Scrape samples.",
+          "highlight": [
+            "h1",
+            "h2"
+          ]
+        },
+        {
+          "links": [
+            "w"
+          ],
+          "note": "Write recovery log.",
+          "highlight": [
+            "w1"
+          ]
+        },
+        {
+          "links": [
+            "b"
+          ],
+          "note": "Build blocks for time ranges.",
+          "highlight": [
+            "h1",
+            "b1"
+          ]
+        },
+        {
+          "links": [
+            "i"
+          ],
+          "note": "Index series and labels.",
+          "highlight": [
+            "b2"
+          ]
+        },
+        {
+          "links": [
+            "c"
+          ],
+          "note": "Merge older blocks.",
+          "highlight": [
+            "b1",
+            "b3"
+          ]
+        }
+      ],
+      "visual": "detail-map"
+    },
+    {
+      "id": "query",
+      "label": "Query recent and historical data",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-prometheus-tsdb-internals.md#§2"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "q1"
+          ],
+          "note": "Read recent samples.",
+          "highlight": [
+            "h1",
+            "h2"
+          ]
+        },
+        {
+          "links": [
+            "q2"
+          ],
+          "note": "Find series.",
+          "highlight": [
+            "b2"
+          ]
+        },
+        {
+          "links": [
+            "q3"
+          ],
+          "note": "Read matching chunks.",
+          "highlight": [
+            "b1"
+          ]
+        }
+      ],
+      "visual": "detail-map"
+    }
+  ],
+  "implementations": [
+    {
+      "id": "local",
+      "label": "Prometheus Local TSDB on Linux",
+      "description": "Run Prometheus on user-managed Linux, scrape targets, and store the WAL and blocks on local disk.",
+      "sources": [
+        {
+          "title": "Prometheus Storage",
+          "url": "https://prometheus.io/docs/prometheus/latest/storage/"
+        },
+        {
+          "title": "Prometheus data model",
+          "url": "https://prometheus.io/docs/concepts/data_model/"
+        }
+      ],
+      "tiers": [
+        {
+          "id": "write",
+          "label": "Processing and queries",
+          "z": 1,
+          "size": [
+            21,
+            4
+          ]
+        },
+        {
+          "id": "disk",
+          "label": "Data and storage",
+          "z": 0,
+          "size": [
+            21,
+            4
+          ]
+        }
+      ],
+      "nodes": {
+        "ex-scrape": {
+          "label": "Monitored metrics",
+          "kind": "client",
+          "tier": "write",
+          "x": 0,
+          "y": 1.5,
+          "description": "Scrape samples from targets exposing metrics.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-prometheus-tsdb-internals.md#§4"
+            }
+          ],
+          "realizes": [
+            "scrape"
+          ]
+        },
+        "ex-head": {
+          "label": "Head: recent samples",
+          "kind": "db",
+          "tier": "write",
+          "x": 4,
+          "y": 1.5,
+          "description": "Retain recent samples for querying.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-prometheus-tsdb-internals.md#§4"
+            }
+          ],
+          "realizes": [
+            "head"
+          ]
+        },
+        "ex-wal": {
+          "label": "WAL: recovery log",
+          "kind": "file",
+          "tier": "disk",
+          "x": 4,
+          "y": 1.5,
+          "description": "Write-ahead log used to recover the Head.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-prometheus-tsdb-internals.md#§4"
+            }
+          ],
+          "realizes": [
+            "wal"
+          ]
+        },
+        "ex-blocks": {
+          "label": "Time-range blocks",
+          "kind": "db",
+          "tier": "disk",
+          "x": 9,
+          "y": 1.5,
+          "description": "Store chunks, indexes, and metadata by time range.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-prometheus-tsdb-internals.md#§4"
+            }
+          ],
+          "realizes": [
+            "blocks"
+          ]
+        },
+        "ex-index": {
+          "label": "Block index",
+          "kind": "file",
+          "tier": "disk",
+          "x": 14,
+          "y": 1.5,
+          "description": "Identify series within a block from metric names and labels.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-prometheus-tsdb-internals.md#§4"
+            }
+          ],
+          "realizes": [
+            "index"
+          ]
+        },
+        "ex-compact": {
+          "label": "Compaction and retention",
+          "kind": "service",
+          "tier": "write",
+          "x": 9,
+          "y": 1.5,
+          "description": "Merge older blocks and delete expired blocks under the retention policy.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-prometheus-tsdb-internals.md#§4"
+            }
+          ],
+          "realizes": [
+            "compact"
+          ]
+        },
+        "ex-query": {
+          "label": "PromQL query",
+          "kind": "service",
+          "tier": "write",
+          "x": 14,
+          "y": 1.5,
+          "description": "Query both the Head and stored blocks with PromQL.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-prometheus-tsdb-internals.md#§4"
+            }
+          ],
+          "realizes": [
+            "query"
+          ]
+        }
+      },
+      "groups": [
+        {
+          "kind": "datacenter",
+          "provider": "onprem",
+          "label": "Self-managed Linux server",
+          "tier": [
+            "write",
+            "disk"
+          ],
+          "nodes": [
+            "ex-scrape",
+            "ex-head",
+            "ex-wal",
+            "ex-blocks",
+            "ex-index",
+            "ex-compact",
+            "ex-query"
+          ]
+        }
+      ]
+    }
+  ],
+  "blocks": [
+    {
+      "id": "detail-map",
+      "title": "How samples, the WAL, and blocks relate",
+      "note": "Conceptual example. The WAL is a recovery log; it does not depict a simple transfer from the Head to blocks.",
+      "hint": "Select an item to view its description. Related items are highlighted as the flow progresses.",
+      "lanes": [
+        {
+          "id": "head",
+          "label": "Head",
+          "node": "head"
+        },
+        {
+          "id": "wal",
+          "label": "WAL",
+          "node": "wal"
+        },
+        {
+          "id": "block",
+          "label": "Time-range blocks",
+          "node": "blocks"
+        }
+      ],
+      "items": {
+        "head": [
+          {
+            "id": "h1",
+            "label": "CPU series",
+            "k": 0,
+            "note": "Recent samples handled by the Head. Some chunks are written to disk and memory-mapped."
+          },
+          {
+            "id": "h2",
+            "label": "Memory series",
+            "k": 0,
+            "note": "Example of a series with different labels."
+          }
+        ],
+        "wal": [
+          {
+            "id": "w1",
+            "label": "Log",
+            "k": 1,
+            "note": "Record used to recover the Head after a failure."
+          }
+        ],
+        "block": [
+          {
+            "id": "b1",
+            "label": "chunks",
+            "k": 2,
+            "note": "Series samples for a time range."
+          },
+          {
+            "id": "b2",
+            "label": "index",
+            "k": 3,
+            "note": "Index used to find series."
+          },
+          {
+            "id": "b3",
+            "label": "meta",
+            "k": 4,
+            "note": "Block metadata."
+          }
+        ]
+      }
+    }
+  ]
+}

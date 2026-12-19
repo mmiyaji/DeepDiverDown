@@ -1,0 +1,699 @@
+{
+  "name": "Spark Gluten: Native Columnar Execution with Velox",
+  "description": "Convert Spark physical plans to Substrait and execute supported operations natively.",
+  "reference": {
+    "objectives": [
+      "Convert Spark physical plans to Substrait and execute supported operations natively.",
+      "Gluten does not replace Spark. It delegates supported physical operators to a back end such as Velox or ClickHouse.",
+      "The referenced Gluten README lists Spark 3.4, 3.5, 4.0, and 4.1; do not assume Spark 4.3 support."
+    ],
+    "sources": [
+      {
+        "title": "Apache Gluten Architecture",
+        "url": "https://github.com/apache/gluten"
+      },
+      {
+        "title": "Gluten Configuration",
+        "url": "https://github.com/apache/gluten/blob/main/docs/Configuration.md"
+      }
+    ]
+  },
+  "sources": [
+    "docs/reference-spark-gluten-velox.md"
+  ],
+  "evidence": [
+    {
+      "type": "doc",
+      "ref": "docs/reference-spark-gluten-velox.md#§1"
+    }
+  ],
+  "tiers": [
+    {
+      "id": "flow",
+      "label": "Processing flow",
+      "z": 0,
+      "size": [
+        21,
+        8
+      ]
+    }
+  ],
+  "nodes": {
+    "plan": {
+      "label": "Spark Physical Plan",
+      "kind": "service",
+      "tier": "flow",
+      "x": 1,
+      "y": 1.5,
+      "description": "Spark analyzes the query and creates physical operators.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-spark-gluten-velox.md#§2"
+        }
+      ]
+    },
+    "convert": {
+      "label": "Gluten Plan Conversion",
+      "kind": "service",
+      "tier": "flow",
+      "x": 6,
+      "y": 1.5,
+      "description": "Convert supported operators to a Substrait representation.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-spark-gluten-velox.md#§2"
+        }
+      ]
+    },
+    "jni": {
+      "label": "JNI Boundary",
+      "kind": "gateway",
+      "tier": "flow",
+      "x": 11,
+      "y": 1.5,
+      "description": "Bridge planning and execution between the JVM and native code.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-spark-gluten-velox.md#§2"
+        }
+      ]
+    },
+    "velox": {
+      "label": "Velox Native Execution",
+      "kind": "worker",
+      "tier": "flow",
+      "x": 16,
+      "y": 1.5,
+      "description": "C++ columnar operators execute supported portions of the plan.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-spark-gluten-velox.md#§2"
+        }
+      ]
+    },
+    "arrow": {
+      "label": "Arrow / ColumnarBatch",
+      "kind": "db",
+      "tier": "flow",
+      "x": 1,
+      "y": 5,
+      "description": "Pass columnar data between components.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-spark-gluten-velox.md#§2"
+        }
+      ]
+    },
+    "fallback": {
+      "label": "Spark Fallback and Format Conversion",
+      "kind": "worker",
+      "tier": "flow",
+      "x": 6,
+      "y": 5,
+      "description": "In this example, Spark runs portions of the plan deemed ineligible for native execution and converts between rows and columns as needed.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-spark-gluten-velox.md#§2"
+        }
+      ]
+    },
+    "metrics": {
+      "label": "Spark UI Execution Metrics",
+      "kind": "client",
+      "tier": "flow",
+      "x": 11,
+      "y": 5,
+      "description": "Inspect native metrics too when assessing fallback and conversion costs.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-spark-gluten-velox.md#§2"
+        }
+      ]
+    }
+  },
+  "links": [
+    {
+      "id": "transform",
+      "from": "plan",
+      "to": "convert",
+      "label": "Convert Supported Parts of Plan",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-spark-gluten-velox.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "native",
+      "from": "convert",
+      "to": "jni",
+      "label": "Pass Substrait",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-spark-gluten-velox.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "run",
+      "from": "jni",
+      "to": "velox",
+      "label": "Run Native Operators",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-spark-gluten-velox.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "batch",
+      "from": "velox",
+      "to": "arrow",
+      "label": "Return Columnar Batches",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-spark-gluten-velox.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "unsupported",
+      "from": "plan",
+      "to": "fallback",
+      "label": "Run Unsupported Operators",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-spark-gluten-velox.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "convertrow",
+      "from": "fallback",
+      "to": "arrow",
+      "label": "Convert Row and Column Formats",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-spark-gluten-velox.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "observe",
+      "from": "velox",
+      "to": "metrics",
+      "label": "Expose Execution Metrics",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-spark-gluten-velox.md#§3"
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "flow",
+      "label": "Processing flow",
+      "steps": [
+        {
+          "links": [
+            "transform"
+          ],
+          "note": "Convert supported parts of the plan."
+        },
+        {
+          "links": [
+            "native"
+          ],
+          "note": "Pass Substrait."
+        },
+        {
+          "links": [
+            "run"
+          ],
+          "note": "Run native operators."
+        },
+        {
+          "links": [
+            "batch"
+          ],
+          "note": "Return columnar batches."
+        },
+        {
+          "links": [
+            "unsupported"
+          ],
+          "note": "Run unsupported operators."
+        },
+        {
+          "links": [
+            "convertrow"
+          ],
+          "note": "Convert row and column formats."
+        },
+        {
+          "links": [
+            "observe"
+          ],
+          "note": "Expose execution metrics."
+        }
+      ]
+    }
+  ],
+  "implementations": [
+    {
+      "id": "spark-standalone",
+      "label": "Representative Self-Managed Spark Standalone Deployment",
+      "description": "Illustrative example using Spark Standalone hosts, a driver, executors, and input and output. Verify product, plug-in, and version compatibility and runtime behavior separately.",
+      "sources": [
+        {
+          "title": "Apache Gluten Architecture",
+          "url": "https://github.com/apache/gluten"
+        },
+        {
+          "title": "Gluten Configuration",
+          "url": "https://github.com/apache/gluten/blob/main/docs/Configuration.md"
+        },
+        {
+          "title": "Spark Standalone Mode",
+          "url": "https://spark.apache.org/docs/4.3.0/spark-standalone.html"
+        }
+      ],
+      "tiers": [
+        {
+          "id": "runtime",
+          "label": "Self-Managed Environment",
+          "z": 0,
+          "size": [
+            24,
+            11
+          ]
+        }
+      ],
+      "groups": [
+        {
+          "kind": "datacenter",
+          "label": "Self-managed servers",
+          "provider": "onprem",
+          "tier": [
+            "runtime"
+          ],
+          "nodes": [
+            "ex-plan",
+            "ex-convert",
+            "ex-jni",
+            "ex-velox",
+            "ex-arrow",
+            "ex-fallback",
+            "ex-cluster"
+          ]
+        },
+        {
+          "kind": "cluster",
+          "label": "Spark Standalone cluster",
+          "tier": [
+            "runtime"
+          ],
+          "nodes": [
+            "ex-cluster",
+            "ex-plan",
+            "ex-convert",
+            "ex-jni",
+            "ex-velox",
+            "ex-arrow",
+            "ex-fallback"
+          ]
+        }
+      ],
+      "nodes": {
+        "ex-plan": {
+          "label": "Driver: Spark Physical Plan",
+          "kind": "service",
+          "tier": "runtime",
+          "x": 2,
+          "y": 2,
+          "realizes": [
+            "plan"
+          ],
+          "description": "Spark analyzes the query and creates physical operators.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-spark-gluten-velox.md#§4"
+            }
+          ]
+        },
+        "ex-convert": {
+          "label": "Driver: Gluten Plan Conversion",
+          "kind": "service",
+          "tier": "runtime",
+          "x": 7,
+          "y": 2,
+          "realizes": [
+            "convert"
+          ],
+          "description": "Convert supported operators to a Substrait representation.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-spark-gluten-velox.md#§4"
+            }
+          ]
+        },
+        "ex-jni": {
+          "label": "Executor: JNI Boundary",
+          "kind": "gateway",
+          "tier": "runtime",
+          "x": 12,
+          "y": 2,
+          "realizes": [
+            "jni"
+          ],
+          "description": "Bridge planning and execution between the JVM and native code.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-spark-gluten-velox.md#§4"
+            }
+          ]
+        },
+        "ex-velox": {
+          "label": "Executor: Velox Native Execution",
+          "kind": "worker",
+          "tier": "runtime",
+          "x": 17,
+          "y": 2,
+          "realizes": [
+            "velox"
+          ],
+          "description": "C++ columnar operators execute supported portions of the plan.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-spark-gluten-velox.md#§4"
+            }
+          ]
+        },
+        "ex-arrow": {
+          "label": "Executor：Arrow / ColumnarBatch",
+          "kind": "db",
+          "tier": "runtime",
+          "x": 2,
+          "y": 6,
+          "realizes": [
+            "arrow"
+          ],
+          "description": "Pass columnar data between components.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-spark-gluten-velox.md#§4"
+            }
+          ]
+        },
+        "ex-fallback": {
+          "label": "Executor: Spark Fallback and Format Conversion",
+          "kind": "worker",
+          "tier": "runtime",
+          "x": 7,
+          "y": 6,
+          "realizes": [
+            "fallback"
+          ],
+          "description": "In this example, Spark runs portions of the plan deemed ineligible for native execution and converts between rows and columns as needed.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-spark-gluten-velox.md#§4"
+            }
+          ]
+        },
+        "ex-metrics": {
+          "label": "Spark UI Execution Metrics",
+          "kind": "client",
+          "tier": "runtime",
+          "x": 12,
+          "y": 6,
+          "realizes": [
+            "metrics"
+          ],
+          "description": "Inspect native metrics too when assessing fallback and conversion costs.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-spark-gluten-velox.md#§4"
+            }
+          ]
+        },
+        "ex-cluster": {
+          "label": "Spark Standalone Master / Worker",
+          "kind": "host",
+          "tier": "runtime",
+          "x": 2,
+          "y": 9,
+          "description": "Manage Spark Standalone cluster resources and run the driver and executors on self-managed hosts.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-spark-gluten-velox.md#§4"
+            }
+          ]
+        }
+      },
+      "links": [
+        {
+          "id": "ex-start",
+          "from": "ex-cluster",
+          "to": "ex-jni",
+          "label": "Allocate Resources to Executors"
+        }
+      ],
+      "layout2d": {
+        "tiers": [
+          {
+            "id": "diagram",
+            "label": "Self-Managed Environment",
+            "z": 0,
+            "size": [
+              26,
+              16
+            ]
+          }
+        ],
+        "nodes": {
+          "ex-plan": {
+            "tier": "diagram",
+            "x": 8,
+            "y": 4
+          },
+          "ex-convert": {
+            "tier": "diagram",
+            "x": 13,
+            "y": 4
+          },
+          "ex-jni": {
+            "tier": "diagram",
+            "x": 8,
+            "y": 10
+          },
+          "ex-velox": {
+            "tier": "diagram",
+            "x": 13,
+            "y": 10
+          },
+          "ex-arrow": {
+            "tier": "diagram",
+            "x": 18,
+            "y": 10
+          },
+          "ex-fallback": {
+            "tier": "diagram",
+            "x": 8,
+            "y": 13
+          },
+          "ex-metrics": {
+            "tier": "diagram",
+            "x": 1,
+            "y": 3
+          },
+          "ex-cluster": {
+            "tier": "diagram",
+            "x": 12,
+            "y": 1
+          }
+        },
+        "groups": [
+          {
+            "kind": "datacenter",
+            "label": "Self-managed servers",
+            "provider": "onprem",
+            "tier": [
+              "diagram"
+            ],
+            "x0": 4.2,
+            "y0": -1.5,
+            "x1": 21.8,
+            "y1": 15.8,
+            "nodes": [
+              "ex-plan",
+              "ex-convert",
+              "ex-jni",
+              "ex-velox",
+              "ex-arrow",
+              "ex-fallback",
+              "ex-cluster"
+            ]
+          },
+          {
+            "kind": "cluster",
+            "label": "Spark Standalone cluster",
+            "tier": [
+              "diagram"
+            ],
+            "x0": 5,
+            "y0": -1,
+            "x1": 21,
+            "y1": 15,
+            "nodes": [
+              "ex-cluster",
+              "ex-plan",
+              "ex-convert",
+              "ex-jni",
+              "ex-velox",
+              "ex-arrow",
+              "ex-fallback"
+            ]
+          }
+        ]
+      },
+      "layout3d": {
+        "tiers": [
+          {
+            "id": "hosts",
+            "label": "Spark Hosts and Workers",
+            "z": 0,
+            "size": [
+              16,
+              8
+            ]
+          },
+          {
+            "id": "process",
+            "label": "Driver / Executor Execution",
+            "z": 1,
+            "size": [
+              16,
+              8
+            ]
+          },
+          {
+            "id": "external",
+            "label": "Client / External Data",
+            "z": 0,
+            "origin": [
+              19,
+              0
+            ],
+            "size": [
+              10,
+              8
+            ]
+          }
+        ],
+        "nodes": {
+          "ex-plan": {
+            "tier": "process",
+            "x": 2,
+            "y": 1.5
+          },
+          "ex-convert": {
+            "tier": "process",
+            "x": 5,
+            "y": 1.5
+          },
+          "ex-jni": {
+            "tier": "process",
+            "x": 9,
+            "y": 1.5
+          },
+          "ex-velox": {
+            "tier": "process",
+            "x": 12,
+            "y": 1.5
+          },
+          "ex-arrow": {
+            "tier": "process",
+            "x": 9,
+            "y": 3.5
+          },
+          "ex-fallback": {
+            "tier": "process",
+            "x": 12,
+            "y": 3.5
+          },
+          "ex-metrics": {
+            "tier": "external",
+            "x": 1,
+            "y": 1.5
+          },
+          "ex-cluster": {
+            "tier": "hosts",
+            "x": 6,
+            "y": 3
+          }
+        },
+        "groups": [
+          {
+            "kind": "datacenter",
+            "label": "Self-managed servers",
+            "provider": "onprem",
+            "tier": [
+              "hosts",
+              "process"
+            ],
+            "nodes": [
+              "ex-plan",
+              "ex-convert",
+              "ex-jni",
+              "ex-velox",
+              "ex-arrow",
+              "ex-fallback",
+              "ex-cluster"
+            ]
+          },
+          {
+            "kind": "cluster",
+            "label": "Spark Standalone cluster",
+            "tier": [
+              "hosts",
+              "process"
+            ],
+            "nodes": [
+              "ex-cluster",
+              "ex-plan",
+              "ex-convert",
+              "ex-jni",
+              "ex-velox",
+              "ex-arrow",
+              "ex-fallback"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

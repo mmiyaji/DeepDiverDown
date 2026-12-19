@@ -1,0 +1,856 @@
+{
+  "name": "YugabyteDB architecture",
+  "description": "Shows YugabyteDB’s YSQL and YCQL APIs, YB-Master and YB-TServer, tablets and Raft, DocDB, transactions, and xCluster.",
+  "reference": {
+    "objectives": [
+      "Distinguish the responsibilities of the query layer and the DocDB storage layer.",
+      "See how a row is assigned to a tablet and replicated with Raft.",
+      "Distinguish the roles of YB-Master and YB-TServer."
+    ],
+    "sources": [
+      {
+        "title": "YugabyteDB architecture",
+        "url": "https://docs.yugabyte.com/preview/architecture/"
+      },
+      {
+        "title": "Sharding data across nodes",
+        "url": "https://docs.yugabyte.com/preview/architecture/docdb-sharding/sharding/"
+      },
+      {
+        "title": "Tablet splitting",
+        "url": "https://docs.yugabyte.com/preview/architecture/docdb-sharding/tablet-splitting/"
+      },
+      {
+        "title": "Colocated tables",
+        "url": "https://docs.yugabyte.com/stable/additional-features/colocation/"
+      },
+      {
+        "title": "Replication in DocDB",
+        "url": "https://docs.yugabyte.com/preview/architecture/docdb-replication/replication/"
+      },
+      {
+        "title": "Distributed transactions overview",
+        "url": "https://docs.yugabyte.com/preview/architecture/transactions/transactions-overview/"
+      },
+      {
+        "title": "xCluster replication",
+        "url": "https://docs.yugabyte.com/preview/architecture/docdb-replication/async-replication/"
+      },
+      {
+        "title": "yugabyte-db (GitHub)",
+        "url": "https://github.com/yugabyte/yugabyte-db"
+      }
+    ]
+  },
+  "sources": [
+    "docs/reference-yugabytedb.md"
+  ],
+  "evidence": [
+    {
+      "type": "doc",
+      "ref": "docs/reference-yugabytedb.md#§1"
+    }
+  ],
+  "tiers": [
+    {
+      "id": "flow",
+      "label": "Clients, query layer, and storage layer",
+      "z": 0,
+      "size": [
+        46,
+        11
+      ]
+    }
+  ],
+  "nodes": {
+    "client": {
+      "label": "Client",
+      "kind": "client",
+      "tier": "flow",
+      "x": 1,
+      "y": 5,
+      "description": "Connect using YSQL’s PostgreSQL-compatible API or the Cassandra-derived YCQL API.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-yugabytedb.md#§2"
+        }
+      ]
+    },
+    "ysql": {
+      "label": "YSQL (PostgreSQL-compatible API)",
+      "kind": "service",
+      "tier": "flow",
+      "x": 7,
+      "y": 3,
+      "description": "A relational API that reuses the PostgreSQL query layer.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-yugabytedb.md#§2"
+        }
+      ]
+    },
+    "ycql": {
+      "label": "YCQL (Cassandra-derived API)",
+      "kind": "service",
+      "tier": "flow",
+      "x": 7,
+      "y": 7,
+      "description": "A semi-relational API derived from Cassandra Query Language, with hash sharding only.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-yugabytedb.md#§2"
+        }
+      ]
+    },
+    "txn": {
+      "label": "Transactions (hybrid time and MVCC)",
+      "kind": "service",
+      "tier": "flow",
+      "x": 13,
+      "y": 5,
+      "description": "Eligible single-row writes use a fast path. Distributed transactions use provisional records and a status tablet. Reads use HLC-based MVCC versions, and YSQL supports explicit row locks.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-yugabytedb.md#§5"
+        }
+      ]
+    },
+    "master": {
+      "label": "YB-Master",
+      "kind": "service",
+      "tier": "flow",
+      "x": 19,
+      "y": 1.5,
+      "description": "Manages the catalog, coordinates the cluster, and runs background tasks.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-yugabytedb.md#§3"
+        }
+      ]
+    },
+    "tserver": {
+      "label": "YB-TServer",
+      "kind": "service",
+      "tier": "flow",
+      "x": 19,
+      "y": 5,
+      "description": "Hosts and manages the node’s tablets.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-yugabytedb.md#§3"
+        }
+      ]
+    },
+    "tablet": {
+      "label": "Tablet",
+      "kind": "db",
+      "tier": "flow",
+      "x": 25,
+      "y": 5,
+      "description": "A shard assigned by the primary key. Uses hash sharding (two-byte space, at most 64K tablets) or range sharding. Supports pre-splitting, manual splitting, or automatic splitting (default since 2.18.0). Colocated tables cannot be split.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-yugabytedb.md#§4"
+        }
+      ]
+    },
+    "raft": {
+      "label": "Raft group (leader and followers)",
+      "kind": "service",
+      "tier": "flow",
+      "x": 31,
+      "y": 5,
+      "description": "One leader per tablet replicates writes to followers. Tolerating f faults requires RF of at least 2f+1.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-yugabytedb.md#§6"
+        }
+      ]
+    },
+    "wal": {
+      "label": "Raft log (WAL)",
+      "kind": "db",
+      "tier": "flow",
+      "x": 37,
+      "y": 3,
+      "description": "The tablet log is persisted on a majority of voting replicas. This is per-tablet durability, distinct from committing the distributed transaction or applying the changes to DocDB.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-yugabytedb.md#§6"
+        }
+      ]
+    },
+    "docdb": {
+      "label": "DocDB (RocksDB-based)",
+      "kind": "db",
+      "tier": "flow",
+      "x": 37,
+      "y": 7,
+      "description": "A document store built on RocksDB that holds tablet data.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-yugabytedb.md#§2"
+        }
+      ]
+    },
+    "xcluster": {
+      "label": "xCluster: asynchronous replication between universes",
+      "kind": "service",
+      "tier": "flow",
+      "x": 43,
+      "y": 3,
+      "description": "Asynchronously replicates WAL records to a separate universe.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-yugabytedb.md#§7"
+        }
+      ]
+    }
+  },
+  "links": [
+    {
+      "id": "c-ysql",
+      "from": "client",
+      "to": "ysql",
+      "label": "Send SQL",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-yugabytedb.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "c-ycql",
+      "from": "client",
+      "to": "ycql",
+      "label": "Send CQL",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-yugabytedb.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "ysql-txn",
+      "from": "ysql",
+      "to": "txn",
+      "label": "Start a transaction",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-yugabytedb.md#§5"
+        }
+      ]
+    },
+    {
+      "id": "ycql-txn",
+      "from": "ycql",
+      "to": "txn",
+      "label": "Start a transaction",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-yugabytedb.md#§5"
+        }
+      ]
+    },
+    {
+      "id": "txn-ts",
+      "from": "txn",
+      "to": "tserver",
+      "label": "Send read and write requests",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-yugabytedb.md#§5"
+        }
+      ]
+    },
+    {
+      "id": "master-ts",
+      "from": "master",
+      "to": "tserver",
+      "label": "Manage the catalog and tablet placement",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-yugabytedb.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "ts-tablet",
+      "from": "tserver",
+      "to": "tablet",
+      "label": "Route to the tablet",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-yugabytedb.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "tablet-raft",
+      "from": "tablet",
+      "to": "raft",
+      "label": "Send the write to the leader",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-yugabytedb.md#§6"
+        }
+      ]
+    },
+    {
+      "id": "raft-wal",
+      "from": "raft",
+      "to": "wal",
+      "label": "Replicate and persist the log",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-yugabytedb.md#§6"
+        }
+      ]
+    },
+    {
+      "id": "raft-docdb",
+      "from": "raft",
+      "to": "docdb",
+      "label": "Apply after commit",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-yugabytedb.md#§6"
+        }
+      ]
+    },
+    {
+      "id": "wal-xc",
+      "from": "wal",
+      "to": "xcluster",
+      "label": "Send WAL records asynchronously",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-yugabytedb.md#§7"
+        }
+      ]
+    },
+    {
+      "id": "docdb-read",
+      "from": "docdb",
+      "to": "tablet",
+      "label": "Read from the leader",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-yugabytedb.md#§6"
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "write",
+      "label": "Write and replicate",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-yugabytedb.md#§6"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "c-ysql",
+            "ysql-txn"
+          ],
+          "note": "YSQL starts the transaction."
+        },
+        {
+          "links": [
+            "txn-ts",
+            "ts-tablet"
+          ],
+          "note": "Route to the tablet determined by the primary key."
+        },
+        {
+          "links": [
+            "tablet-raft",
+            "raft-wal"
+          ],
+          "note": "The leader replicates the tablet log to a majority of voting replicas. Committing the distributed transaction is a separate step."
+        },
+        {
+          "links": [
+            "raft-docdb",
+            "wal-xc"
+          ],
+          "note": "Apply the write to DocDB and, if configured, send it asynchronously to another universe."
+        }
+      ]
+    },
+    {
+      "id": "read",
+      "label": "Read with strong consistency",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-yugabytedb.md#§6"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "c-ycql",
+            "ycql-txn",
+            "txn-ts"
+          ],
+          "note": "The read reaches the tablet server through the transaction path."
+        },
+        {
+          "links": [
+            "ts-tablet",
+            "docdb-read"
+          ],
+          "note": "The leader serves a strongly consistent read from DocDB."
+        }
+      ]
+    }
+  ],
+  "requirements": [
+    {
+      "id": "YB-01",
+      "kind": "usecase",
+      "title": "Scale distributed SQL horizontally with PostgreSQL compatibility",
+      "text": "YSQL reuses PostgreSQL’s query layer, and the table’s tablets are placed across multiple nodes.",
+      "links": [
+        "c-ysql",
+        "ts-tablet"
+      ],
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-yugabytedb.md#§2"
+        }
+      ]
+    }
+  ],
+  "unknowns": [
+    {
+      "id": "UNK-01",
+      "text": "The sources consulted did not verify how YB-Master stores metadata, such as system catalog replication.",
+      "refs": [
+        "master"
+      ]
+    },
+    {
+      "id": "UNK-02",
+      "text": "Distributed transactions use a status tablet. Check the deployed version and settings for the default isolation level and whether READ COMMITTED is enabled.",
+      "refs": [
+        "txn"
+      ]
+    },
+    {
+      "id": "UNK-03",
+      "text": "Leader leases, read replicas, and internal placement in colocation tablets were not verified.",
+      "refs": [
+        "raft",
+        "tablet"
+      ]
+    },
+    {
+      "id": "UNK-04",
+      "text": "Production node counts, zone placement, TLS, and authentication were not verified.",
+      "refs": [
+        "tserver"
+      ]
+    }
+  ],
+  "gates": {
+    "maxDrift": 0,
+    "maxHigh": 0
+  },
+  "implementations": [
+    {
+      "id": "onprem-universe",
+      "label": "A self-managed RF 3 universe and its xCluster replication target",
+      "description": "Build a universe with three YB-Masters and three YB-TServers, replicate tablets using Raft, and replicate asynchronously to another universe using xCluster. The diagram simplifies this to one YB-TServer and its disk. A representative design, not a documented case study.",
+      "sources": [
+        {
+          "title": "YugabyteDB architecture",
+          "url": "https://docs.yugabyte.com/preview/architecture/"
+        },
+        {
+          "title": "Replication in DocDB",
+          "url": "https://docs.yugabyte.com/preview/architecture/docdb-replication/replication/"
+        },
+        {
+          "title": "xCluster replication",
+          "url": "https://docs.yugabyte.com/preview/architecture/docdb-replication/async-replication/"
+        }
+      ],
+      "tiers": [
+        {
+          "id": "diagram",
+          "label": "Clients, universe, and replication target",
+          "z": 0,
+          "size": [
+            32,
+            11
+          ]
+        }
+      ],
+      "nodes": {
+        "yb-client": {
+          "label": "Client",
+          "kind": "client",
+          "tier": "diagram",
+          "x": 1,
+          "y": 5,
+          "realizes": [
+            "client"
+          ],
+          "description": "Connection sources such as PostgreSQL or Cassandra drivers.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-yugabytedb.md#§8"
+            }
+          ]
+        },
+        "yb-master": {
+          "label": "YB-Master (three instances)",
+          "kind": "service",
+          "tier": "diagram",
+          "x": 9,
+          "y": 2,
+          "realizes": [
+            "master"
+          ],
+          "description": "Manages the catalog and coordinates the cluster.",
+          "management": {
+            "type": "customer",
+            "scope": "Customer operates the hosts, YB-Master processes and configuration."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-yugabytedb.md#§8"
+            }
+          ]
+        },
+        "yb-tserver": {
+          "label": "YB-TServer (YSQL, YCQL, and tablets)",
+          "kind": "service",
+          "tier": "diagram",
+          "x": 9,
+          "y": 6,
+          "realizes": [
+            "ysql",
+            "ycql",
+            "txn",
+            "tserver",
+            "tablet",
+            "raft"
+          ],
+          "description": "Runs the query layer and DocDB tablets on the same node, acting as a Raft leader or follower.",
+          "management": {
+            "type": "customer",
+            "scope": "Customer operates the hosts, YB-TServer processes and configuration."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-yugabytedb.md#§8"
+            }
+          ]
+        },
+        "yb-disk": {
+          "label": "Local disks (WAL and DocDB)",
+          "kind": "db",
+          "tier": "diagram",
+          "x": 17,
+          "y": 6,
+          "realizes": [
+            "wal",
+            "docdb"
+          ],
+          "description": "Stores the Raft log and RocksDB-based data.",
+          "management": {
+            "type": "customer",
+            "scope": "Customer operates the disks, backups and access."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-yugabytedb.md#§8"
+            }
+          ]
+        },
+        "yb-target": {
+          "label": "Target universe",
+          "kind": "service",
+          "tier": "diagram",
+          "x": 25,
+          "y": 4,
+          "realizes": [
+            "xcluster"
+          ],
+          "description": "A separate YugabyteDB universe receiving xCluster replication.",
+          "management": {
+            "type": "customer",
+            "scope": "Customer operates the second universe."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-yugabytedb.md#§8"
+            }
+          ]
+        }
+      },
+      "links": [
+        {
+          "id": "yb-req",
+          "from": "yb-client",
+          "to": "yb-tserver",
+          "label": "Send SQL or CQL",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-yugabytedb.md#§8"
+            }
+          ]
+        },
+        {
+          "id": "yb-cat",
+          "from": "yb-master",
+          "to": "yb-tserver",
+          "label": "Manage the catalog and tablet placement",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-yugabytedb.md#§8"
+            }
+          ]
+        },
+        {
+          "id": "yb-save",
+          "from": "yb-tserver",
+          "to": "yb-disk",
+          "label": "Write to WAL and DocDB",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-yugabytedb.md#§8"
+            }
+          ]
+        },
+        {
+          "id": "yb-xc",
+          "from": "yb-disk",
+          "to": "yb-target",
+          "label": "Replicate WAL asynchronously",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-yugabytedb.md#§8"
+            }
+          ]
+        }
+      ],
+      "groups": [
+        {
+          "kind": "datacenter",
+          "label": "Self-managed servers (Universe A)",
+          "provider": "onprem",
+          "tier": "diagram",
+          "nodes": [
+            "yb-master",
+            "yb-tserver",
+            "yb-disk"
+          ]
+        },
+        {
+          "kind": "datacenter",
+          "label": "Self-managed servers (Universe B)",
+          "provider": "onprem",
+          "tier": "diagram",
+          "nodes": [
+            "yb-target"
+          ]
+        }
+      ],
+      "layout2d": {
+        "tiers": [
+          {
+            "id": "diagram",
+            "label": "Clients, universe, and replication target",
+            "z": 0,
+            "size": [
+              32,
+              11
+            ]
+          }
+        ],
+        "nodes": {
+          "yb-client": {
+            "tier": "diagram",
+            "x": 1,
+            "y": 5
+          },
+          "yb-master": {
+            "tier": "diagram",
+            "x": 9,
+            "y": 2
+          },
+          "yb-tserver": {
+            "tier": "diagram",
+            "x": 9,
+            "y": 6
+          },
+          "yb-disk": {
+            "tier": "diagram",
+            "x": 17,
+            "y": 6
+          },
+          "yb-target": {
+            "tier": "diagram",
+            "x": 25,
+            "y": 4
+          }
+        },
+        "groups": [
+          {
+            "kind": "datacenter",
+            "label": "Self-managed servers (Universe A)",
+            "provider": "onprem",
+            "tier": "diagram",
+            "nodes": [
+              "yb-master",
+              "yb-tserver",
+              "yb-disk"
+            ]
+          },
+          {
+            "kind": "datacenter",
+            "label": "Self-managed servers (Universe B)",
+            "provider": "onprem",
+            "tier": "diagram",
+            "nodes": [
+              "yb-target"
+            ]
+          }
+        ]
+      },
+      "layout3d": {
+        "tiers": [
+          {
+            "id": "clients",
+            "label": "Client",
+            "z": 0,
+            "size": [
+              6,
+              11
+            ]
+          },
+          {
+            "id": "universe-a",
+            "label": "Universe A",
+            "z": 0,
+            "origin": [
+              8,
+              0
+            ],
+            "size": [
+              16,
+              11
+            ]
+          },
+          {
+            "id": "universe-b",
+            "label": "Universe B",
+            "z": 0,
+            "origin": [
+              25,
+              0
+            ],
+            "size": [
+              8,
+              11
+            ]
+          }
+        ],
+        "nodes": {
+          "yb-client": {
+            "tier": "clients",
+            "x": 3,
+            "y": 5
+          },
+          "yb-master": {
+            "tier": "universe-a",
+            "x": 3,
+            "y": 2
+          },
+          "yb-tserver": {
+            "tier": "universe-a",
+            "x": 3,
+            "y": 6
+          },
+          "yb-disk": {
+            "tier": "universe-a",
+            "x": 11,
+            "y": 6
+          },
+          "yb-target": {
+            "tier": "universe-b",
+            "x": 4,
+            "y": 5
+          }
+        },
+        "groups": [
+          {
+            "kind": "datacenter",
+            "label": "Self-managed servers (Universe A)",
+            "provider": "onprem",
+            "tier": [
+              "universe-a"
+            ],
+            "nodes": [
+              "yb-master",
+              "yb-tserver",
+              "yb-disk"
+            ]
+          },
+          {
+            "kind": "datacenter",
+            "label": "Self-managed servers (Universe B)",
+            "provider": "onprem",
+            "tier": [
+              "universe-b"
+            ],
+            "nodes": [
+              "yb-target"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,1274 @@
+{
+  "name": "Kafka: Replication, ISR, and Failure Recovery",
+  "description": "Follow replication between leader and followers, distinguishing the ISR, producer acknowledgement, and the range visible as committed data. Walk through election and write retries when Broker 2 remains in the ISR after a leader failure.",
+  "reference": {
+    "objectives": [
+      "Explain the relationship between the leader, followers, the ISR, and committed data.",
+      "Distinguish the success conditions for acks=1 and acks=all from the conditions for high-watermark advancement under strict minimum ISR.",
+      "Trace the flow from leader failure through election and retry to rejoining the ISR."
+    ],
+    "sources": [
+      {
+        "title": "Apache Kafka Design",
+        "url": "https://kafka.apache.org/44/design/design/"
+      },
+      {
+        "title": "Producer Configs",
+        "url": "https://kafka.apache.org/44/configuration/producer-configs/"
+      },
+      {
+        "title": "Broker Configs",
+        "url": "https://kafka.apache.org/44/configuration/broker-configs/"
+      },
+      {
+        "title": "KRaft",
+        "url": "https://kafka.apache.org/44/operations/kraft/"
+      }
+    ]
+  },
+  "sources": [
+    "docs/reference-kafka-replication.md"
+  ],
+  "evidence": [
+    {
+      "type": "doc",
+      "ref": "docs/reference-kafka-replication.md#§1"
+    }
+  ],
+  "tiers": [
+    {
+      "id": "producer",
+      "label": "Write side",
+      "kind": "origin",
+      "z": 0,
+      "origin": [
+        -5,
+        0
+      ],
+      "size": [
+        2.5,
+        9
+      ]
+    },
+    {
+      "id": "brokers",
+      "label": "Kafka cluster",
+      "z": 0,
+      "size": [
+        8,
+        9
+      ]
+    },
+    {
+      "id": "metadata",
+      "label": "Metadata management",
+      "z": 1,
+      "origin": [
+        2,
+        0
+      ],
+      "size": [
+        4,
+        2
+      ]
+    }
+  ],
+  "nodes": {
+    "producer": {
+      "label": "Event source",
+      "kind": "client",
+      "tier": "producer",
+      "x": 0.5,
+      "y": 2,
+      "description": "Writes events to a topic. Connects to the leader of the target partition.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-kafka-replication.md#§2"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-kafka-replication.md#§4"
+        }
+      ]
+    },
+    "controller": {
+      "label": "Cluster metadata management",
+      "kind": "service",
+      "tier": "metadata",
+      "x": 1.5,
+      "y": 0.5,
+      "description": "Manages topics, partition assignments, and leader election.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-kafka-replication.md#§5"
+        }
+      ],
+      "replicas": 3
+    },
+    "broker-1": {
+      "label": "Broker 1 · P0 leader",
+      "kind": "db",
+      "tier": "brokers",
+      "x": 3,
+      "y": 1.5,
+      "description": "Serves as the leader for P0 at the start, and also holds replicas of other partitions.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-kafka-replication.md#§2"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-kafka-replication.md#§3"
+        }
+      ]
+    },
+    "broker-2": {
+      "label": "Broker 2 · P0 follower (ISR)",
+      "kind": "db",
+      "tier": "brokers",
+      "x": 3,
+      "y": 4.5,
+      "description": "Follower for P0. Failover target if the leader fails.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-kafka-replication.md#§3"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-kafka-replication.md#§5"
+        }
+      ]
+    },
+    "broker-3": {
+      "label": "Broker 3 · P0 follower",
+      "kind": "db",
+      "tier": "brokers",
+      "x": 3,
+      "y": 7.5,
+      "description": "Follower for P0. An example of a follower that has fallen behind and dropped out of the ISR.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-kafka-replication.md#§3"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-kafka-replication.md#§6"
+        }
+      ]
+    }
+  },
+  "links": [
+    {
+      "id": "produce",
+      "from": "producer",
+      "to": "broker-1",
+      "label": "Append to P0",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-kafka-replication.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "replicate-2",
+      "from": "broker-1",
+      "to": "broker-2",
+      "label": "P0 replication data",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-kafka-replication.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "replicate-3",
+      "from": "broker-1",
+      "to": "broker-3",
+      "label": "P0 replication data",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-kafka-replication.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "ack",
+      "from": "broker-1",
+      "to": "producer",
+      "label": "Write success response",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-kafka-replication.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "elect",
+      "from": "controller",
+      "to": "broker-2",
+      "label": "Elect new P0 leader from the ISR",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-kafka-replication.md#§5"
+        }
+      ]
+    },
+    {
+      "id": "retry",
+      "from": "producer",
+      "to": "broker-2",
+      "label": "Retry P0 write to the new leader",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-kafka-replication.md#§6"
+        }
+      ]
+    },
+    {
+      "id": "replicate-after",
+      "from": "broker-2",
+      "to": "broker-3",
+      "label": "Replicate P0 from the new leader",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-kafka-replication.md#§6"
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "kafka-replicate",
+      "label": "Replication and write response",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-kafka-replication.md#§2"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-kafka-replication.md#§3"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-kafka-replication.md#§4"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "produce"
+          ],
+          "note": "Append. The producer sends a batch to Broker 1, the leader for P0."
+        },
+        {
+          "links": [
+            "replicate-2",
+            "replicate-3"
+          ],
+          "note": "Replication. Followers fetch the leader's log. A follower that falls behind and drops out of the ISR is no longer waited on for the response."
+        },
+        {
+          "links": [
+            "ack"
+          ],
+          "note": "Acknowledgement: acks=1 succeeds after the leader appends the record but does not guarantee committed visibility. acks=all succeeds once every ISR member has received the record and the ISR count meets min.insync.replicas. Under strict minimum ISR, the high watermark cannot advance when the count falls below that setting."
+        }
+      ]
+    },
+    {
+      "id": "kafka-failover",
+      "visual": "replicas",
+      "label": "Broker failure and leader failover",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-kafka-replication.md#§5"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-kafka-replication.md#§6"
+        }
+      ],
+      "steps": [
+        {
+          "blocks": {
+            "b1": [
+              {
+                "id": "b1@1",
+                "label": "#1",
+                "k": 0,
+                "note": "P0 batch 1 (Broker 1's replica)"
+              },
+              {
+                "id": "b2@1",
+                "label": "#2",
+                "k": 0,
+                "note": "P0 batch 2 (Broker 1's replica)"
+              },
+              {
+                "id": "b3@1",
+                "label": "#3",
+                "k": 0,
+                "note": "P0 batch 3 (Broker 1's replica)"
+              },
+              {
+                "id": "b4@1",
+                "label": "#4",
+                "k": 0,
+                "note": "P0 batch 4 (Broker 1's replica)"
+              },
+              {
+                "id": "b5@1",
+                "label": "#5",
+                "k": 0,
+                "note": "P0 batch 5 (Broker 1's replica)"
+              },
+              {
+                "id": "b6@1",
+                "label": "#6",
+                "k": 0,
+                "note": "P0 batch 6 (Broker 1's replica)"
+              }
+            ],
+            "b2": [
+              {
+                "id": "b1@2",
+                "label": "#1",
+                "k": 0,
+                "note": "P0 batch 1 (Broker 2's replica)"
+              },
+              {
+                "id": "b2@2",
+                "label": "#2",
+                "k": 0,
+                "note": "P0 batch 2 (Broker 2's replica)"
+              },
+              {
+                "id": "b3@2",
+                "label": "#3",
+                "k": 0,
+                "note": "P0 batch 3 (Broker 2's replica)"
+              },
+              {
+                "id": "b4@2",
+                "label": "#4",
+                "k": 0,
+                "note": "P0 batch 4 (Broker 2's replica)"
+              },
+              {
+                "id": "b5@2",
+                "label": "#5",
+                "k": 0,
+                "note": "P0 batch 5 (Broker 2's replica)"
+              },
+              {
+                "id": "b6@2",
+                "label": "#6",
+                "k": 0,
+                "note": "P0 batch 6 (Broker 2's replica)"
+              }
+            ],
+            "b3": [
+              {
+                "id": "b1@3",
+                "label": "#1",
+                "k": 0,
+                "note": "P0 batch 1 (Broker 3's replica)"
+              },
+              {
+                "id": "b2@3",
+                "label": "#2",
+                "k": 0,
+                "note": "P0 batch 2 (Broker 3's replica)"
+              },
+              {
+                "id": "b3@3",
+                "label": "#3",
+                "k": 0,
+                "note": "P0 batch 3 (Broker 3's replica)"
+              },
+              {
+                "id": "b4@3",
+                "label": "#4",
+                "k": 0,
+                "note": "P0 batch 4 (Broker 3's replica)"
+              }
+            ]
+          },
+          "lanes": {
+            "b1": {
+              "tone": "down",
+              "sub": "Down"
+            }
+          },
+          "links": [
+            "produce"
+          ],
+          "note": "Failure. Broker 1, which was the leader for P0, goes down. The diagram shows the write path just before it went down."
+        },
+        {
+          "blocks": {
+            "b1": [
+              {
+                "id": "b1@1",
+                "label": "#1",
+                "k": 0,
+                "note": "P0 batch 1 (Broker 1's replica)"
+              },
+              {
+                "id": "b2@1",
+                "label": "#2",
+                "k": 0,
+                "note": "P0 batch 2 (Broker 1's replica)"
+              },
+              {
+                "id": "b3@1",
+                "label": "#3",
+                "k": 0,
+                "note": "P0 batch 3 (Broker 1's replica)"
+              },
+              {
+                "id": "b4@1",
+                "label": "#4",
+                "k": 0,
+                "note": "P0 batch 4 (Broker 1's replica)"
+              },
+              {
+                "id": "b5@1",
+                "label": "#5",
+                "k": 0,
+                "note": "P0 batch 5 (Broker 1's replica)"
+              },
+              {
+                "id": "b6@1",
+                "label": "#6",
+                "k": 0,
+                "note": "P0 batch 6 (Broker 1's replica)"
+              }
+            ],
+            "b2": [
+              {
+                "id": "b1@2",
+                "label": "#1",
+                "k": 0,
+                "note": "P0 batch 1 (Broker 2's replica)"
+              },
+              {
+                "id": "b2@2",
+                "label": "#2",
+                "k": 0,
+                "note": "P0 batch 2 (Broker 2's replica)"
+              },
+              {
+                "id": "b3@2",
+                "label": "#3",
+                "k": 0,
+                "note": "P0 batch 3 (Broker 2's replica)"
+              },
+              {
+                "id": "b4@2",
+                "label": "#4",
+                "k": 0,
+                "note": "P0 batch 4 (Broker 2's replica)"
+              },
+              {
+                "id": "b5@2",
+                "label": "#5",
+                "k": 0,
+                "note": "P0 batch 5 (Broker 2's replica)"
+              },
+              {
+                "id": "b6@2",
+                "label": "#6",
+                "k": 0,
+                "note": "P0 batch 6 (Broker 2's replica)"
+              }
+            ],
+            "b3": [
+              {
+                "id": "b1@3",
+                "label": "#1",
+                "k": 0,
+                "note": "P0 batch 1 (Broker 3's replica)"
+              },
+              {
+                "id": "b2@3",
+                "label": "#2",
+                "k": 0,
+                "note": "P0 batch 2 (Broker 3's replica)"
+              },
+              {
+                "id": "b3@3",
+                "label": "#3",
+                "k": 0,
+                "note": "P0 batch 3 (Broker 3's replica)"
+              },
+              {
+                "id": "b4@3",
+                "label": "#4",
+                "k": 0,
+                "note": "P0 batch 4 (Broker 3's replica)"
+              }
+            ]
+          },
+          "lanes": {
+            "b1": {
+              "tone": "down",
+              "sub": "Down"
+            },
+            "b2": {
+              "tone": "new",
+              "sub": "New leader"
+            }
+          },
+          "links": [
+            "elect"
+          ],
+          "note": "Election: in this example, the KRaft controller elects Broker 2 as the new P0 leader because it remains in the ISR. A nonempty ISR has priority even with ELR enabled."
+        },
+        {
+          "blocks": {
+            "b1": [
+              {
+                "id": "b1@1",
+                "label": "#1",
+                "k": 0,
+                "note": "P0 batch 1 (Broker 1's replica)"
+              },
+              {
+                "id": "b2@1",
+                "label": "#2",
+                "k": 0,
+                "note": "P0 batch 2 (Broker 1's replica)"
+              },
+              {
+                "id": "b3@1",
+                "label": "#3",
+                "k": 0,
+                "note": "P0 batch 3 (Broker 1's replica)"
+              },
+              {
+                "id": "b4@1",
+                "label": "#4",
+                "k": 0,
+                "note": "P0 batch 4 (Broker 1's replica)"
+              },
+              {
+                "id": "b5@1",
+                "label": "#5",
+                "k": 0,
+                "note": "P0 batch 5 (Broker 1's replica)"
+              },
+              {
+                "id": "b6@1",
+                "label": "#6",
+                "k": 0,
+                "note": "P0 batch 6 (Broker 1's replica)"
+              }
+            ],
+            "b2": [
+              {
+                "id": "b1@2",
+                "label": "#1",
+                "k": 0,
+                "note": "P0 batch 1 (Broker 2's replica)"
+              },
+              {
+                "id": "b2@2",
+                "label": "#2",
+                "k": 0,
+                "note": "P0 batch 2 (Broker 2's replica)"
+              },
+              {
+                "id": "b3@2",
+                "label": "#3",
+                "k": 0,
+                "note": "P0 batch 3 (Broker 2's replica)"
+              },
+              {
+                "id": "b4@2",
+                "label": "#4",
+                "k": 0,
+                "note": "P0 batch 4 (Broker 2's replica)"
+              },
+              {
+                "id": "b5@2",
+                "label": "#5",
+                "k": 0,
+                "note": "P0 batch 5 (Broker 2's replica)"
+              },
+              {
+                "id": "b6@2",
+                "label": "#6",
+                "k": 0,
+                "note": "P0 batch 6 (Broker 2's replica)"
+              },
+              {
+                "id": "b7@2",
+                "label": "#7",
+                "k": 4,
+                "note": "P0 batch 7 (Broker 2's replica)"
+              }
+            ],
+            "b3": [
+              {
+                "id": "b1@3",
+                "label": "#1",
+                "k": 0,
+                "note": "P0 batch 1 (Broker 3's replica)"
+              },
+              {
+                "id": "b2@3",
+                "label": "#2",
+                "k": 0,
+                "note": "P0 batch 2 (Broker 3's replica)"
+              },
+              {
+                "id": "b3@3",
+                "label": "#3",
+                "k": 0,
+                "note": "P0 batch 3 (Broker 3's replica)"
+              },
+              {
+                "id": "b4@3",
+                "label": "#4",
+                "k": 0,
+                "note": "P0 batch 4 (Broker 3's replica)"
+              },
+              {
+                "id": "b5@3",
+                "label": "#5",
+                "k": 0,
+                "note": "P0 batch 5 (Broker 3's replica)",
+                "from": [
+                  "b5@2"
+                ]
+              },
+              {
+                "id": "b6@3",
+                "label": "#6",
+                "k": 0,
+                "note": "P0 batch 6 (Broker 3's replica)",
+                "from": [
+                  "b6@2"
+                ]
+              },
+              {
+                "id": "b7@3",
+                "label": "#7",
+                "k": 4,
+                "note": "P0 batch 7 (Broker 3's replica)",
+                "from": [
+                  "b7@2"
+                ]
+              }
+            ]
+          },
+          "highlight": [
+            "b7@2",
+            "b5@3",
+            "b6@3",
+            "b7@3"
+          ],
+          "lanes": {
+            "b1": {
+              "tone": "down",
+              "sub": "Down"
+            },
+            "b2": {
+              "tone": "new",
+              "sub": "New leader"
+            },
+            "b3": {
+              "sub": "Caught up and rejoined the ISR"
+            }
+          },
+          "links": [
+            "retry",
+            "replicate-after"
+          ],
+          "note": "Retry: the producer refreshes metadata and resends to Broker 2, while Broker 3 fetches the log from the new leader. acks=all succeeds only if the ISR count meets min.insync.replicas; electing a leader alone does not guarantee success."
+        }
+      ]
+    }
+  ],
+  "blocks": [
+    {
+      "id": "replicas",
+      "title": "P0 replicas (each broker's log)",
+      "legend": {
+        "0": "Replicated batches",
+        "4": "Batch received by the new leader"
+      },
+      "note": "Broker 3 is an example of a follower that has fallen behind and dropped out of the ISR. The numbers are illustrative.",
+      "lanes": [
+        {
+          "id": "b1",
+          "label": "Broker 1",
+          "sub": "Leader",
+          "node": "broker-1"
+        },
+        {
+          "id": "b2",
+          "label": "Broker 2",
+          "sub": "Follower (ISR)",
+          "node": "broker-2"
+        },
+        {
+          "id": "b3",
+          "label": "Broker 3",
+          "sub": "Follower (lagging, outside ISR)",
+          "node": "broker-3"
+        }
+      ],
+      "items": {
+        "b1": [
+          {
+            "id": "b1@1",
+            "label": "#1",
+            "k": 0,
+            "note": "P0 batch 1 (Broker 1's replica)"
+          },
+          {
+            "id": "b2@1",
+            "label": "#2",
+            "k": 0,
+            "note": "P0 batch 2 (Broker 1's replica)"
+          },
+          {
+            "id": "b3@1",
+            "label": "#3",
+            "k": 0,
+            "note": "P0 batch 3 (Broker 1's replica)"
+          },
+          {
+            "id": "b4@1",
+            "label": "#4",
+            "k": 0,
+            "note": "P0 batch 4 (Broker 1's replica)"
+          },
+          {
+            "id": "b5@1",
+            "label": "#5",
+            "k": 0,
+            "note": "P0 batch 5 (Broker 1's replica)"
+          },
+          {
+            "id": "b6@1",
+            "label": "#6",
+            "k": 0,
+            "note": "P0 batch 6 (Broker 1's replica)"
+          }
+        ],
+        "b2": [
+          {
+            "id": "b1@2",
+            "label": "#1",
+            "k": 0,
+            "note": "P0 batch 1 (Broker 2's replica)"
+          },
+          {
+            "id": "b2@2",
+            "label": "#2",
+            "k": 0,
+            "note": "P0 batch 2 (Broker 2's replica)"
+          },
+          {
+            "id": "b3@2",
+            "label": "#3",
+            "k": 0,
+            "note": "P0 batch 3 (Broker 2's replica)"
+          },
+          {
+            "id": "b4@2",
+            "label": "#4",
+            "k": 0,
+            "note": "P0 batch 4 (Broker 2's replica)"
+          },
+          {
+            "id": "b5@2",
+            "label": "#5",
+            "k": 0,
+            "note": "P0 batch 5 (Broker 2's replica)"
+          },
+          {
+            "id": "b6@2",
+            "label": "#6",
+            "k": 0,
+            "note": "P0 batch 6 (Broker 2's replica)"
+          }
+        ],
+        "b3": [
+          {
+            "id": "b1@3",
+            "label": "#1",
+            "k": 0,
+            "note": "P0 batch 1 (Broker 3's replica)"
+          },
+          {
+            "id": "b2@3",
+            "label": "#2",
+            "k": 0,
+            "note": "P0 batch 2 (Broker 3's replica)"
+          },
+          {
+            "id": "b3@3",
+            "label": "#3",
+            "k": 0,
+            "note": "P0 batch 3 (Broker 3's replica)"
+          },
+          {
+            "id": "b4@3",
+            "label": "#4",
+            "k": 0,
+            "note": "P0 batch 4 (Broker 3's replica)"
+          }
+        ]
+      }
+    }
+  ],
+  "unknowns": [
+    {
+      "id": "UNK-01",
+      "text": "The default values of replica.lag.time.max.ms and min.insync.replicas are not stated on the Design page that was checked.",
+      "refs": [
+        "broker-1"
+      ]
+    },
+    {
+      "id": "UNK-02",
+      "text": "The time required for leader failover during a failure has not been confirmed.",
+      "refs": [
+        "controller"
+      ]
+    }
+  ],
+  "gates": {
+    "maxDrift": 0,
+    "maxHigh": 99
+  },
+  "implementations": [
+    {
+      "id": "aws-msk-fargate",
+      "label": "AWS (Amazon MSK and ECS on Fargate)",
+      "description": "Fargate tasks in the same VPC write to an MSK Provisioned cluster with Standard brokers placed across 3 AZs. The KRaft Controller frame represents logical membership within the MSK cluster.",
+      "sources": [
+        {
+          "title": "Creating an MSK Provisioned cluster",
+          "url": "https://docs.aws.amazon.com/msk/latest/developerguide/create-cluster-console.html"
+        },
+        {
+          "title": "Amazon MSK and KRaft",
+          "url": "https://docs.aws.amazon.com/msk/latest/developerguide/metadata-management.html"
+        },
+        {
+          "title": "MSK IAM access control",
+          "url": "https://docs.aws.amazon.com/msk/latest/developerguide/iam-access-control.html"
+        },
+        {
+          "title": "Amazon ECS service definition",
+          "url": "https://docs.aws.amazon.com/AmazonECS/latest/developerguide/service_definition_parameters.html"
+        },
+        {
+          "title": "Fargate task networking",
+          "url": "https://docs.aws.amazon.com/AmazonECS/latest/developerguide/fargate-task-networking.html"
+        },
+        {
+          "title": "Connecting to MSK Provisioned",
+          "url": "https://docs.aws.amazon.com/msk/latest/developerguide/client-access.html"
+        }
+      ],
+      "tiers": [
+        {
+          "id": "runtime",
+          "label": "Writes and replication",
+          "z": 0,
+          "size": [
+            14,
+            9
+          ]
+        },
+        {
+          "id": "operations",
+          "label": "Metadata management",
+          "z": 1,
+          "size": [
+            14,
+            3
+          ]
+        }
+      ],
+      "groups": [
+        {
+          "kind": "cloud",
+          "label": "Customer AWS account resources",
+          "provider": "aws",
+          "tier": [
+            "runtime",
+            "operations"
+          ],
+          "nodes": [
+            "aws-repl-producer",
+            "aws-repl-b1",
+            "aws-repl-b2",
+            "aws-repl-b3",
+            "aws-repl-controller"
+          ]
+        },
+        {
+          "kind": "vpc",
+          "label": "VPC for apps and brokers",
+          "provider": "aws",
+          "tier": [
+            "runtime"
+          ],
+          "nodes": [
+            "aws-repl-producer",
+            "aws-repl-b1",
+            "aws-repl-b2",
+            "aws-repl-b3"
+          ]
+        },
+        {
+          "kind": "cluster",
+          "label": "MSK Provisioned (logical membership)",
+          "tier": [
+            "runtime",
+            "operations"
+          ],
+          "nodes": [
+            "aws-repl-b1",
+            "aws-repl-b2",
+            "aws-repl-b3",
+            "aws-repl-controller"
+          ]
+        }
+      ],
+      "nodes": {
+        "aws-repl-producer": {
+          "label": "Fargate task (producer)",
+          "svc": "fargate",
+          "kind": "worker",
+          "tier": "runtime",
+          "x": 1,
+          "y": 4.5,
+          "realizes": [
+            "producer"
+          ],
+          "description": "Connects to the brokers using IAM authentication and writes to the P0 leader.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the Fargate infrastructure; the user configures task definitions, containers, and permissions."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-kafka-replication.md#§7"
+            }
+          ]
+        },
+        "aws-repl-b1": {
+          "label": "MSK broker 1 (P0 leader)",
+          "svc": "msk",
+          "kind": "db",
+          "tier": "runtime",
+          "x": 7,
+          "y": 1.5,
+          "realizes": [
+            "broker-1"
+          ],
+          "description": "The P0 leader in this example.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the Kafka infrastructure; the user configures topics, the replication factor, and permissions."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-kafka-replication.md#§7"
+            }
+          ]
+        },
+        "aws-repl-b2": {
+          "label": "MSK broker 2",
+          "svc": "msk",
+          "kind": "db",
+          "tier": "runtime",
+          "x": 7,
+          "y": 4.5,
+          "realizes": [
+            "broker-2"
+          ],
+          "description": "In this example, a follower in the ISR and the leader failover target.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the Kafka infrastructure; the user configures topics and permissions."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-kafka-replication.md#§7"
+            }
+          ]
+        },
+        "aws-repl-b3": {
+          "label": "MSK broker 3",
+          "svc": "msk",
+          "kind": "db",
+          "tier": "runtime",
+          "x": 7,
+          "y": 7.5,
+          "realizes": [
+            "broker-3"
+          ],
+          "description": "A lagging follower in this example.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the Kafka infrastructure; the user configures topics and permissions."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-kafka-replication.md#§7"
+            }
+          ]
+        },
+        "aws-repl-controller": {
+          "label": "KRaft Controllers",
+          "svc": "msk",
+          "kind": "service",
+          "tier": "operations",
+          "x": 7,
+          "y": 1.5,
+          "realizes": [
+            "controller"
+          ],
+          "description": "KRaft Controllers operated by AWS. They manage leader and ISR metadata. The position in the diagram is a logical placement; the actual network placement has not been confirmed.",
+          "management": {
+            "type": "aws",
+            "scope": "AWS operates the Controllers, and the user performs administrative operations through the broker endpoints. For clusters newly created on Kafka 4.1 or later, Controller DNS endpoints are not provided."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-kafka-replication.md#§7"
+            }
+          ]
+        }
+      },
+      "links": [],
+      "layout2d": {
+        "tiers": [
+          {
+            "id": "diagram",
+            "label": "Writes, replicas, and metadata management",
+            "z": 0,
+            "size": [
+              25,
+              20
+            ]
+          }
+        ],
+        "nodes": {
+          "aws-repl-producer": {
+            "tier": "diagram",
+            "x": 4,
+            "y": 6
+          },
+          "aws-repl-b1": {
+            "tier": "diagram",
+            "x": 12,
+            "y": 4
+          },
+          "aws-repl-b2": {
+            "tier": "diagram",
+            "x": 19,
+            "y": 7
+          },
+          "aws-repl-b3": {
+            "tier": "diagram",
+            "x": 12,
+            "y": 10
+          },
+          "aws-repl-controller": {
+            "tier": "diagram",
+            "x": 17,
+            "y": 16
+          }
+        },
+        "groups": [
+          {
+            "kind": "cloud",
+            "provider": "aws",
+            "label": "Customer AWS account resources",
+            "tier": "diagram",
+            "x0": -1,
+            "y0": -1,
+            "x1": 25,
+            "y1": 20,
+            "nodes": [
+              "aws-repl-producer",
+              "aws-repl-b1",
+              "aws-repl-b2",
+              "aws-repl-b3",
+              "aws-repl-controller"
+            ]
+          },
+          {
+            "kind": "vpc",
+            "provider": "aws",
+            "label": "VPC for apps and brokers",
+            "tier": "diagram",
+            "x0": 0.5,
+            "y0": 0.5,
+            "x1": 23.5,
+            "y1": 12.5,
+            "nodes": [
+              "aws-repl-producer",
+              "aws-repl-b1",
+              "aws-repl-b2",
+              "aws-repl-b3"
+            ]
+          },
+          {
+            "kind": "cluster",
+            "label": "MSK Provisioned (logical membership)",
+            "tier": "diagram",
+            "x0": 8.5,
+            "y0": 2,
+            "x1": 22,
+            "y1": 18.5,
+            "nodes": [
+              "aws-repl-b1",
+              "aws-repl-b2",
+              "aws-repl-b3",
+              "aws-repl-controller"
+            ]
+          }
+        ]
+      },
+      "layout3d": {
+        "tiers": [
+          {
+            "id": "metadata",
+            "label": "MSK metadata management",
+            "z": 1,
+            "origin": [
+              9,
+              0
+            ],
+            "size": [
+              13,
+              5
+            ]
+          },
+          {
+            "id": "runtime",
+            "label": "Fargate tasks and brokers",
+            "z": 0,
+            "size": [
+              24,
+              10
+            ]
+          }
+        ],
+        "nodes": {
+          "aws-repl-producer": {
+            "tier": "runtime",
+            "x": 2,
+            "y": 5
+          },
+          "aws-repl-b1": {
+            "tier": "runtime",
+            "x": 10,
+            "y": 3
+          },
+          "aws-repl-b2": {
+            "tier": "runtime",
+            "x": 16,
+            "y": 8
+          },
+          "aws-repl-b3": {
+            "tier": "runtime",
+            "x": 20,
+            "y": 2.5
+          },
+          "aws-repl-controller": {
+            "tier": "metadata",
+            "x": 5,
+            "y": 2
+          }
+        },
+        "groups": [
+          {
+            "kind": "cloud",
+            "provider": "aws",
+            "label": "Customer AWS account resources",
+            "tier": [
+              "runtime",
+              "metadata"
+            ],
+            "nodes": [
+              "aws-repl-producer",
+              "aws-repl-b1",
+              "aws-repl-b2",
+              "aws-repl-b3",
+              "aws-repl-controller"
+            ]
+          },
+          {
+            "kind": "vpc",
+            "provider": "aws",
+            "label": "VPC for apps and brokers",
+            "tier": "runtime",
+            "x0": -0.5,
+            "y0": 0.5,
+            "x1": 24,
+            "y1": 11,
+            "nodes": [
+              "aws-repl-producer",
+              "aws-repl-b1",
+              "aws-repl-b2",
+              "aws-repl-b3"
+            ]
+          },
+          {
+            "kind": "cluster",
+            "label": "MSK logical boundary",
+            "tier": "runtime",
+            "x0": 7.5,
+            "y0": 0.5,
+            "x1": 23.5,
+            "y1": 10.7,
+            "nodes": [
+              "aws-repl-b1",
+              "aws-repl-b2",
+              "aws-repl-b3",
+              "aws-repl-controller"
+            ]
+          },
+          {
+            "kind": "cluster",
+            "tier": "metadata",
+            "nodes": [
+              "aws-repl-controller"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

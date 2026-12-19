@@ -1,0 +1,989 @@
+{
+  "name": "BigQuery storage–compute separation architecture",
+  "description": "Traces how, with the BigQuery API as the entry point, datasets and managed storage are separated from the query execution layer.",
+  "reference": {
+    "objectives": [
+      "Distinguish the BigQuery resource hierarchy from the role of datasets.",
+      "Understand why managed storage and query compute scale independently.",
+      "Trace how loads and queries flow through the API, datasets, and workers."
+    ],
+    "sources": [
+      {
+        "title": "BigQuery overview",
+        "url": "https://cloud.google.com/bigquery/docs/introduction"
+      },
+      {
+        "title": "Overview of BigQuery storage",
+        "url": "https://cloud.google.com/bigquery/docs/storage_overview"
+      },
+      {
+        "title": "Introduction to the resource hierarchy",
+        "url": "https://cloud.google.com/bigquery/docs/resource-hierarchy"
+      },
+      {
+        "title": "Query plan and timeline",
+        "url": "https://cloud.google.com/bigquery/docs/query-plan-explanation"
+      },
+      {
+        "title": "Overview of BigQuery analytics",
+        "url": "https://cloud.google.com/bigquery/docs/query-overview"
+      },
+      {
+        "title": "Apache Iceberg managed tables in BigQuery",
+        "url": "https://docs.cloud.google.com/bigquery/docs/iceberg-tables"
+      }
+    ]
+  },
+  "sources": [
+    "docs/reference-bigquery.md"
+  ],
+  "evidence": [
+    {
+      "type": "doc",
+      "ref": "docs/reference-bigquery.md#§1"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-bigquery.md#§7"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-bigquery.md#§8"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-bigquery.md#§10"
+    }
+  ],
+  "tiers": [
+    {
+      "id": "interface",
+      "label": "Usage and management",
+      "z": 2,
+      "size": [
+        12,
+        3
+      ]
+    },
+    {
+      "id": "data",
+      "label": "Persistent data",
+      "z": 0,
+      "size": [
+        8,
+        3
+      ]
+    },
+    {
+      "id": "compute",
+      "label": "Query compute",
+      "z": 1,
+      "origin": [
+        1,
+        0
+      ],
+      "size": [
+        8,
+        3
+      ]
+    }
+  ],
+  "nodes": {
+    "client": {
+      "label": "Job execution client",
+      "kind": "external",
+      "tier": "interface",
+      "x": 0,
+      "y": 1.5,
+      "description": "User-side entry point that submits jobs from the console, CLI, or API clients.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-bigquery.md#§1"
+        }
+      ]
+    },
+    "api": {
+      "label": "SQL planning and stage decomposition",
+      "kind": "worker",
+      "tier": "interface",
+      "x": 4,
+      "y": 1.5,
+      "description": "Decomposes SQL into an execution graph made up of multiple stages.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-bigquery.md#§6"
+        }
+      ]
+    },
+    "bi": {
+      "label": "BI users",
+      "kind": "actor",
+      "tier": "interface",
+      "x": 8,
+      "y": 1.5,
+      "description": "Users who use query results for analysis.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-bigquery.md#§7"
+        }
+      ]
+    },
+    "dataset": {
+      "label": "Namespace for analytics tables",
+      "kind": "db",
+      "tier": "data",
+      "x": 1,
+      "y": 1.5,
+      "description": "Groups tables and views to manage their permissions and location.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-bigquery.md#§2"
+        }
+      ]
+    },
+    "storage": {
+      "label": "Managed columnar storage",
+      "kind": "db",
+      "tier": "data",
+      "x": 6,
+      "y": 1.5,
+      "description": "Managed storage that holds columnar table data.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-bigquery.md#§3"
+        }
+      ]
+    },
+    "iceberg": {
+      "label": "Iceberg managed tables and the Lakehouse runtime catalog",
+      "kind": "catalog",
+      "tier": "data",
+      "x": 3.5,
+      "y": 2.6,
+      "description": "Iceberg tables in customer-owned Cloud Storage can be BigQuery-managed for writes or accessible to multiple engines through the Lakehouse runtime catalog, depending on the setup.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-bigquery.md#§10"
+        }
+      ]
+    },
+    "engine": {
+      "slots": 8,
+      "label": "Parallel query execution slots",
+      "kind": "worker",
+      "tier": "compute",
+      "x": 2,
+      "y": 1.5,
+      "description": "Slots process stage work units in parallel.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-bigquery.md#§6"
+        }
+      ]
+    },
+    "workers": {
+      "label": "Distributed shuffle",
+      "kind": "queue",
+      "tier": "compute",
+      "x": 7,
+      "y": 1.5,
+      "description": "Distributed layer that holds intermediate data between stages and passes it to the next stage.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-bigquery.md#§6"
+        }
+      ]
+    }
+  },
+  "links": [
+    {
+      "id": "submit",
+      "from": "client",
+      "to": "api",
+      "label": "Submit job",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-bigquery.md#§1"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-bigquery.md#§5"
+        }
+      ]
+    },
+    {
+      "id": "bi-submit",
+      "from": "bi",
+      "to": "api",
+      "label": "Submit analytical query",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-bigquery.md#§5"
+        }
+      ]
+    },
+    {
+      "id": "organize",
+      "from": "api",
+      "to": "dataset",
+      "label": "Specify dataset",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-bigquery.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "persist",
+      "from": "dataset",
+      "to": "storage",
+      "label": "Store tables",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-bigquery.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "plan",
+      "from": "api",
+      "to": "engine",
+      "label": "Assign execution stages to parallel compute",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-bigquery.md#§6"
+        }
+      ]
+    },
+    {
+      "id": "scan",
+      "from": "engine",
+      "to": "storage",
+      "label": "Read required data",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-bigquery.md#§4"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-bigquery.md#§6"
+        }
+      ]
+    },
+    {
+      "id": "distribute",
+      "from": "engine",
+      "to": "workers",
+      "label": "Shuffle intermediate data",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-bigquery.md#§6"
+        }
+      ]
+    },
+    {
+      "id": "lake-read",
+      "from": "engine",
+      "to": "iceberg",
+      "label": "Read Iceberg tables",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-bigquery.md#§10"
+        }
+      ]
+    },
+    {
+      "id": "aggregate",
+      "from": "workers",
+      "to": "engine",
+      "label": "Pass to next stage",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-bigquery.md#§6"
+        }
+      ]
+    },
+    {
+      "id": "serve",
+      "from": "engine",
+      "to": "bi",
+      "label": "Return results",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-bigquery.md#§5"
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "load-query",
+      "label": "Query after ingestion",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-bigquery.md#§1"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-bigquery.md#§3"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-bigquery.md#§4"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-bigquery.md#§5"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-bigquery.md#§6"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-bigquery.md#§7"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "submit",
+            "organize"
+          ],
+          "note": "Intake. The client sends a load job to the BigQuery API and specifies the target dataset."
+        },
+        {
+          "links": [
+            "persist"
+          ],
+          "note": "Storage. The dataset's table data is stored in managed storage."
+        },
+        {
+          "links": [
+            "bi-submit",
+            "plan"
+          ],
+          "note": "Execution. BigQuery breaks the BI user’s query into stages and runs the work on slots."
+        },
+        {
+          "links": [
+            "scan",
+            "distribute"
+          ],
+          "note": "Distribution. Slots read from storage and write intermediate data to the distributed shuffle."
+        },
+        {
+          "links": [
+            "aggregate",
+            "serve"
+          ],
+          "note": "Return. Intermediate results from the shuffle are aggregated in the next stage and returned to the analytics user."
+        }
+      ]
+    },
+    {
+      "id": "independent-scale",
+      "label": "Scale storage and compute separately",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-bigquery.md#§3"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-bigquery.md#§4"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "persist"
+          ],
+          "note": "Data volume. Tables accumulate in managed storage."
+        },
+        {
+          "links": [
+            "scan",
+            "distribute"
+          ],
+          "note": "Demand. Processing is distributed to workers according to query demand."
+        },
+        {
+          "links": [
+            "aggregate"
+          ],
+          "note": "Separation. Storage and compute are handled independently via the shuffle between stages."
+        }
+      ]
+    }
+  ],
+  "requirements": [
+    {
+      "id": "BR-01",
+      "kind": "usecase",
+      "title": "Separated analytics platform",
+      "text": "Analyze tables stored in managed storage using stages and slots.",
+      "links": [
+        "persist",
+        "plan",
+        "scan",
+        "serve"
+      ],
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-bigquery.md#§3"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-bigquery.md#§6"
+        }
+      ]
+    },
+    {
+      "id": "NFR-01",
+      "kind": "nfr",
+      "title": "Independent scaling",
+      "text": "Storage and compute resources can be allocated separately.",
+      "links": [
+        "persist",
+        "distribute"
+      ],
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-bigquery.md#§4"
+        }
+      ]
+    }
+  ],
+  "unknowns": [
+    {
+      "id": "UNK-01",
+      "text": "Actual project, region, reserved slots, and permission settings are not yet determined.",
+      "refs": [
+        "api",
+        "storage",
+        "workers"
+      ]
+    }
+  ],
+  "gates": {
+    "maxDrift": 0,
+    "maxHigh": 0
+  },
+  "implementations": [
+    {
+      "id": "bq-reservation",
+      "label": "Order analytics with BigQuery and Cloud Storage",
+      "description": "An example that loads data from Cloud Storage into a BigQuery dataset in the same location and assigns a reservation to queries in the analytics project.",
+      "sources": [
+        {
+          "title": "BigQuery overview",
+          "url": "https://cloud.google.com/bigquery/docs/introduction"
+        },
+        {
+          "title": "Overview of BigQuery storage",
+          "url": "https://cloud.google.com/bigquery/docs/storage_overview"
+        },
+        {
+          "title": "Introduction to the resource hierarchy",
+          "url": "https://cloud.google.com/bigquery/docs/resource-hierarchy"
+        },
+        {
+          "title": "Query plan and timeline",
+          "url": "https://cloud.google.com/bigquery/docs/query-plan-explanation"
+        },
+        {
+          "title": "Overview of BigQuery analytics",
+          "url": "https://cloud.google.com/bigquery/docs/query-overview"
+        },
+        {
+          "title": "BigQuery workload management",
+          "url": "https://docs.cloud.google.com/bigquery/docs/reservations-intro"
+        },
+        {
+          "title": "Load CSV data from Cloud Storage",
+          "url": "https://docs.cloud.google.com/bigquery/docs/loading-data-cloud-storage-csv"
+        },
+        {
+          "title": "BigQuery reservation assignments",
+          "url": "https://docs.cloud.google.com/bigquery/docs/reservations-assignments"
+        },
+        {
+          "title": "BigQuery batch loading and capacity",
+          "url": "https://docs.cloud.google.com/bigquery/docs/batch-loading-data"
+        }
+      ],
+      "tiers": [
+        {
+          "id": "interface",
+          "label": "Usage and management",
+          "z": 2,
+          "size": [
+            12,
+            3
+          ]
+        },
+        {
+          "id": "data",
+          "label": "Persistent data",
+          "z": 0,
+          "size": [
+            8,
+            3
+          ]
+        },
+        {
+          "id": "compute",
+          "label": "Query compute",
+          "z": 1,
+          "origin": [
+            1,
+            0
+          ],
+          "size": [
+            8,
+            3
+          ]
+        },
+        {
+          "id": "implementation-setup",
+          "label": "Implementation setup and observability",
+          "z": 3,
+          "size": [
+            17,
+            3
+          ]
+        }
+      ],
+      "groups": [
+        {
+          "kind": "cloud",
+          "label": "Google Cloud analytics environment",
+          "provider": "gcp",
+          "tier": [
+            "interface",
+            "data",
+            "compute",
+            "implementation-setup"
+          ],
+          "nodes": [
+            "example-api",
+            "example-dataset",
+            "example-engine",
+            "example-gcs",
+            "example-loader",
+            "example-reservation",
+            "example-iceberg"
+          ]
+        }
+      ],
+      "nodes": {
+        "example-client": {
+          "label": "Submission terminal using the bq CLI",
+          "kind": "external",
+          "tier": "interface",
+          "x": 0,
+          "y": 1.5,
+          "realizes": [
+            "client"
+          ],
+          "description": "Submits a load job specifying the order file URI and the destination table.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-bigquery.md#§9"
+            }
+          ]
+        },
+        "example-api": {
+          "label": "BigQuery job and query plan",
+          "kind": "worker",
+          "tier": "interface",
+          "x": 4,
+          "y": 1.5,
+          "realizes": [
+            "api"
+          ],
+          "description": "Accepts the job and creates the query stages.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-bigquery.md#§9"
+            }
+          ],
+          "svc": "gcp:bigquery"
+        },
+        "example-bi": {
+          "label": "Analyst using BigQuery Studio",
+          "kind": "actor",
+          "tier": "interface",
+          "x": 8,
+          "y": 1.5,
+          "realizes": [
+            "bi"
+          ],
+          "description": "Queries using the analytics project's credentials.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-bigquery.md#§9"
+            }
+          ]
+        },
+        "example-dataset": {
+          "label": "BigQuery sales dataset and managed tables",
+          "kind": "table",
+          "tier": "data",
+          "x": 1,
+          "y": 1.5,
+          "svc": "gcp:bigquery",
+          "realizes": [
+            "dataset",
+            "storage"
+          ],
+          "description": "Sets the location and holds order data in BigQuery managed storage.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-bigquery.md#§9"
+            }
+          ]
+        },
+        "example-engine": {
+          "label": "BigQuery query stages and execution slots",
+          "kind": "worker",
+          "tier": "compute",
+          "x": 2,
+          "y": 1.5,
+          "realizes": [
+            "engine",
+            "workers"
+          ],
+          "description": "Attaches a reservation assignment for query jobs to the analytics project; runtime stages and shuffle are checked in the query plan.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-bigquery.md#§9"
+            }
+          ],
+          "svc": "gcp:bigquery"
+        },
+        "example-gcs": {
+          "label": "Cloud Storage ingestion bucket",
+          "kind": "file",
+          "tier": "implementation-setup",
+          "x": 1,
+          "y": 1.5,
+          "svc": "gcp:gcs",
+          "description": "Lands CSV files in a location that meets the dataset and location requirements.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-bigquery.md#§9"
+            }
+          ]
+        },
+        "example-loader": {
+          "label": "BigQuery (CSV load job)",
+          "svc": "gcp:bigquery",
+          "kind": "worker",
+          "tier": "implementation-setup",
+          "x": 6,
+          "y": 1.5,
+          "description": "Google-managed load processing reads CSV files from Cloud Storage and stores them in managed tables. The user specifies the job and permissions via the API.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-bigquery.md#§9"
+            }
+          ]
+        },
+        "example-iceberg": {
+          "label": "BigQuery Iceberg managed table",
+          "svc": "gcp:bigquery",
+          "kind": "catalog",
+          "tier": "implementation-setup",
+          "x": 6,
+          "y": 0.2,
+          "realizes": [
+            "iceberg"
+          ],
+          "description": "BigQuery controls writes, and the data is stored in customer-owned Cloud Storage. This differs from multiple engines using the same runtime catalog; see the Iceberg lakehouse diagram for details.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-bigquery.md#§10"
+            }
+          ]
+        },
+        "example-reservation": {
+          "label": "BigQuery (QUERY reservation assignment)",
+          "svc": "gcp:bigquery",
+          "kind": "policy",
+          "tier": "implementation-setup",
+          "x": 12,
+          "y": 1.5,
+          "description": "The user assigns a QUERY reservation in the same location to the analytics project. Loads use the default shared pool.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-bigquery.md#§9"
+            }
+          ]
+        }
+      },
+      "links": [
+        {
+          "id": "example-gcs-connection",
+          "from": "example-gcs",
+          "to": "example-loader",
+          "label": "Read CSV from Cloud Storage",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-bigquery.md#§9"
+            }
+          ]
+        },
+        {
+          "id": "example-submit-load",
+          "from": "example-client",
+          "to": "example-loader",
+          "label": "Load by specifying file URI",
+          "realizes": [
+            "submit"
+          ],
+          "replace": true
+        },
+        {
+          "id": "example-load-table",
+          "from": "example-loader",
+          "to": "example-dataset",
+          "label": "Store in BigQuery managed table",
+          "realizes": [
+            "organize",
+            "persist"
+          ],
+          "replace": true
+        },
+        {
+          "id": "example-use-reservation",
+          "from": "example-reservation",
+          "to": "example-engine",
+          "label": "Assign reserved slots to query jobs"
+        }
+      ],
+      "layout2d": {
+        "tiers": [
+          {
+            "id": "diagram",
+            "label": "BigQuery order analytics",
+            "z": 0,
+            "size": [
+              23,
+              12
+            ]
+          }
+        ],
+        "nodes": {
+          "example-client": {
+            "tier": "diagram",
+            "x": 1,
+            "y": 2
+          },
+          "example-bi": {
+            "tier": "diagram",
+            "x": 1,
+            "y": 8
+          },
+          "example-gcs": {
+            "tier": "diagram",
+            "x": 7,
+            "y": 2
+          },
+          "example-loader": {
+            "tier": "diagram",
+            "x": 12,
+            "y": 2
+          },
+          "example-dataset": {
+            "tier": "diagram",
+            "x": 18,
+            "y": 2
+          },
+          "example-api": {
+            "tier": "diagram",
+            "x": 7,
+            "y": 8
+          },
+          "example-engine": {
+            "tier": "diagram",
+            "x": 12,
+            "y": 8
+          },
+          "example-iceberg": {
+            "tier": "diagram",
+            "x": 18,
+            "y": 5
+          },
+          "example-reservation": {
+            "tier": "diagram",
+            "x": 18,
+            "y": 8
+          }
+        },
+        "groups": [
+          {
+            "kind": "cloud",
+            "label": "Google Cloud analytics project (logical service ownership)",
+            "provider": "gcp",
+            "tier": [
+              "diagram"
+            ],
+            "x0": 4.3,
+            "y0": -0.5,
+            "x1": 21.5,
+            "y1": 11.5,
+            "nodes": [
+              "example-gcs",
+              "example-loader",
+              "example-dataset",
+              "example-api",
+              "example-engine",
+              "example-reservation",
+              "example-iceberg"
+            ]
+          }
+        ]
+      },
+      "layout3d": {
+        "tiers": [
+          {
+            "id": "clients",
+            "label": "Users",
+            "kind": "origin",
+            "z": 0,
+            "origin": [
+              -5,
+              0
+            ],
+            "size": [
+              3,
+              7
+            ]
+          },
+          {
+            "id": "input",
+            "label": "Cloud Storage",
+            "z": 0,
+            "size": [
+              4,
+              7
+            ]
+          },
+          {
+            "id": "bigquery",
+            "label": "BigQuery jobs and managed data",
+            "z": 0,
+            "origin": [
+              8,
+              0
+            ],
+            "size": [
+              17,
+              7
+            ]
+          }
+        ],
+        "nodes": {
+          "example-client": {
+            "tier": "clients",
+            "x": 1,
+            "y": 1
+          },
+          "example-bi": {
+            "tier": "clients",
+            "x": 1,
+            "y": 5
+          },
+          "example-gcs": {
+            "tier": "input",
+            "x": 2,
+            "y": 3
+          },
+          "example-loader": {
+            "tier": "bigquery",
+            "x": 2,
+            "y": 1
+          },
+          "example-dataset": {
+            "tier": "bigquery",
+            "x": 7,
+            "y": 1
+          },
+          "example-api": {
+            "tier": "bigquery",
+            "x": 2,
+            "y": 5
+          },
+          "example-engine": {
+            "tier": "bigquery",
+            "x": 7,
+            "y": 5
+          },
+          "example-iceberg": {
+            "tier": "bigquery",
+            "x": 13,
+            "y": 1
+          },
+          "example-reservation": {
+            "tier": "bigquery",
+            "x": 13,
+            "y": 5
+          }
+        },
+        "groups": [
+          {
+            "kind": "cloud",
+            "label": "Google Cloud analytics project (logical service ownership)",
+            "provider": "gcp",
+            "tier": [
+              "input",
+              "bigquery"
+            ],
+            "nodes": [
+              "example-gcs",
+              "example-loader",
+              "example-dataset",
+              "example-api",
+              "example-engine",
+              "example-reservation",
+              "example-iceberg"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

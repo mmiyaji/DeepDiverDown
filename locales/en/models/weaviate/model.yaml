@@ -1,0 +1,752 @@
+{
+  "name": "Weaviate vector search and shards",
+  "description": "Splits a collection's objects into shards, and each shard has a vector index, an inverted index, and an object store. Metadata is replicated via Raft, and data is replicated according to the replication factor.",
+  "reference": {
+    "objectives": [
+      "Review the relationship between collections, shards, and the three stores",
+      "Review the difference between metadata consensus and data replication",
+      "Review the vectorizer module and the search flow"
+    ],
+    "sources": [
+      {
+        "title": "Weaviate data structure",
+        "url": "https://docs.weaviate.io/weaviate/concepts/data"
+      },
+      {
+        "title": "Weaviate replication architecture",
+        "url": "https://docs.weaviate.io/weaviate/concepts/replication-architecture"
+      },
+      {
+        "title": "Weaviate vector index",
+        "url": "https://docs.weaviate.io/weaviate/concepts/vector-index"
+      },
+      {
+        "title": "Weaviate (GitHub)",
+        "url": "https://github.com/weaviate/weaviate"
+      },
+      {
+        "title": "Weaviate deployment",
+        "url": "https://docs.weaviate.io/deploy"
+      },
+      {
+        "title": "Weaviate vector quantization",
+        "url": "https://docs.weaviate.io/weaviate/concepts/vector-quantization"
+      },
+      {
+        "title": "Weaviate PQ compression",
+        "url": "https://docs.weaviate.io/weaviate/configuration/compression/pq-compression"
+      },
+      {
+        "title": "Weaviate BQ compression",
+        "url": "https://docs.weaviate.io/weaviate/configuration/compression/bq-compression"
+      },
+      {
+        "title": "Weaviate SQ compression",
+        "url": "https://docs.weaviate.io/weaviate/configuration/compression/sq-compression"
+      },
+      {
+        "title": "Weaviate RQ compression",
+        "url": "https://docs.weaviate.io/weaviate/configuration/compression/rq-compression"
+      }
+    ]
+  },
+  "sources": [
+    "docs/reference-weaviate.md"
+  ],
+  "evidence": [
+    {
+      "type": "doc",
+      "ref": "docs/reference-weaviate.md#§1"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-weaviate.md#§6"
+    }
+  ],
+  "tiers": [
+    {
+      "id": "flow",
+      "label": "Usage, metadata, and shards",
+      "z": 0,
+      "size": [
+        29,
+        12
+      ]
+    }
+  ],
+  "nodes": {
+    "client": {
+      "label": "Client",
+      "kind": "client",
+      "tier": "flow",
+      "x": 1,
+      "y": 5,
+      "description": "Connects via REST, gRPC, or GraphQL.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-weaviate.md#§2"
+        }
+      ]
+    },
+    "api": {
+      "label": "API and query processing",
+      "kind": "service",
+      "tier": "flow",
+      "x": 7,
+      "y": 5,
+      "description": "The node receiving the client request acts as coordinator and routes requests to nodes with replicas of the relevant shards. It handles hybrid search combining vector search and BM25.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-weaviate.md#§2"
+        }
+      ]
+    },
+    "vectorizer": {
+      "label": "Vectorizer module",
+      "kind": "service",
+      "tier": "flow",
+      "x": 7,
+      "y": 1.5,
+      "description": "Converts text and other data into vectors using an external service's API or a local inference container. User-provided vectors can also be imported.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-weaviate.md#§2"
+        }
+      ]
+    },
+    "collection": {
+      "label": "Collection",
+      "kind": "db",
+      "tier": "flow",
+      "x": 13,
+      "y": 5,
+      "description": "A set of objects that share a schema. Holds vectorizer, index, and replication settings, and can have multiple named vectors.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-weaviate.md#§3"
+        }
+      ]
+    },
+    "raft": {
+      "label": "Metadata consensus (Raft)",
+      "kind": "service",
+      "tier": "flow",
+      "x": 13,
+      "y": 1.5,
+      "description": "Since v1.25, collection definitions and tenant states are committed through Raft via the leader and replicated to all nodes.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-weaviate.md#§4"
+        }
+      ]
+    },
+    "shard": {
+      "label": "Shards",
+      "kind": "db",
+      "tier": "flow",
+      "x": 19,
+      "y": 5,
+      "description": "The unit into which a collection's data is partitioned. In multi-tenancy, each tenant has one shard with its own dedicated indexes.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-weaviate.md#§3"
+        }
+      ]
+    },
+    "replication": {
+      "label": "Data replication (leaderless)",
+      "kind": "service",
+      "tier": "flow",
+      "x": 19,
+      "y": 9.5,
+      "description": "Writes go to the applicable replicas. ONE, QUORUM, and ALL specify how many responses to wait for when acknowledging writes or fetching objects. QUORUM is a majority of replicas for the relevant shard.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-weaviate.md#§4"
+        }
+      ]
+    },
+    "vindex": {
+      "label": "Vector index",
+      "kind": "db",
+      "tier": "flow",
+      "x": 25,
+      "y": 2,
+      "description": "Index choices include HNSW, flat, dynamic, and HFresh. Available indexes and compression options depend on the release and index type. RQ recall depends on the data and search conditions.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-weaviate.md#§5"
+        }
+      ]
+    },
+    "inverted": {
+      "label": "Inverted index",
+      "kind": "db",
+      "tier": "flow",
+      "x": 25,
+      "y": 5.5,
+      "description": "Index for BM25 keyword search and filtering.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-weaviate.md#§3"
+        }
+      ]
+    },
+    "objstore": {
+      "label": "Object store",
+      "kind": "db",
+      "tier": "flow",
+      "x": 25,
+      "y": 9,
+      "description": "Stores object properties, metadata, and vectors.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-weaviate.md#§3"
+        }
+      ]
+    }
+  },
+  "links": [
+    {
+      "id": "c-api",
+      "from": "client",
+      "to": "api",
+      "label": "Request ingestion and search",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-weaviate.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "api-vec",
+      "from": "api",
+      "to": "vectorizer",
+      "label": "Request vectorization",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-weaviate.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "vec-coll",
+      "from": "vectorizer",
+      "to": "collection",
+      "label": "Ingest with vectors",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-weaviate.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "api-coll",
+      "from": "api",
+      "to": "collection",
+      "label": "Run search and retrieval",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-weaviate.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "coll-raft",
+      "from": "collection",
+      "to": "raft",
+      "label": "Reach consensus on definition changes",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-weaviate.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "coll-shard",
+      "from": "collection",
+      "to": "shard",
+      "label": "Split into shards",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-weaviate.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "shard-repl",
+      "from": "shard",
+      "to": "replication",
+      "label": "Write to replicas",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-weaviate.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "shard-vi",
+      "from": "shard",
+      "to": "vindex",
+      "label": "Index vectors",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-weaviate.md#§5"
+        }
+      ]
+    },
+    {
+      "id": "shard-inv",
+      "from": "shard",
+      "to": "inverted",
+      "label": "Index properties",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-weaviate.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "shard-obj",
+      "from": "shard",
+      "to": "objstore",
+      "label": "Store objects",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-weaviate.md#§3"
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "ingest-and-search",
+      "label": "Ingest and search",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-weaviate.md#§2"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "c-api",
+            "api-vec",
+            "vec-coll"
+          ],
+          "note": "Vectorize objects and ingest them into the collection."
+        },
+        {
+          "links": [
+            "coll-shard",
+            "shard-obj",
+            "shard-vi",
+            "shard-inv"
+          ],
+          "note": "The shard writes to the object store, vector index, and inverted index."
+        },
+        {
+          "links": [
+            "shard-repl"
+          ],
+          "note": "When the replication factor exceeds 1, writes go to replicas on other nodes."
+        },
+        {
+          "links": [
+            "api-coll"
+          ],
+          "note": "Hybrid search merges vector and BM25 results. Filtered HNSW search uses the inverted index to identify eligible candidates."
+        }
+      ]
+    }
+  ],
+  "unknowns": [
+    {
+      "id": "UNK-01",
+      "text": "The internal storage format (e.g., LSM) is not described in the retrieved sources and is unconfirmed.",
+      "refs": [
+        "objstore",
+        "inverted"
+      ]
+    },
+    {
+      "id": "UNK-02",
+      "text": "Official documentation describes hybrid fusion methods and HNSW filtering. Validate the weights and filtering strategy against the example workload before choosing them.",
+      "refs": [
+        "api",
+        "vindex"
+      ]
+    },
+    {
+      "id": "UNK-03",
+      "text": "Read repair and background async replication are separate mechanisms. This example has not measured how long repair takes after an outage.",
+      "refs": [
+        "replication"
+      ]
+    },
+    {
+      "id": "UNK-04",
+      "text": "Details of persistent volume configuration, backups, and authentication/RBAC are not described in the retrieved sources and are unconfirmed.",
+      "refs": [
+        "objstore"
+      ]
+    },
+    {
+      "id": "UNK-05",
+      "text": "The versions in which PQ, BQ, and SQ were introduced are not described in the retrieved sources and are unconfirmed.",
+      "refs": [
+        "vindex"
+      ]
+    }
+  ],
+  "gates": {
+    "maxDrift": 0,
+    "maxHigh": 0
+  },
+  "implementations": [
+    {
+      "id": "onprem-cluster",
+      "label": "Three Weaviate nodes on self-managed Kubernetes",
+      "description": "An example that deploys 3 Weaviate nodes with a Helm chart on a self-managed Kubernetes cluster, with a collection using replication factor 2. Vectorization uses a local inference container. The diagram is simplified to 2 nodes. This is a representative example, not a customer deployment or a tested configuration.",
+      "sources": [
+        {
+          "title": "Weaviate deployment",
+          "url": "https://docs.weaviate.io/deploy"
+        },
+        {
+          "title": "Weaviate replication architecture",
+          "url": "https://docs.weaviate.io/weaviate/concepts/replication-architecture"
+        },
+        {
+          "title": "Weaviate (GitHub)",
+          "url": "https://github.com/weaviate/weaviate"
+        }
+      ],
+      "tiers": [
+        {
+          "id": "diagram",
+          "label": "Client, Weaviate, and storage",
+          "z": 0,
+          "size": [
+            29,
+            11
+          ]
+        }
+      ],
+      "nodes": {
+        "wv-client": {
+          "label": "Client",
+          "kind": "client",
+          "tier": "diagram",
+          "x": 1,
+          "y": 5,
+          "realizes": [
+            "client"
+          ],
+          "description": "Uses REST and gRPC through the official client libraries.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-weaviate.md#§7"
+            }
+          ]
+        },
+        "wv-infer": {
+          "label": "Local inference container",
+          "kind": "worker",
+          "tier": "diagram",
+          "x": 9,
+          "y": 1.5,
+          "realizes": [
+            "vectorizer"
+          ],
+          "description": "Inference container called by the vectorizer module. The model is not fixed.",
+          "management": {
+            "type": "customer",
+            "scope": "Customer operates the container and model."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-weaviate.md#§7"
+            }
+          ]
+        },
+        "wv-node-a": {
+          "label": "Weaviate node A",
+          "kind": "service",
+          "tier": "diagram",
+          "x": 9,
+          "y": 5,
+          "realizes": [
+            "api",
+            "collection",
+            "raft",
+            "shard",
+            "vindex",
+            "inverted",
+            "objstore"
+          ],
+          "description": "Receives API requests and holds shard indexes and objects. Participates in metadata consensus via Raft.",
+          "management": {
+            "type": "customer",
+            "scope": "Customer operates the cluster, Helm values, upgrades and access."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-weaviate.md#§7"
+            }
+          ]
+        },
+        "wv-node-b": {
+          "label": "Weaviate node B (replica)",
+          "kind": "service",
+          "tier": "diagram",
+          "x": 17,
+          "y": 2,
+          "realizes": [
+            "replication"
+          ],
+          "description": "Holds a replica of the same shard. Accepts writes without a leader.",
+          "management": {
+            "type": "customer",
+            "scope": "Customer operates the cluster, Helm values, upgrades and access."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-weaviate.md#§7"
+            }
+          ]
+        },
+        "wv-disk": {
+          "label": "Node disk",
+          "kind": "db",
+          "tier": "diagram",
+          "x": 17,
+          "y": 8,
+          "description": "Stores shard data. Persistent volume configuration is unconfirmed.",
+          "management": {
+            "type": "customer",
+            "scope": "Customer operates the disk and backups."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-weaviate.md#§7"
+            }
+          ]
+        }
+      },
+      "links": [
+        {
+          "id": "wv-req",
+          "from": "wv-client",
+          "to": "wv-node-a",
+          "label": "Request ingestion and search",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-weaviate.md#§7"
+            }
+          ]
+        },
+        {
+          "id": "wv-embed",
+          "from": "wv-node-a",
+          "to": "wv-infer",
+          "label": "Request vectorization",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-weaviate.md#§7"
+            }
+          ]
+        },
+        {
+          "id": "wv-repl",
+          "from": "wv-node-a",
+          "to": "wv-node-b",
+          "label": "Write to replicas",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-weaviate.md#§7"
+            }
+          ]
+        },
+        {
+          "id": "wv-save",
+          "from": "wv-node-a",
+          "to": "wv-disk",
+          "label": "Store shards",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-weaviate.md#§7"
+            }
+          ]
+        }
+      ],
+      "groups": [
+        {
+          "kind": "datacenter",
+          "label": "Self-managed servers (Kubernetes)",
+          "provider": "onprem",
+          "tier": "diagram",
+          "nodes": [
+            "wv-infer",
+            "wv-node-a",
+            "wv-node-b",
+            "wv-disk"
+          ]
+        }
+      ],
+      "layout2d": {
+        "tiers": [
+          {
+            "id": "diagram",
+            "label": "Client, Weaviate, and storage",
+            "z": 0,
+            "size": [
+              29,
+              11
+            ]
+          }
+        ],
+        "nodes": {
+          "wv-client": {
+            "tier": "diagram",
+            "x": 1,
+            "y": 5
+          },
+          "wv-infer": {
+            "tier": "diagram",
+            "x": 9,
+            "y": 1.5
+          },
+          "wv-node-a": {
+            "tier": "diagram",
+            "x": 9,
+            "y": 5
+          },
+          "wv-node-b": {
+            "tier": "diagram",
+            "x": 17,
+            "y": 2
+          },
+          "wv-disk": {
+            "tier": "diagram",
+            "x": 17,
+            "y": 8
+          }
+        },
+        "groups": [
+          {
+            "kind": "datacenter",
+            "label": "Self-managed servers (Kubernetes)",
+            "provider": "onprem",
+            "tier": "diagram",
+            "nodes": [
+              "wv-infer",
+              "wv-node-a",
+              "wv-node-b",
+              "wv-disk"
+            ]
+          }
+        ]
+      },
+      "layout3d": {
+        "tiers": [
+          {
+            "id": "clients",
+            "label": "Client",
+            "z": 0,
+            "size": [
+              6,
+              11
+            ]
+          },
+          {
+            "id": "servers",
+            "label": "Weaviate and disks",
+            "z": 0,
+            "origin": [
+              8,
+              0
+            ],
+            "size": [
+              20,
+              11
+            ]
+          }
+        ],
+        "nodes": {
+          "wv-client": {
+            "tier": "clients",
+            "x": 3,
+            "y": 5
+          },
+          "wv-infer": {
+            "tier": "servers",
+            "x": 3,
+            "y": 1.5
+          },
+          "wv-node-a": {
+            "tier": "servers",
+            "x": 3,
+            "y": 5
+          },
+          "wv-node-b": {
+            "tier": "servers",
+            "x": 10,
+            "y": 2
+          },
+          "wv-disk": {
+            "tier": "servers",
+            "x": 10,
+            "y": 8
+          }
+        },
+        "groups": [
+          {
+            "kind": "datacenter",
+            "label": "Self-managed servers (Kubernetes)",
+            "provider": "onprem",
+            "tier": [
+              "servers"
+            ],
+            "nodes": [
+              "wv-infer",
+              "wv-node-a",
+              "wv-node-b",
+              "wv-disk"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

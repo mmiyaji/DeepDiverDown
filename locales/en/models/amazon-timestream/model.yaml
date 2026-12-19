@@ -1,0 +1,833 @@
+{
+  "name": "Amazon Timestream (LiveAnalytics) basic architecture",
+  "description": "Receives time-series data with WriteRecords, places it in memory and magnetic stores using retention, and queries both with SQL. Covers Timestream for LiveAnalytics, which is closed to new customers.",
+  "reference": {
+    "objectives": [
+      "Distinguish the roles of memory and magnetic stores.",
+      "Trace data movement and deletion based on retention.",
+      "Identify the conditions for late writes.",
+      "Identify LiveAnalytics availability and its relationship to InfluxDB."
+    ],
+    "sources": [
+      {
+        "title": "Amazon Timestream for LiveAnalytics availability change",
+        "url": "https://docs.aws.amazon.com/timestream/latest/developerguide/AmazonTimestreamForLiveAnalytics-availability-change.html"
+      },
+      {
+        "title": "Storage",
+        "url": "https://docs.aws.amazon.com/timestream/latest/developerguide/storage.html"
+      },
+      {
+        "title": "Writes",
+        "url": "https://docs.aws.amazon.com/timestream/latest/developerguide/writes.html"
+      },
+      {
+        "title": "Quotas",
+        "url": "https://docs.aws.amazon.com/timestream/latest/developerguide/ts-limits.html"
+      },
+      {
+        "title": "What is Amazon Timestream for LiveAnalytics?",
+        "url": "https://docs.aws.amazon.com/timestream/latest/developerguide/what-is-timestream.html"
+      },
+      {
+        "title": "Timestream for InfluxDB",
+        "url": "https://docs.aws.amazon.com/timestream/latest/developerguide/timestream-for-influxdb.html"
+      }
+    ]
+  },
+  "sources": [
+    "docs/reference-amazon-timestream.md"
+  ],
+  "evidence": [
+    {
+      "type": "doc",
+      "ref": "docs/reference-amazon-timestream.md#§1"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-amazon-timestream.md#§2"
+    }
+  ],
+  "tiers": [
+    {
+      "id": "flow",
+      "label": "Writes, storage, and queries",
+      "z": 0,
+      "size": [
+        28,
+        11
+      ]
+    }
+  ],
+  "nodes": {
+    "producers": {
+      "label": "Write sources",
+      "kind": "client",
+      "tier": "flow",
+      "x": 1,
+      "y": 4,
+      "description": "Writes from applications, IoT Core, Kinesis, MSK, Flink, or Telegraf.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-amazon-timestream.md#§5"
+        }
+      ]
+    },
+    "write": {
+      "label": "WriteRecords API",
+      "kind": "service",
+      "tier": "flow",
+      "x": 7,
+      "y": 4,
+      "description": "Up to 100 records per request. The schema is inferred and upserts are supported.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-amazon-timestream.md#§5"
+        }
+      ]
+    },
+    "rejected": {
+      "label": "Rejected-data destination (S3)",
+      "kind": "db",
+      "tier": "flow",
+      "x": 7,
+      "y": 9,
+      "description": "Optional S3 destination for rejected magnetic-store writes.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-amazon-timestream.md#§5"
+        }
+      ]
+    },
+    "mem": {
+      "label": "Memory store",
+      "kind": "db",
+      "tier": "flow",
+      "x": 13,
+      "y": 2.5,
+      "description": "Recent data, for high-throughput writes and fast queries. Subsecond write-to-read latency.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-amazon-timestream.md#§3"
+        }
+      ]
+    },
+    "mag": {
+      "label": "Magnetic store",
+      "kind": "db",
+      "tier": "flow",
+      "x": 20,
+      "y": 2.5,
+      "description": "Historical and late-arriving data. Write-to-read latency is up to six hours. Expired data is deleted.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-amazon-timestream.md#§3"
+        }
+      ]
+    },
+    "retention": {
+      "label": "Retention policy",
+      "kind": "service",
+      "tier": "flow",
+      "x": 16.5,
+      "y": 0.5,
+      "description": "Set per table: 1–8,766 hours for the memory store and 1–73,000 days for the magnetic store.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-amazon-timestream.md#§4"
+        }
+      ]
+    },
+    "query": {
+      "label": "Query engine (SQL)",
+      "kind": "service",
+      "tier": "flow",
+      "x": 16.5,
+      "y": 7,
+      "description": "Reads both tiers without a storage-location selection. Up to one hour per query.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-amazon-timestream.md#§6"
+        }
+      ]
+    },
+    "reader": {
+      "label": "Read clients (Grafana, Quick, JDBC)",
+      "kind": "client",
+      "tier": "flow",
+      "x": 25,
+      "y": 7,
+      "description": "Query with SQL for visualization or BI.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-amazon-timestream.md#§6"
+        }
+      ]
+    },
+    "kms": {
+      "label": "Customer-managed KMS key",
+      "kind": "service",
+      "tier": "flow",
+      "x": 25,
+      "y": 0.5,
+      "description": "Can be selected for magnetic-store encryption.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-amazon-timestream.md#§3"
+        }
+      ]
+    }
+  },
+  "links": [
+    {
+      "id": "ingest",
+      "from": "producers",
+      "to": "write",
+      "label": "Write records",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-amazon-timestream.md#§5"
+        }
+      ]
+    },
+    {
+      "id": "write-mem",
+      "from": "write",
+      "to": "mem",
+      "label": "Write within the retention window",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-amazon-timestream.md#§5"
+        }
+      ]
+    },
+    {
+      "id": "write-mag",
+      "from": "write",
+      "to": "mag",
+      "label": "Write late-arriving data",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-amazon-timestream.md#§5"
+        }
+      ]
+    },
+    {
+      "id": "write-rej",
+      "from": "write",
+      "to": "rejected",
+      "label": "Rejected-data destination",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-amazon-timestream.md#§5"
+        }
+      ]
+    },
+    {
+      "id": "tier-move",
+      "from": "mem",
+      "to": "mag",
+      "label": "Move after retention expires",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-amazon-timestream.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "policy-mem",
+      "from": "retention",
+      "to": "mem",
+      "label": "Memory-store retention",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-amazon-timestream.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "policy-mag",
+      "from": "retention",
+      "to": "mag",
+      "label": "Delete expired data",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-amazon-timestream.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "encrypt",
+      "from": "kms",
+      "to": "mag",
+      "label": "Encryption",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-amazon-timestream.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "query-mem",
+      "from": "query",
+      "to": "mem",
+      "label": "Read recent data",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-amazon-timestream.md#§6"
+        }
+      ]
+    },
+    {
+      "id": "query-mag",
+      "from": "query",
+      "to": "mag",
+      "label": "Read historical data",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-amazon-timestream.md#§6"
+        }
+      ]
+    },
+    {
+      "id": "sql",
+      "from": "reader",
+      "to": "query",
+      "label": "Query with SQL",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-amazon-timestream.md#§6"
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "write-and-age",
+      "label": "Written data moves according to retention",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-amazon-timestream.md#§4"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "ingest",
+            "write-mem"
+          ],
+          "note": "Data near the current time goes to the memory store."
+        },
+        {
+          "links": [
+            "policy-mem",
+            "tier-move"
+          ],
+          "note": "Data past the memory-store retention period moves to the magnetic store."
+        },
+        {
+          "links": [
+            "policy-mag"
+          ],
+          "note": "Data past the magnetic-store retention period is deleted."
+        }
+      ]
+    },
+    {
+      "id": "late-data",
+      "label": "Write late-arriving data",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-amazon-timestream.md#§5"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "ingest",
+            "write-mag"
+          ],
+          "note": "If magnetic-store writes are enabled for the table, data older than memory-store retention can be written directly."
+        },
+        {
+          "links": [
+            "write-rej"
+          ],
+          "note": "When a destination is configured, applicable asynchronous write rejections are reported to S3. The exact report contents were not verified."
+        }
+      ]
+    }
+  ],
+  "requirements": [
+    {
+      "id": "TS-01",
+      "kind": "usecase",
+      "title": "Read recent and historical data with the same SQL",
+      "text": "Query both memory and magnetic stores without specifying their locations.",
+      "links": [
+        "sql",
+        "query-mem",
+        "query-mag"
+      ],
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-amazon-timestream.md#§6"
+        }
+      ]
+    }
+  ],
+  "unknowns": [
+    {
+      "id": "UNK-01",
+      "text": "LiveAnalytics closed access to new customers on June 20, 2025. Users and linked accounts can still be added under active payer accounts that already use it. The official notice does not state an end-of-support date.",
+      "refs": [
+        "write"
+      ]
+    },
+    {
+      "id": "UNK-02",
+      "text": "Timestream for InfluxDB 3 offers Core and Enterprise but is a separate service. An official integration from InfluxDB to LiveAnalytics was not verified.",
+      "refs": [
+        "write"
+      ]
+    },
+    {
+      "id": "UNK-03",
+      "text": "Scheduled-query and UNLOAD behavior was not verified and is not shown.",
+      "refs": [
+        "query"
+      ]
+    }
+  ],
+  "gates": {
+    "maxDrift": 0,
+    "maxHigh": 0
+  },
+  "implementations": [
+    {
+      "id": "liveanalytics-on-aws",
+      "label": "Timestream for LiveAnalytics on AWS (existing customers)",
+      "description": "Representative setup that accepts writes via WriteRecords, stores data in memory and magnetic tiers, and queries it with SQL. New customers cannot create it after June 20, 2025. It is not an actual deployment.",
+      "sources": [
+        {
+          "title": "Amazon Timestream for LiveAnalytics availability change",
+          "url": "https://docs.aws.amazon.com/timestream/latest/developerguide/AmazonTimestreamForLiveAnalytics-availability-change.html"
+        },
+        {
+          "title": "Storage",
+          "url": "https://docs.aws.amazon.com/timestream/latest/developerguide/storage.html"
+        },
+        {
+          "title": "Writes",
+          "url": "https://docs.aws.amazon.com/timestream/latest/developerguide/writes.html"
+        }
+      ],
+      "tiers": [
+        {
+          "id": "diagram",
+          "label": "Writes, storage, and queries",
+          "z": 0,
+          "size": [
+            28,
+            11
+          ]
+        }
+      ],
+      "nodes": {
+        "ts-producers": {
+          "label": "Write sources (applications, Telegraf, and others)",
+          "kind": "client",
+          "tier": "diagram",
+          "x": 1,
+          "y": 4,
+          "realizes": [
+            "producers"
+          ],
+          "description": "Customer applications or agents that write using the AWS SDK or similar tools.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-amazon-timestream.md#§8"
+            }
+          ]
+        },
+        "ts-write": {
+          "label": "Timestream Write（WriteRecords）",
+          "svc": "timestream",
+          "kind": "service",
+          "tier": "diagram",
+          "x": 7,
+          "y": 4,
+          "realizes": [
+            "write"
+          ],
+          "description": "Write API. The caller needs IAM permission.",
+          "management": {
+            "type": "aws",
+            "scope": "AWS operates the write endpoint. Customer controls IAM permissions and tables."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-amazon-timestream.md#§5"
+            }
+          ]
+        },
+        "ts-s3": {
+          "label": "Amazon S3 (bucket for rejected data)",
+          "svc": "aws:s3",
+          "kind": "db",
+          "tier": "diagram",
+          "x": 7,
+          "y": 9,
+          "realizes": [
+            "rejected"
+          ],
+          "description": "Customer bucket if a rejected-data destination is configured. The writer needs s3:PutObject permission on that bucket.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates S3. Customer owns the bucket, permissions and contents."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-amazon-timestream.md#§5"
+            }
+          ]
+        },
+        "ts-mem": {
+          "label": "Memory store",
+          "kind": "db",
+          "tier": "diagram",
+          "x": 13,
+          "y": 2.5,
+          "realizes": [
+            "mem"
+          ],
+          "description": "Public documentation did not verify internals. The customer configures retention.",
+          "management": {
+            "type": "aws",
+            "scope": "AWS operates the storage. Customer sets the retention period."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-amazon-timestream.md#§7"
+            }
+          ]
+        },
+        "ts-mag": {
+          "label": "Magnetic store",
+          "kind": "db",
+          "tier": "diagram",
+          "x": 20,
+          "y": 2.5,
+          "realizes": [
+            "mag"
+          ],
+          "description": "Public documentation did not verify internals. The customer configures retention and the encryption key.",
+          "management": {
+            "type": "aws",
+            "scope": "AWS operates the storage. Customer sets retention and the KMS key."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-amazon-timestream.md#§7"
+            }
+          ]
+        },
+        "ts-retention": {
+          "label": "Table retention policy",
+          "kind": "service",
+          "tier": "diagram",
+          "x": 16.5,
+          "y": 0.5,
+          "realizes": [
+            "retention"
+          ],
+          "description": "Configured per table.",
+          "management": {
+            "type": "shared",
+            "scope": "Customer configures the policy. AWS applies it."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-amazon-timestream.md#§4"
+            }
+          ]
+        },
+        "ts-kms": {
+          "label": "AWS KMS (customer-managed key)",
+          "kind": "service",
+          "tier": "diagram",
+          "x": 25,
+          "y": 0.5,
+          "realizes": [
+            "kms"
+          ],
+          "description": "Selected for magnetic-store encryption.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates KMS. Customer owns the key and its policy."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-amazon-timestream.md#§3"
+            }
+          ]
+        },
+        "ts-query": {
+          "label": "Timestream Query（SQL）",
+          "svc": "timestream",
+          "kind": "service",
+          "tier": "diagram",
+          "x": 16.5,
+          "y": 7,
+          "realizes": [
+            "query"
+          ],
+          "description": "Query API. Reads both tiers together.",
+          "management": {
+            "type": "aws",
+            "scope": "AWS operates the query engine. Customer controls IAM permissions and query limits."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-amazon-timestream.md#§6"
+            }
+          ]
+        },
+        "ts-reader": {
+          "label": "Grafana, Quick, and JDBC clients",
+          "kind": "client",
+          "tier": "diagram",
+          "x": 25,
+          "y": 7,
+          "realizes": [
+            "reader"
+          ],
+          "description": "Customer tools for visualization and BI.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-amazon-timestream.md#§6"
+            }
+          ]
+        }
+      },
+      "groups": [
+        {
+          "kind": "cloud",
+          "label": "AWS account (within a Region)",
+          "provider": "aws",
+          "tier": "diagram",
+          "nodes": [
+            "ts-write",
+            "ts-s3",
+            "ts-mem",
+            "ts-mag",
+            "ts-retention",
+            "ts-kms",
+            "ts-query"
+          ]
+        }
+      ],
+      "layout2d": {
+        "tiers": [
+          {
+            "id": "diagram",
+            "label": "Writes, storage, and queries",
+            "z": 0,
+            "size": [
+              28,
+              11
+            ]
+          }
+        ],
+        "nodes": {
+          "ts-producers": {
+            "tier": "diagram",
+            "x": 1,
+            "y": 4
+          },
+          "ts-write": {
+            "tier": "diagram",
+            "x": 7,
+            "y": 4
+          },
+          "ts-s3": {
+            "tier": "diagram",
+            "x": 7,
+            "y": 9
+          },
+          "ts-mem": {
+            "tier": "diagram",
+            "x": 13,
+            "y": 2.5
+          },
+          "ts-mag": {
+            "tier": "diagram",
+            "x": 20,
+            "y": 2.5
+          },
+          "ts-retention": {
+            "tier": "diagram",
+            "x": 16.5,
+            "y": 0.5
+          },
+          "ts-kms": {
+            "tier": "diagram",
+            "x": 25,
+            "y": 0.5
+          },
+          "ts-query": {
+            "tier": "diagram",
+            "x": 16.5,
+            "y": 7
+          },
+          "ts-reader": {
+            "tier": "diagram",
+            "x": 25,
+            "y": 7
+          }
+        },
+        "groups": [
+          {
+            "kind": "cloud",
+            "label": "AWS account (within a Region)",
+            "provider": "aws",
+            "tier": "diagram",
+            "nodes": [
+              "ts-write",
+              "ts-s3",
+              "ts-mem",
+              "ts-mag",
+              "ts-retention",
+              "ts-kms",
+              "ts-query"
+            ]
+          }
+        ]
+      },
+      "layout3d": {
+        "tiers": [
+          {
+            "id": "clients",
+            "label": "Customer side",
+            "z": 0,
+            "size": [
+              4,
+              11
+            ]
+          },
+          {
+            "id": "aws",
+            "label": "AWS（Timestream・S3・KMS）",
+            "z": 0,
+            "origin": [
+              6,
+              0
+            ],
+            "size": [
+              22,
+              11
+            ]
+          }
+        ],
+        "nodes": {
+          "ts-producers": {
+            "tier": "clients",
+            "x": 2,
+            "y": 4
+          },
+          "ts-reader": {
+            "tier": "clients",
+            "x": 2,
+            "y": 8
+          },
+          "ts-write": {
+            "tier": "aws",
+            "x": 2,
+            "y": 4
+          },
+          "ts-s3": {
+            "tier": "aws",
+            "x": 2,
+            "y": 9
+          },
+          "ts-mem": {
+            "tier": "aws",
+            "x": 8,
+            "y": 2.5
+          },
+          "ts-mag": {
+            "tier": "aws",
+            "x": 14,
+            "y": 2.5
+          },
+          "ts-retention": {
+            "tier": "aws",
+            "x": 11,
+            "y": 0.5
+          },
+          "ts-kms": {
+            "tier": "aws",
+            "x": 19,
+            "y": 0.5
+          },
+          "ts-query": {
+            "tier": "aws",
+            "x": 11,
+            "y": 7
+          }
+        },
+        "groups": [
+          {
+            "kind": "cloud",
+            "label": "AWS account (within a Region)",
+            "provider": "aws",
+            "tier": [
+              "aws"
+            ],
+            "nodes": [
+              "ts-write",
+              "ts-s3",
+              "ts-mem",
+              "ts-mag",
+              "ts-retention",
+              "ts-kms",
+              "ts-query"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

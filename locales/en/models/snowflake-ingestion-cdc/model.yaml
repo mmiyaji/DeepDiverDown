@@ -1,0 +1,1356 @@
+{
+  "name": "Snowflake: Ingestion and Incremental Processing",
+  "description": "Traces the ingestion of order files and row streams, followed by incremental processing with streams and tasks or dynamic tables.",
+  "parent": {
+    "model": "snowflake",
+    "node": "load"
+  },
+  "reference": {
+    "objectives": [
+      "Distinguish file loading from continuous row ingestion.",
+      "Distinguish the CDC consumption position from the freshness target of transformed results."
+    ],
+    "sources": [
+      {
+        "title": "Snowpipe",
+        "url": "https://docs.snowflake.com/en/user-guide/data-load-snowpipe-intro"
+      },
+      {
+        "title": "Snowpipe Streaming",
+        "url": "https://docs.snowflake.com/en/user-guide/snowpipe-streaming/data-load-snowpipe-streaming-overview"
+      },
+      {
+        "title": "Streams and Tasks",
+        "url": "https://docs.snowflake.com/en/user-guide/data-pipelines-intro"
+      },
+      {
+        "title": "Dynamic Tables decision guide",
+        "url": "https://docs.snowflake.com/en/user-guide/dynamic-tables/decision-guide"
+      }
+    ]
+  },
+  "sources": [
+    "docs/reference-snowflake-ingestion-cdc.md"
+  ],
+  "evidence": [
+    {
+      "type": "doc",
+      "ref": "docs/reference-snowflake-ingestion-cdc.md#§1"
+    }
+  ],
+  "tiers": [
+    {
+      "id": "flow",
+      "label": "Architecture and processing flow",
+      "z": 0,
+      "size": [
+        15.5,
+        4.5
+      ]
+    }
+  ],
+  "nodes": {
+    "files": {
+      "label": "Arriving order files",
+      "kind": "external",
+      "tier": "flow",
+      "x": 0,
+      "y": 0,
+      "description": "Places files awaiting ingestion in object storage.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-ingestion-cdc.md#§2"
+        }
+      ]
+    },
+    "pipe": {
+      "label": "Notification-driven file ingestion",
+      "kind": "service",
+      "tier": "flow",
+      "x": 3,
+      "y": 0,
+      "description": "Receives file arrival notifications and loads the target files.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-ingestion-cdc.md#§2"
+        }
+      ]
+    },
+    "client": {
+      "label": "Order event sender",
+      "kind": "external",
+      "tier": "flow",
+      "x": 0,
+      "y": 4,
+      "description": "Sender that connects to the ingestion API.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-ingestion-cdc.md#§3"
+        }
+      ]
+    },
+    "streaming": {
+      "drill": "snowflake-snowpipe-streaming-internals",
+      "label": "Continuous row ingestion",
+      "kind": "service",
+      "tier": "flow",
+      "x": 3,
+      "y": 4,
+      "description": "Receives rows from the source on a per-channel basis.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-ingestion-cdc.md#§3"
+        }
+      ]
+    },
+    "raw": {
+      "label": "Order change landing table",
+      "kind": "db",
+      "tier": "flow",
+      "x": 6,
+      "y": 2,
+      "description": "Stores change events. When order matters, persist the source sequence in a column and specify the order explicitly in SQL.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-ingestion-cdc.md#§1"
+        }
+      ]
+    },
+    "change": {
+      "label": "Unprocessed changes and read position",
+      "kind": "service",
+      "tier": "flow",
+      "x": 9,
+      "y": 0,
+      "description": "Manages offsets for the change range.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-ingestion-cdc.md#§4"
+        }
+      ]
+    },
+    "task": {
+      "label": "Change-apply job",
+      "kind": "worker",
+      "tier": "flow",
+      "x": 12,
+      "y": 0,
+      "description": "Updates the current order state.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-ingestion-cdc.md#§4"
+        }
+      ]
+    },
+    "orders": {
+      "label": "Current order state table",
+      "kind": "db",
+      "tier": "flow",
+      "x": 15,
+      "y": 0,
+      "description": "Current state per business key.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-ingestion-cdc.md#§4"
+        }
+      ]
+    },
+    "dynamic": {
+      "label": "Order aggregate with a freshness target",
+      "kind": "db",
+      "tier": "flow",
+      "x": 11,
+      "y": 4,
+      "description": "Analytical table based on its definition and target lag.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-ingestion-cdc.md#§5"
+        }
+      ]
+    },
+    "bi": {
+      "label": "BI",
+      "kind": "client",
+      "tier": "flow",
+      "x": 15,
+      "y": 4,
+      "description": "Consumer of the aggregated results.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-ingestion-cdc.md#§5"
+        }
+      ]
+    }
+  },
+  "links": [
+    {
+      "id": "notify",
+      "from": "files",
+      "to": "pipe",
+      "label": "Arrival notification and file name",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-ingestion-cdc.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "copy",
+      "from": "pipe",
+      "to": "raw",
+      "label": "Load files",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-ingestion-cdc.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "send",
+      "from": "client",
+      "to": "streaming",
+      "label": "Send order event rows",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-ingestion-cdc.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "commit",
+      "from": "streaming",
+      "to": "raw",
+      "label": "Commit rows",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-ingestion-cdc.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "delta",
+      "from": "raw",
+      "to": "change",
+      "label": "Reference unconsumed changes",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-ingestion-cdc.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "consume",
+      "from": "change",
+      "to": "task",
+      "label": "Read change rows",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-ingestion-cdc.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "merge",
+      "from": "task",
+      "to": "orders",
+      "label": "Update order state",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-ingestion-cdc.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "refresh",
+      "from": "raw",
+      "to": "dynamic",
+      "label": "Refresh per the aggregate definition",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-ingestion-cdc.md#§5"
+        }
+      ]
+    },
+    {
+      "id": "serve",
+      "from": "dynamic",
+      "to": "bi",
+      "label": "Query the aggregate",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-ingestion-cdc.md#§5"
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "load-files",
+      "label": "Ingest files and update current state",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-ingestion-cdc.md#§4"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "notify",
+            "copy"
+          ],
+          "note": "On receiving a daily file arrival notification, Snowpipe loads it into RAW."
+        },
+        {
+          "links": [
+            "delta",
+            "consume"
+          ],
+          "note": "The Task reads the unconsumed delta from the Stream."
+        },
+        {
+          "links": [
+            "merge"
+          ],
+          "note": "Commits the MERGE, updating the current state and advancing the stream offset."
+        }
+      ]
+    },
+    {
+      "id": "stream-rows",
+      "label": "From continuous ingestion to a defined aggregate",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-ingestion-cdc.md#§5"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "send"
+          ],
+          "note": "The sender sends order events row by row to a channel."
+        },
+        {
+          "links": [
+            "commit"
+          ],
+          "note": "Maps commits to RAW to the sender's resume position."
+        },
+        {
+          "links": [
+            "refresh"
+          ],
+          "note": "Refreshes the aggregate from the tables it depends on, with the target lag in mind."
+        },
+        {
+          "links": [
+            "serve"
+          ],
+          "note": "BI reads the results of the most recent refresh."
+        }
+      ]
+    }
+  ],
+  "requirements": [
+    {
+      "id": "REQ-1",
+      "kind": "usecase",
+      "title": "Incrementally update order state",
+      "text": "When determining where to resume at the source, check channel progress and rejected rows separately.",
+      "scenario": "load-files",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-snowflake-ingestion-cdc.md#§4"
+        }
+      ]
+    }
+  ],
+  "implementations": [
+    {
+      "id": "snowflake-ingest",
+      "label": "Snowflake file and row-stream ingestion",
+      "description": "An example that uses file ingestion through an external stage and row ingestion through the SDK as separate input paths.",
+      "sources": [
+        {
+          "title": "Snowpipe",
+          "url": "https://docs.snowflake.com/en/user-guide/data-load-snowpipe-intro"
+        },
+        {
+          "title": "Snowpipe Streaming",
+          "url": "https://docs.snowflake.com/en/user-guide/snowpipe-streaming/data-load-snowpipe-streaming-overview"
+        },
+        {
+          "title": "Streams and Tasks",
+          "url": "https://docs.snowflake.com/en/user-guide/data-pipelines-intro"
+        },
+        {
+          "title": "Dynamic Tables decision guide",
+          "url": "https://docs.snowflake.com/en/user-guide/dynamic-tables/decision-guide"
+        },
+        {
+          "title": "Snowpipe auto-ingest from S3",
+          "url": "https://docs.snowflake.com/en/user-guide/data-load-snowpipe-auto-s3"
+        },
+        {
+          "title": "Snowpipe Streaming SDK connection and authentication",
+          "url": "https://docs.snowflake.com/en/user-guide/snowpipe-streaming/snowpipe-streaming-high-performance-configurations"
+        },
+        {
+          "title": "Snowpipe Streaming access control",
+          "url": "https://docs.snowflake.com/en/user-guide/snowpipe-streaming/snowpipe-streaming-access-control"
+        },
+        {
+          "title": "Named Channels and offset tokens",
+          "url": "https://docs.snowflake.com/en/user-guide/snowpipe-streaming/snowpipe-streaming-channels"
+        },
+        {
+          "title": "Snowpipe Streaming PIPE definition",
+          "url": "https://docs.snowflake.com/en/user-guide/snowpipe-streaming/snowpipe-streaming-pipe-object"
+        },
+        {
+          "title": "Warehouses for Dynamic Table refresh",
+          "url": "https://docs.snowflake.com/en/user-guide/dynamic-tables-warehouses"
+        },
+        {
+          "title": "Amazon ECS service",
+          "url": "https://docs.aws.amazon.com/AmazonECS/latest/developerguide/ecs_services.html"
+        },
+        {
+          "title": "Snowflake S3 storage integration",
+          "url": "https://docs.snowflake.com/en/user-guide/data-load-s3-config-storage-integration"
+        },
+        {
+          "title": "Snowflake architecture",
+          "url": "https://docs.snowflake.com/en/user-guide/intro-key-concepts"
+        },
+        {
+          "title": "AWS shared responsibility",
+          "url": "https://docs.aws.amazon.com/wellarchitected/latest/security-pillar/shared-responsibility.html"
+        }
+      ],
+      "tiers": [
+        {
+          "id": "flow",
+          "label": "Architecture and processing flow",
+          "z": 0,
+          "size": [
+            15.5,
+            4.5
+          ]
+        },
+        {
+          "id": "implementation-setup",
+          "label": "Implementation setup and observability",
+          "z": 1,
+          "size": [
+            18,
+            5
+          ]
+        }
+      ],
+      "nodes": {
+        "example-origin": {
+          "label": "Upstream order events",
+          "kind": "external",
+          "tier": "flow",
+          "x": -3,
+          "y": 4,
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-snowflake-ingestion-cdc.md#§6"
+            }
+          ]
+        },
+        "example-fargate": {
+          "label": "Fargate task",
+          "svc": "fargate",
+          "kind": "host",
+          "tier": "implementation-setup",
+          "x": 5,
+          "y": 4,
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates task infrastructure; customer manages app and task configuration."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-snowflake-ingestion-cdc.md#§6"
+            }
+          ]
+        },
+        "example-iam": {
+          "label": "IAM storage role",
+          "provider": "aws",
+          "kind": "policy",
+          "tier": "implementation-setup",
+          "x": 9,
+          "y": 4,
+          "management": {
+            "type": "customer",
+            "scope": "The customer manages S3 access and the role's trust relationship."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-snowflake-ingestion-cdc.md#§6"
+            }
+          ]
+        },
+        "example-files": {
+          "label": "Amazon S3 order files",
+          "kind": "db",
+          "tier": "flow",
+          "x": 0,
+          "y": 0,
+          "svc": "s3",
+          "realizes": [
+            "files"
+          ],
+          "description": "Order files are placed in an S3 bucket.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-snowflake-ingestion-cdc.md#§6"
+            }
+          ]
+        },
+        "example-pipe": {
+          "label": "Snowpipe AUTO_INGEST",
+          "kind": "service",
+          "tier": "flow",
+          "svc": "snowflake:pipe",
+          "x": 3,
+          "y": 0,
+          "realizes": [
+            "pipe"
+          ],
+          "description": "Receives S3 object notifications and runs COPY.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-snowflake-ingestion-cdc.md#§6"
+            }
+          ]
+        },
+        "example-client": {
+          "label": "Order event sender on Fargate",
+          "kind": "worker",
+          "tier": "flow",
+          "x": 0,
+          "y": 4,
+          "realizes": [
+            "client"
+          ],
+          "description": "A Java SDK app deployed by ECS authenticates as a dedicated Snowflake user and sends events.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-snowflake-ingestion-cdc.md#§6"
+            }
+          ]
+        },
+        "example-streaming": {
+          "label": "Snowpipe Streaming ingest service",
+          "kind": "service",
+          "tier": "flow",
+          "svc": "snowflake:streaming",
+          "x": 3,
+          "y": 4,
+          "realizes": [
+            "streaming"
+          ],
+          "description": "A Snowflake-managed service receives authenticated order events, applies the named PIPE definition, and writes them to RAW_ORDERS.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-snowflake-ingestion-cdc.md#§6"
+            }
+          ]
+        },
+        "example-streaming-config": {
+          "label": "Named PIPE and channel",
+          "kind": "file",
+          "provider": "snowflake",
+          "tier": "implementation-setup",
+          "x": 15,
+          "y": 4,
+          "description": "The customer defines the target table and column mapping in a named PIPE. The SDK opens a Named Channel and maps the committed token to source progress. The token does not guarantee that every row was inserted.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-snowflake-ingestion-cdc.md#§6"
+            }
+          ]
+        },
+        "example-raw": {
+          "label": "RAW_ORDERS and Stream",
+          "kind": "db",
+          "tier": "flow",
+          "x": 6,
+          "y": 2,
+          "realizes": [
+            "raw",
+            "change"
+          ],
+          "description": "Manages the landing table and the unconsumed change range in the same Snowflake schema.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-snowflake-ingestion-cdc.md#§6"
+            }
+          ]
+        },
+        "example-task": {
+          "svc": "snowflake:task",
+          "label": "Task MERGE",
+          "kind": "worker",
+          "tier": "flow",
+          "x": 12,
+          "y": 0,
+          "realizes": [
+            "task"
+          ],
+          "description": "Applies changes to the target table using the order key and the source sequence.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-snowflake-ingestion-cdc.md#§6"
+            }
+          ]
+        },
+        "example-orders": {
+          "label": "ORDERS_CURRENT",
+          "kind": "db",
+          "tier": "flow",
+          "x": 15,
+          "y": 0,
+          "realizes": [
+            "orders"
+          ],
+          "description": "Holds the current state of validated orders.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-snowflake-ingestion-cdc.md#§6"
+            }
+          ]
+        },
+        "example-dynamic": {
+          "provider": "snowflake",
+          "label": "Daily aggregate Dynamic Table",
+          "kind": "db",
+          "tier": "flow",
+          "x": 11,
+          "y": 4,
+          "realizes": [
+            "dynamic"
+          ],
+          "description": "Refreshes query results with a configured target lag.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-snowflake-ingestion-cdc.md#§6"
+            }
+          ]
+        },
+        "example-bi": {
+          "label": "SQL client for BI",
+          "kind": "client",
+          "tier": "flow",
+          "x": 19,
+          "y": 4,
+          "realizes": [
+            "bi"
+          ],
+          "description": "Uses aggregates by order date.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-snowflake-ingestion-cdc.md#§6"
+            }
+          ]
+        },
+        "example-notif": {
+          "label": "Snowflake-managed SQS",
+          "kind": "queue",
+          "tier": "implementation-setup",
+          "svc": "sqs",
+          "x": 1,
+          "y": 1.5,
+          "description": "Receives S3 file creation notifications and relays them to Snowpipe.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-snowflake-ingestion-cdc.md#§6"
+            }
+          ]
+        },
+        "example-stage": {
+          "label": "Snowflake external stage",
+          "kind": "file",
+          "tier": "implementation-setup",
+          "provider": "snowflake",
+          "x": 12,
+          "y": 1.5,
+          "description": "References the S3 input prefix using the storage integration's IAM role.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-snowflake-ingestion-cdc.md#§6"
+            }
+          ]
+        },
+        "example-ecs": {
+          "label": "Amazon ECS service",
+          "svc": "ecs",
+          "kind": "service",
+          "tier": "implementation-setup",
+          "x": 1,
+          "y": 4,
+          "description": "Runs the sender app with the embedded SDK on Fargate.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-snowflake-ingestion-cdc.md#§6"
+            }
+          ]
+        },
+        "example-transform-wh": {
+          "label": "Virtual Warehouse for transformation and refresh",
+          "svc": "snowflake:warehouse",
+          "kind": "worker",
+          "tier": "implementation-setup",
+          "x": 15,
+          "y": 1.5,
+          "description": "SQL compute used by the Task MERGE and Dynamic Table refreshes.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-snowflake-ingestion-cdc.md#§6"
+            }
+          ]
+        },
+        "example-bi-wh": {
+          "label": "Virtual Warehouse for BI",
+          "svc": "snowflake:warehouse",
+          "kind": "worker",
+          "tier": "implementation-setup",
+          "x": 18,
+          "y": 1.5,
+          "description": "Runs BI client SQL and reads the daily aggregate.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-snowflake-ingestion-cdc.md#§6"
+            }
+          ]
+        }
+      },
+      "links": [
+        {
+          "id": "example-streaming-definition",
+          "from": "example-streaming-config",
+          "to": "example-streaming",
+          "label": "Use PIPE definition and channel",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-snowflake-ingestion-cdc.md#§6"
+            }
+          ]
+        },
+        {
+          "id": "example-event-source",
+          "from": "example-origin",
+          "to": "example-client",
+          "label": "Supply order events",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-snowflake-ingestion-cdc.md#§6"
+            }
+          ]
+        },
+        {
+          "id": "example-execute-sdk",
+          "from": "example-fargate",
+          "to": "example-client",
+          "label": "Run SDK app",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-snowflake-ingestion-cdc.md#§6"
+            }
+          ]
+        },
+        {
+          "id": "example-stage-role",
+          "from": "example-stage",
+          "to": "example-iam",
+          "label": "Assume storage role",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-snowflake-ingestion-cdc.md#§6"
+            }
+          ]
+        },
+        {
+          "id": "example-s3-notify",
+          "from": "example-files",
+          "to": "example-notif",
+          "label": "Send object creation notification",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-snowflake-ingestion-cdc.md#§6"
+            }
+          ]
+        },
+        {
+          "id": "example-run-sdk",
+          "from": "example-ecs",
+          "to": "example-client",
+          "label": "Run sender app",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-snowflake-ingestion-cdc.md#§6"
+            }
+          ]
+        },
+        {
+          "id": "example-run-merge",
+          "from": "example-task",
+          "to": "example-transform-wh",
+          "label": "Run MERGE SQL",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-snowflake-ingestion-cdc.md#§6"
+            }
+          ]
+        },
+        {
+          "id": "example-refresh-compute",
+          "from": "example-dynamic",
+          "to": "example-transform-wh",
+          "label": "Run refresh on the specified warehouse",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-snowflake-ingestion-cdc.md#§6"
+            }
+          ]
+        },
+        {
+          "id": "example-bi-query",
+          "from": "example-dynamic",
+          "to": "example-bi-wh",
+          "label": "Read daily aggregate",
+          "realizes": [
+            "serve"
+          ],
+          "replace": true,
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-snowflake-ingestion-cdc.md#§6"
+            }
+          ]
+        },
+        {
+          "id": "example-bi-result",
+          "from": "example-bi-wh",
+          "to": "example-bi",
+          "label": "Return aggregate results to BI",
+          "realizes": [
+            "serve"
+          ],
+          "replace": true,
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-snowflake-ingestion-cdc.md#§6"
+            }
+          ]
+        },
+        {
+          "id": "example-stage-bucket",
+          "from": "example-stage",
+          "to": "example-files",
+          "label": "Reference bucket files",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-snowflake-ingestion-cdc.md#§6"
+            }
+          ]
+        },
+        {
+          "id": "example-pipe-stage",
+          "from": "example-pipe",
+          "to": "example-stage",
+          "label": "Specify the stage to ingest from",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-snowflake-ingestion-cdc.md#§6"
+            }
+          ]
+        },
+        {
+          "id": "example-notif-connection",
+          "from": "example-notif",
+          "to": "example-pipe",
+          "label": "Notify of object creation",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-snowflake-ingestion-cdc.md#§6"
+            }
+          ]
+        }
+      ],
+      "groups": [
+        {
+          "kind": "cloud",
+          "provider": "snowflake",
+          "label": "Snowflake account",
+          "tier": [
+            "flow",
+            "implementation-setup"
+          ],
+          "nodes": [
+            "example-pipe",
+            "example-streaming",
+            "example-streaming-config",
+            "example-raw",
+            "example-task",
+            "example-orders",
+            "example-dynamic",
+            "example-stage",
+            "example-transform-wh",
+            "example-bi-wh"
+          ]
+        },
+        {
+          "kind": "cloud",
+          "provider": "aws",
+          "label": "Customer AWS account",
+          "tier": [
+            "flow",
+            "implementation-setup"
+          ],
+          "nodes": [
+            "example-files",
+            "example-ecs",
+            "example-fargate",
+            "example-client",
+            "example-iam"
+          ]
+        },
+        {
+          "kind": "cloud",
+          "provider": "aws",
+          "label": "Snowflake-managed AWS notification queue",
+          "tier": "implementation-setup",
+          "nodes": [
+            "example-notif"
+          ]
+        }
+      ],
+      "layout2d": {
+        "tiers": [
+          {
+            "id": "diagram",
+            "label": "Snowflake and AWS",
+            "z": 0,
+            "size": [
+              35,
+              18
+            ]
+          }
+        ],
+        "nodes": {
+          "example-pipe": {
+            "tier": "diagram",
+            "x": 13,
+            "y": 4
+          },
+          "example-streaming": {
+            "tier": "diagram",
+            "x": 17,
+            "y": 4
+          },
+          "example-streaming-config": {
+            "tier": "diagram",
+            "x": 17,
+            "y": 1
+          },
+          "example-raw": {
+            "tier": "diagram",
+            "x": 21,
+            "y": 4
+          },
+          "example-task": {
+            "tier": "diagram",
+            "x": 13,
+            "y": 8
+          },
+          "example-orders": {
+            "tier": "diagram",
+            "x": 17,
+            "y": 8
+          },
+          "example-dynamic": {
+            "tier": "diagram",
+            "x": 21,
+            "y": 8
+          },
+          "example-stage": {
+            "tier": "diagram",
+            "x": 13,
+            "y": 12
+          },
+          "example-transform-wh": {
+            "tier": "diagram",
+            "x": 17,
+            "y": 12
+          },
+          "example-bi-wh": {
+            "tier": "diagram",
+            "x": 21,
+            "y": 12
+          },
+          "example-files": {
+            "tier": "diagram",
+            "x": 2,
+            "y": 1
+          },
+          "example-ecs": {
+            "tier": "diagram",
+            "x": 6,
+            "y": 1
+          },
+          "example-fargate": {
+            "tier": "diagram",
+            "x": 2,
+            "y": 5
+          },
+          "example-client": {
+            "tier": "diagram",
+            "x": 6,
+            "y": 5
+          },
+          "example-iam": {
+            "tier": "diagram",
+            "x": 2,
+            "y": 9
+          },
+          "example-notif": {
+            "tier": "diagram",
+            "x": 10,
+            "y": 13
+          },
+          "example-origin": {
+            "tier": "diagram",
+            "x": 0,
+            "y": 13
+          },
+          "example-bi": {
+            "tier": "diagram",
+            "x": 30,
+            "y": 13
+          }
+        },
+        "groups": [
+          {
+            "kind": "cloud",
+            "provider": "snowflake",
+            "label": "Snowflake account",
+            "tier": "diagram",
+            "nodes": [
+              "example-pipe",
+              "example-streaming",
+              "example-streaming-config",
+              "example-raw",
+              "example-task",
+              "example-orders",
+              "example-dynamic",
+              "example-stage",
+              "example-transform-wh",
+              "example-bi-wh"
+            ]
+          },
+          {
+            "kind": "cloud",
+            "provider": "aws",
+            "label": "Customer AWS account",
+            "tier": "diagram",
+            "nodes": [
+              "example-files",
+              "example-ecs",
+              "example-fargate",
+              "example-client",
+              "example-iam"
+            ]
+          },
+          {
+            "kind": "cloud",
+            "provider": "aws",
+            "label": "Snowflake-managed AWS queue",
+            "tier": "diagram",
+            "nodes": [
+              "example-notif"
+            ]
+          },
+          {
+            "kind": "cluster",
+            "label": "Fargate task",
+            "tier": "diagram",
+            "nodes": [
+              "example-fargate",
+              "example-client"
+            ]
+          }
+        ]
+      },
+      "layout3d": {
+        "tiers": [
+          {
+            "id": "customer",
+            "label": "Customer AWS account",
+            "z": 0,
+            "size": [
+              16,
+              3
+            ]
+          },
+          {
+            "id": "app",
+            "label": "SDK application",
+            "z": 1,
+            "size": [
+              16,
+              3
+            ]
+          },
+          {
+            "id": "snowflake",
+            "label": "Snowflake account",
+            "z": 0,
+            "origin": [
+              19,
+              -2.5
+            ],
+            "size": [
+              20,
+              8.5
+            ]
+          },
+          {
+            "id": "queue",
+            "label": "Snowflake-managed AWS queue",
+            "z": 0,
+            "origin": [
+              42,
+              0
+            ],
+            "size": [
+              3,
+              3
+            ]
+          },
+          {
+            "id": "outside",
+            "label": "External",
+            "kind": "origin",
+            "z": 0,
+            "origin": [
+              -5,
+              0
+            ],
+            "size": [
+              3,
+              3
+            ]
+          }
+        ],
+        "nodes": {
+          "example-pipe": {
+            "tier": "snowflake",
+            "x": 2,
+            "y": 3.5
+          },
+          "example-streaming": {
+            "tier": "snowflake",
+            "x": 6,
+            "y": 3.5
+          },
+          "example-streaming-config": {
+            "tier": "snowflake",
+            "x": 6,
+            "y": 0.9
+          },
+          "example-raw": {
+            "tier": "snowflake",
+            "x": 10,
+            "y": 3.5
+          },
+          "example-task": {
+            "tier": "snowflake",
+            "x": 14,
+            "y": 3.5
+          },
+          "example-orders": {
+            "tier": "snowflake",
+            "x": 18,
+            "y": 3.5
+          },
+          "example-dynamic": {
+            "tier": "snowflake",
+            "x": 2,
+            "y": 6.5
+          },
+          "example-stage": {
+            "tier": "snowflake",
+            "x": 6,
+            "y": 6.5
+          },
+          "example-transform-wh": {
+            "tier": "snowflake",
+            "x": 10,
+            "y": 6.5
+          },
+          "example-bi-wh": {
+            "tier": "snowflake",
+            "x": 14,
+            "y": 6.5
+          },
+          "example-files": {
+            "tier": "customer",
+            "x": 2,
+            "y": 1.5
+          },
+          "example-ecs": {
+            "tier": "customer",
+            "x": 5,
+            "y": 1.5
+          },
+          "example-fargate": {
+            "tier": "customer",
+            "x": 8,
+            "y": 1.5
+          },
+          "example-client": {
+            "tier": "app",
+            "x": 8,
+            "y": 1.5
+          },
+          "example-iam": {
+            "tier": "customer",
+            "x": 14,
+            "y": 1.5
+          },
+          "example-notif": {
+            "tier": "queue",
+            "x": 1,
+            "y": 1.5
+          },
+          "example-origin": {
+            "tier": "outside",
+            "x": 0,
+            "y": 1.5
+          },
+          "example-bi": {
+            "tier": "outside",
+            "x": 2,
+            "y": 1.5
+          }
+        },
+        "groups": [
+          {
+            "kind": "cloud",
+            "provider": "snowflake",
+            "label": "Snowflake account",
+            "tier": "snowflake",
+            "nodes": [
+              "example-pipe",
+              "example-streaming",
+              "example-streaming-config",
+              "example-raw",
+              "example-task",
+              "example-orders",
+              "example-dynamic",
+              "example-stage",
+              "example-transform-wh",
+              "example-bi-wh"
+            ]
+          },
+          {
+            "kind": "cloud",
+            "provider": "aws",
+            "label": "Customer AWS account",
+            "tier": [
+              "customer",
+              "app"
+            ],
+            "nodes": [
+              "example-files",
+              "example-ecs",
+              "example-fargate",
+              "example-client",
+              "example-iam"
+            ]
+          },
+          {
+            "kind": "cloud",
+            "provider": "aws",
+            "label": "Snowflake-managed AWS queue",
+            "tier": "queue",
+            "nodes": [
+              "example-notif"
+            ]
+          },
+          {
+            "kind": "cluster",
+            "label": "Fargate task",
+            "tier": [
+              "customer",
+              "app"
+            ],
+            "nodes": [
+              "example-fargate",
+              "example-client"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

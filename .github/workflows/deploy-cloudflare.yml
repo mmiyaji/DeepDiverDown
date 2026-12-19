@@ -1,8 +1,13 @@
-name: Deploy reference site
+name: Verify and deploy reference site
 on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Deploy the verified release to production'
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -20,16 +25,22 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test
+      - name: Check generated indexes against the tracked source
+        run: node tools/build-index.mjs --check
       - name: Fetch official service icons
         run: |
           node tools/fetch-provider-icons.mjs
           node tools/fetch-oss-icons.mjs
           npm run icons
-      - name: Build public reference site
-        run: node tools/build-public.mjs "$RUNNER_TEMP/ddd-public" --require-icons
+      - name: Build strict public reference site
+        run: node tools/build-public.mjs "$RUNNER_TEMP/ddd-public" --require-icons --require-english
+      - name: Verify exact reviewed release bytes
+        run: node tools/verify-public-english.mjs "$RUNNER_TEMP/ddd-public" "release/english-reviewed-assets.json"
       - name: Prepare isolated Wrangler directory
+        if: github.event_name == 'workflow_dispatch' && inputs.publish == true
         run: mkdir -p "$RUNNER_TEMP/wrangler"
       - name: Deploy to Cloudflare Pages
+        if: github.event_name == 'workflow_dispatch' && inputs.publish == true
         uses: cloudflare/wrangler-action@v3
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}

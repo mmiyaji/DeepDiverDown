@@ -1,0 +1,781 @@
+{
+  "name": "Restate durable execution and journals",
+  "description": "Follow Restate Server accepting invocations, journaling the result of each step, and replaying those entries to resume a handler after failure.",
+  "reference": {
+    "objectives": [
+      "See how journaling and replay provide durable execution",
+      "Distinguish Services, Virtual Objects, and Workflows",
+      "Identify the roles of log replication and snapshots"
+    ],
+    "sources": [
+      {
+        "title": "Restate Durable Execution",
+        "url": "https://docs.restate.dev/concepts/durable_execution"
+      },
+      {
+        "title": "Restate Services",
+        "url": "https://docs.restate.dev/foundations/services"
+      },
+      {
+        "title": "Restate Clusters",
+        "url": "https://docs.restate.dev/operate/clusters"
+      },
+      {
+        "title": "Restate Architecture",
+        "url": "https://docs.restate.dev/references/architecture"
+      },
+      {
+        "title": "Restate Versioning",
+        "url": "https://docs.restate.dev/operate/registration"
+      },
+      {
+        "title": "Restate GitHub LICENSE",
+        "url": "https://github.com/restatedev/restate/blob/main/LICENSE"
+      }
+    ]
+  },
+  "sources": [
+    "docs/reference-restate.md"
+  ],
+  "evidence": [
+    {
+      "type": "doc",
+      "ref": "docs/reference-restate.md#§1"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-restate.md#§4"
+    }
+  ],
+  "tiers": [
+    {
+      "id": "flow",
+      "label": "Invocation, execution, and storage",
+      "z": 0,
+      "size": [
+        32,
+        13
+      ]
+    }
+  ],
+  "nodes": {
+    "client": {
+      "label": "Client",
+      "kind": "client",
+      "tier": "flow",
+      "x": 1,
+      "y": 6,
+      "description": "Sends an invocation through HTTP or another interface. Kafka and programmatic invocation are also possible.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-restate.md#§1"
+        }
+      ]
+    },
+    "ingress": {
+      "label": "HTTP ingress",
+      "kind": "service",
+      "tier": "flow",
+      "x": 6,
+      "y": 6,
+      "description": "Accepts invocations. Retries for the same target and idempotency key are deduplicated within the result retention period. This does not make external operations atomic.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-restate.md#§1"
+        }
+      ]
+    },
+    "proc": {
+      "label": "Partition processing",
+      "kind": "service",
+      "tier": "flow",
+      "x": 12,
+      "y": 6,
+      "description": "Each partition leader tracks invocation progress, requests execution over a bidirectional stream, journals the results, and retries after failure. Internal component names were not verified.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-restate.md#§1"
+        }
+      ]
+    },
+    "admin": {
+      "label": "Administration and service registration",
+      "kind": "service",
+      "tier": "flow",
+      "x": 12,
+      "y": 1.5,
+      "description": "Registers deployments through the UI, CLI, or Admin API and checks for incompatibility with existing service definitions. Endpoint discovery details were not verified.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-restate.md#§1"
+        }
+      ]
+    },
+    "meta": {
+      "label": "Metadata server",
+      "kind": "db",
+      "tier": "flow",
+      "x": 12,
+      "y": 11,
+      "description": "Stores cluster configuration. Tolerating n failures requires 2n+1 nodes.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-restate.md#§3"
+        }
+      ]
+    },
+    "service": {
+      "label": "SDK service",
+      "kind": "worker",
+      "tier": "flow",
+      "x": 19,
+      "y": 1.5,
+      "description": "Service, Virtual Object, and Workflow handlers with the SDK. The service process does not need to keep this state itself.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-restate.md#§2"
+        }
+      ]
+    },
+    "log": {
+      "label": "Replicated log",
+      "kind": "queue",
+      "tier": "flow",
+      "x": 19,
+      "y": 5,
+      "description": "One log per partition. Writes replicate to a quorum.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-restate.md#§3"
+        }
+      ]
+    },
+    "state": {
+      "label": "Execution history and state",
+      "kind": "db",
+      "tier": "flow",
+      "x": 19,
+      "y": 9,
+      "description": "Embedded RocksDB holds journals, idempotency metadata, keyed Virtual Object and Workflow state, and timer indexes. This derived data can be rebuilt from the log.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-restate.md#§1"
+        }
+      ]
+    },
+    "ext": {
+      "label": "External APIs and databases",
+      "kind": "external",
+      "tier": "flow",
+      "x": 26,
+      "y": 1.5,
+      "description": "External destination called from a durable step. If an operation succeeds but a failure prevents its result from being recorded, it can be retried.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-restate.md#§1"
+        }
+      ]
+    },
+    "snap": {
+      "label": "Snapshot",
+      "kind": "db",
+      "tier": "flow",
+      "x": 26,
+      "y": 9,
+      "description": "Snapshots go to S3-compatible storage and support log trimming and adding nodes.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-restate.md#§3"
+        }
+      ]
+    }
+  },
+  "links": [
+    {
+      "id": "c-ingress",
+      "from": "client",
+      "to": "ingress",
+      "label": "Send an invocation",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-restate.md#§1"
+        }
+      ]
+    },
+    {
+      "id": "ingress-proc",
+      "from": "ingress",
+      "to": "proc",
+      "label": "Forward the invocation",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-restate.md#§1"
+        }
+      ]
+    },
+    {
+      "id": "proc-log",
+      "from": "proc",
+      "to": "log",
+      "label": "Append an event",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-restate.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "proc-state",
+      "from": "proc",
+      "to": "state",
+      "label": "Store history and state",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-restate.md#§1"
+        }
+      ]
+    },
+    {
+      "id": "proc-snap",
+      "from": "proc",
+      "to": "snap",
+      "label": "Save a snapshot",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-restate.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "proc-invoke",
+      "from": "proc",
+      "to": "service",
+      "label": "Request execution with the journal and state",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-restate.md#§1"
+        }
+      ]
+    },
+    {
+      "id": "svc-journal",
+      "from": "service",
+      "to": "proc",
+      "label": "Record the step result",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-restate.md#§1"
+        }
+      ]
+    },
+    {
+      "id": "svc-ext",
+      "from": "service",
+      "to": "ext",
+      "label": "Perform the side effect",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-restate.md#§1"
+        }
+      ]
+    },
+    {
+      "id": "admin-svc",
+      "from": "admin",
+      "to": "service",
+      "label": "Discover the deployment",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-restate.md#§1"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-restate.md#§5"
+        }
+      ]
+    },
+    {
+      "id": "meta-proc",
+      "from": "meta",
+      "to": "proc",
+      "label": "Provide configuration",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-restate.md#§3"
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "crash-and-resume",
+      "label": "A handler stops mid-run and resumes from the journal",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-restate.md#§1"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "c-ingress",
+            "ingress-proc",
+            "proc-invoke"
+          ],
+          "note": "Accept the invocation and ask the service to execute it."
+        },
+        {
+          "links": [
+            "svc-ext",
+            "svc-journal",
+            "proc-log"
+          ],
+          "note": "Perform the side effect and record its result in the journal. The service stops at this point."
+        },
+        {
+          "links": [
+            "proc-invoke",
+            "svc-journal"
+          ],
+          "note": "Retry on another instance with the journal. In this example the result was already recorded, so the handler continues without re-executing that step."
+        }
+      ]
+    }
+  ],
+  "unknowns": [
+    {
+      "id": "UNK-01",
+      "text": "The architecture source did not identify internal components such as Invoker. The journal's exact storage format was not verified beyond its use of RocksDB.",
+      "refs": [
+        "proc",
+        "state"
+      ]
+    },
+    {
+      "id": "UNK-02",
+      "text": "Endpoint discovery during registration and the detailed SDK protocol were not verified. Registration via the UI, CLI, or Admin API and bidirectional streaming were confirmed.",
+      "refs": [
+        "admin",
+        "service"
+      ]
+    },
+    {
+      "id": "UNK-03",
+      "text": "Version-specific behavior and Restate Cloud details were not verified.",
+      "refs": [
+        "proc"
+      ]
+    }
+  ],
+  "gates": {
+    "maxDrift": 0,
+    "maxHigh": 0
+  },
+  "implementations": [
+    {
+      "id": "self-hosted-cluster",
+      "label": "Self-managed Restate cluster on Linux",
+      "description": "Run Restate Server's worker, log-server, http-ingress, and admin roles on self-managed hosts, deploy SDK services separately, and use S3-compatible storage for snapshots. This is an illustrative example, not a case study.",
+      "sources": [
+        {
+          "title": "Restate Clusters",
+          "url": "https://docs.restate.dev/operate/clusters"
+        },
+        {
+          "title": "Restate Durable Execution",
+          "url": "https://docs.restate.dev/concepts/durable_execution"
+        }
+      ],
+      "tiers": [
+        {
+          "id": "diagram",
+          "label": "Invocation, Restate, and storage",
+          "z": 0,
+          "size": [
+            32,
+            13
+          ]
+        }
+      ],
+      "nodes": {
+        "rs-client": {
+          "label": "Client",
+          "kind": "client",
+          "tier": "diagram",
+          "x": 1,
+          "y": 6,
+          "realizes": [
+            "client"
+          ],
+          "description": "HTTP client.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-restate.md#§6"
+            }
+          ]
+        },
+        "rs-server": {
+          "label": "Restate Server nodes",
+          "kind": "service",
+          "tier": "diagram",
+          "x": 9,
+          "y": 6,
+          "realizes": [
+            "ingress",
+            "proc",
+            "log",
+            "state",
+            "admin"
+          ],
+          "description": "Runs worker, log-server, http-ingress, and admin roles and retains journals and state.",
+          "management": {
+            "type": "customer",
+            "scope": "Customer operates the host, process and configuration."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-restate.md#§6"
+            }
+          ]
+        },
+        "rs-meta": {
+          "label": "Nodes with the metadata-server role",
+          "kind": "db",
+          "tier": "diagram",
+          "x": 9,
+          "y": 11,
+          "realizes": [
+            "meta"
+          ],
+          "description": "Stores cluster configuration.",
+          "management": {
+            "type": "customer",
+            "scope": "Customer operates the host, process and configuration."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-restate.md#§6"
+            }
+          ]
+        },
+        "rs-svc": {
+          "label": "SDK service deployment",
+          "kind": "worker",
+          "tier": "diagram",
+          "x": 18,
+          "y": 2,
+          "realizes": [
+            "service"
+          ],
+          "description": "Handler with the SDK embedded.",
+          "management": {
+            "type": "customer",
+            "scope": "Customer operates the host, process and configuration."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-restate.md#§6"
+            }
+          ]
+        },
+        "rs-snap": {
+          "label": "S3-compatible storage",
+          "kind": "db",
+          "tier": "diagram",
+          "x": 18,
+          "y": 9,
+          "realizes": [
+            "snap"
+          ],
+          "description": "Snapshot storage. Shared file systems are out of scope.",
+          "management": {
+            "type": "customer",
+            "scope": "Customer operates the storage and access."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-restate.md#§6"
+            }
+          ]
+        },
+        "rs-ext": {
+          "label": "External APIs and databases",
+          "kind": "external",
+          "tier": "diagram",
+          "x": 26,
+          "y": 2,
+          "realizes": [
+            "ext"
+          ],
+          "description": "External side-effect destination.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-restate.md#§6"
+            }
+          ]
+        }
+      },
+      "links": [
+        {
+          "id": "rs-c",
+          "from": "rs-client",
+          "to": "rs-server",
+          "label": "Send an invocation",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-restate.md#§6"
+            }
+          ]
+        },
+        {
+          "id": "rs-inv",
+          "from": "rs-server",
+          "to": "rs-svc",
+          "label": "Request execution with the journal",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-restate.md#§6"
+            }
+          ]
+        },
+        {
+          "id": "rs-j",
+          "from": "rs-svc",
+          "to": "rs-server",
+          "label": "Record the step result",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-restate.md#§6"
+            }
+          ]
+        },
+        {
+          "id": "rs-x",
+          "from": "rs-svc",
+          "to": "rs-ext",
+          "label": "Perform the side effect",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-restate.md#§6"
+            }
+          ]
+        },
+        {
+          "id": "rs-s",
+          "from": "rs-server",
+          "to": "rs-snap",
+          "label": "Save a snapshot",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-restate.md#§6"
+            }
+          ]
+        },
+        {
+          "id": "rs-m",
+          "from": "rs-meta",
+          "to": "rs-server",
+          "label": "Provide configuration",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-restate.md#§6"
+            }
+          ]
+        }
+      ],
+      "groups": [
+        {
+          "kind": "datacenter",
+          "label": "Self-managed servers",
+          "provider": "onprem",
+          "tier": "diagram",
+          "nodes": [
+            "rs-server",
+            "rs-meta",
+            "rs-svc",
+            "rs-snap"
+          ]
+        }
+      ],
+      "layout2d": {
+        "tiers": [
+          {
+            "id": "diagram",
+            "label": "Invocation, Restate, and storage",
+            "z": 0,
+            "size": [
+              32,
+              13
+            ]
+          }
+        ],
+        "nodes": {
+          "rs-client": {
+            "tier": "diagram",
+            "x": 1,
+            "y": 6
+          },
+          "rs-server": {
+            "tier": "diagram",
+            "x": 9,
+            "y": 6
+          },
+          "rs-meta": {
+            "tier": "diagram",
+            "x": 9,
+            "y": 11
+          },
+          "rs-svc": {
+            "tier": "diagram",
+            "x": 18,
+            "y": 2
+          },
+          "rs-snap": {
+            "tier": "diagram",
+            "x": 18,
+            "y": 9
+          },
+          "rs-ext": {
+            "tier": "diagram",
+            "x": 26,
+            "y": 2
+          }
+        },
+        "groups": [
+          {
+            "kind": "datacenter",
+            "label": "Self-managed servers",
+            "provider": "onprem",
+            "tier": "diagram",
+            "nodes": [
+              "rs-server",
+              "rs-meta",
+              "rs-svc",
+              "rs-snap"
+            ]
+          }
+        ]
+      },
+      "layout3d": {
+        "tiers": [
+          {
+            "id": "clients",
+            "label": "Caller",
+            "z": 0,
+            "size": [
+              6,
+              13
+            ]
+          },
+          {
+            "id": "servers",
+            "label": "Restate, services, and storage",
+            "z": 0,
+            "origin": [
+              8,
+              0
+            ],
+            "size": [
+              20,
+              13
+            ]
+          },
+          {
+            "id": "outside",
+            "label": "External destination",
+            "z": 0,
+            "origin": [
+              30,
+              0
+            ],
+            "size": [
+              5,
+              13
+            ]
+          }
+        ],
+        "nodes": {
+          "rs-client": {
+            "tier": "clients",
+            "x": 3,
+            "y": 6
+          },
+          "rs-server": {
+            "tier": "servers",
+            "x": 2,
+            "y": 6
+          },
+          "rs-meta": {
+            "tier": "servers",
+            "x": 2,
+            "y": 11
+          },
+          "rs-svc": {
+            "tier": "servers",
+            "x": 11,
+            "y": 2
+          },
+          "rs-snap": {
+            "tier": "servers",
+            "x": 11,
+            "y": 9
+          },
+          "rs-ext": {
+            "tier": "outside",
+            "x": 2,
+            "y": 2
+          }
+        },
+        "groups": [
+          {
+            "kind": "datacenter",
+            "label": "Self-managed servers",
+            "provider": "onprem",
+            "tier": [
+              "servers"
+            ],
+            "nodes": [
+              "rs-server",
+              "rs-meta",
+              "rs-svc",
+              "rs-snap"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

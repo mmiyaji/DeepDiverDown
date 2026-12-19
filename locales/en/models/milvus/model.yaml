@@ -1,0 +1,1057 @@
+{
+  "name": "Milvus vector search and segments",
+  "description": "Shows how Milvus separates access, coordination, worker nodes, and storage, and how newly written data moves from growing to sealed segments for search.",
+  "reference": {
+    "objectives": [
+      "Review the four layers and the role of each node",
+      "Trace the lifecycle of growing and sealed segments",
+      "Review the roles of metadata, WAL, and object storage"
+    ],
+    "sources": [
+      {
+        "title": "Milvus architecture overview",
+        "url": "https://milvus.io/docs/architecture_overview.md"
+      },
+      {
+        "title": "Milvus in-memory index",
+        "url": "https://milvus.io/docs/index.md"
+      },
+      {
+        "title": "Milvus consistency level",
+        "url": "https://milvus.io/docs/consistency.md"
+      },
+      {
+        "title": "Install Milvus cluster with Milvus Operator",
+        "url": "https://milvus.io/docs/install_cluster-milvusoperator.md"
+      },
+      {
+        "title": "Milvus repository",
+        "url": "https://github.com/milvus-io/milvus"
+      },
+      {
+        "title": "Milvus release notes",
+        "url": "https://milvus.io/docs/release_notes.md"
+      },
+      {
+        "title": "Milvus Main Components (v2.5.x)",
+        "url": "https://milvus.io/docs/v2.5.x/main_components.md"
+      }
+    ]
+  },
+  "sources": [
+    "docs/reference-milvus.md"
+  ],
+  "evidence": [
+    {
+      "type": "doc",
+      "ref": "docs/reference-milvus.md#§1"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-milvus.md#§4"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-milvus.md#§6"
+    }
+  ],
+  "tiers": [
+    {
+      "id": "flow",
+      "label": "Access, control, worker, and storage",
+      "z": 0,
+      "size": [
+        34,
+        14
+      ]
+    }
+  ],
+  "nodes": {
+    "client": {
+      "label": "Client",
+      "kind": "client",
+      "tier": "flow",
+      "x": 1,
+      "y": 6,
+      "description": "Connects via SDK or REST and sends inserts, searches, and DDL.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-milvus.md#§2"
+        }
+      ]
+    },
+    "proxy": {
+      "label": "Proxy",
+      "kind": "service",
+      "tier": "flow",
+      "x": 7,
+      "y": 6,
+      "description": "Stateless node that clients connect to. Validates requests, aggregates partial results from each node, and returns them.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-milvus.md#§2"
+        }
+      ]
+    },
+    "coordinator": {
+      "label": "Coordinator",
+      "kind": "service",
+      "tier": "flow",
+      "x": 7,
+      "y": 1.5,
+      "description": "Control role with one active instance per cluster. Milvus 2.6 consolidated RootCoord, QueryCoord, and DataCoord into MixCoord. It handles DDL, DCL, TSO, streaming assignment, query topology, and segment management.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-milvus.md#§2"
+        }
+      ]
+    },
+    "meta": {
+      "label": "Metadata storage",
+      "kind": "db",
+      "tier": "flow",
+      "x": 14,
+      "y": 0.5,
+      "description": "Stores metadata snapshots and checkpoints and handles service registration and health checks. The documented implementation is etcd.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-milvus.md#§2"
+        }
+      ]
+    },
+    "streaming": {
+      "label": "Streaming node",
+      "kind": "service",
+      "tier": "flow",
+      "x": 14,
+      "y": 3.5,
+      "description": "Handles WAL writes and recovery per shard. It searches growing segments, delegates sealed-segment searches to QueryNode, and flushes growing data to object storage when sealing.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-milvus.md#§2"
+        }
+      ]
+    },
+    "query": {
+      "label": "Query node",
+      "kind": "service",
+      "tier": "flow",
+      "x": 14,
+      "y": 9,
+      "description": "Loads sealed historical data and indexes from object storage and answers searches on historical data.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-milvus.md#§3"
+        }
+      ]
+    },
+    "growing": {
+      "label": "Growing segment",
+      "kind": "db",
+      "tier": "flow",
+      "x": 21,
+      "y": 2,
+      "description": "Data that can be searched before sealing. The consistency level determines when writes become visible.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-milvus.md#§3"
+        }
+      ]
+    },
+    "wal": {
+      "label": "WAL (message storage)",
+      "kind": "db",
+      "tier": "flow",
+      "x": 21,
+      "y": 5.5,
+      "description": "Log that holds writes in order. Woodpecker, Pulsar, and Kafka are listed.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-milvus.md#§2"
+        }
+      ]
+    },
+    "data": {
+      "label": "Data node",
+      "kind": "service",
+      "tier": "flow",
+      "x": 21,
+      "y": 12,
+      "description": "Performs offline processing such as compaction and index building.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-milvus.md#§2"
+        }
+      ]
+    },
+    "objstore": {
+      "label": "Object storage",
+      "kind": "db",
+      "tier": "flow",
+      "x": 28,
+      "y": 8,
+      "description": "Stores sealed segment and index files. MinIO, AWS S3, and Azure Blob Storage are listed.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-milvus.md#§2"
+        }
+      ]
+    }
+  },
+  "links": [
+    {
+      "id": "c-proxy",
+      "from": "client",
+      "to": "proxy",
+      "label": "Send inserts and searches",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-milvus.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "proxy-coord",
+      "from": "proxy",
+      "to": "coordinator",
+      "label": "Request DDL",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-milvus.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "proxy-stream",
+      "from": "proxy",
+      "to": "streaming",
+      "label": "Pass writes and searches to StreamingNode",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-milvus.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "proxy-query",
+      "from": "streaming",
+      "to": "query",
+      "label": "Delegate sealed-segment search to QueryNode",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-milvus.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "coord-meta",
+      "from": "coordinator",
+      "to": "meta",
+      "label": "Store metadata",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-milvus.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "coord-stream",
+      "from": "coordinator",
+      "to": "streaming",
+      "label": "Assign shard ownership",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-milvus.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "coord-query",
+      "from": "coordinator",
+      "to": "query",
+      "label": "Instruct segment loading",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-milvus.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "coord-data",
+      "from": "coordinator",
+      "to": "data",
+      "label": "Instruct compaction and index building",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-milvus.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "stream-wal",
+      "from": "streaming",
+      "to": "wal",
+      "label": "Append writes to the log",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-milvus.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "stream-grow",
+      "from": "streaming",
+      "to": "growing",
+      "label": "Hold writes in the growing segment",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-milvus.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "stream-obj",
+      "from": "streaming",
+      "to": "objstore",
+      "label": "Store sealed segments",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-milvus.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "data-obj",
+      "from": "data",
+      "to": "objstore",
+      "label": "Store compaction and index results",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-milvus.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "obj-query",
+      "from": "objstore",
+      "to": "query",
+      "label": "Read back sealed segments and indexes",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-milvus.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "query-proxy",
+      "from": "query",
+      "to": "streaming",
+      "label": "Return partial results",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-milvus.md#§3"
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "insert-and-search",
+      "label": "Follow writes through growing and sealed segments, then search",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-milvus.md#§3"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "c-proxy",
+            "proxy-stream"
+          ],
+          "note": "The Proxy receives writes and passes them to the streaming node."
+        },
+        {
+          "links": [
+            "stream-wal",
+            "stream-grow"
+          ],
+          "note": "Data is appended to the log and kept in growing segments. Once visible, it can be searched before sealing."
+        },
+        {
+          "links": [
+            "stream-obj",
+            "data-obj"
+          ],
+          "note": "StreamingNode seals and persists the segment. DataNode compacts sealed segments and builds indexes."
+        },
+        {
+          "links": [
+            "proxy-stream",
+            "proxy-query",
+            "obj-query",
+            "query-proxy"
+          ],
+          "note": "QueryNode returns sealed-segment results to StreamingNode, which merges them with growing-segment results. The Proxy aggregates results across shards."
+        }
+      ]
+    }
+  ],
+  "requirements": [
+    {
+      "id": "MV-01",
+      "kind": "usecase",
+      "title": "Search data immediately after it is written",
+      "text": "Because the streaming node answers searches on growing segments, data is searchable even before it becomes sealed. When data becomes visible is determined by the consistency level.",
+      "links": [
+        "proxy-stream",
+        "stream-grow"
+      ],
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-milvus.md#§5"
+        }
+      ]
+    }
+  ],
+  "unknowns": [
+    {
+      "id": "UNK-01",
+      "text": "Writes pass from the Proxy to StreamingNode. Details such as the conditions for retrying an object storage flush are outside the scope of this diagram.",
+      "refs": [
+        "proxy",
+        "streaming"
+      ]
+    },
+    {
+      "id": "UNK-02",
+      "text": "Details of when and how the data node builds indexes, and how the query node loads them, are unverified. Handling of on-disk indexes such as DiskANN is also unverified.",
+      "refs": [
+        "data",
+        "query"
+      ]
+    },
+    {
+      "id": "UNK-03",
+      "text": "Details of the TSO mechanism and WAL-based durability are not described on the consistency level page and remain unverified.",
+      "refs": [
+        "coordinator",
+        "wal"
+      ]
+    },
+    {
+      "id": "UNK-04",
+      "text": "Milvus 2.6 introduced StreamingNode and Woodpecker and consolidated the former coordinators into MixCoord. WAL defaults and available options depend on the distribution method and release.",
+      "refs": [
+        "coordinator",
+        "streaming"
+      ]
+    }
+  ],
+  "gates": {
+    "maxDrift": 0,
+    "maxHigh": 0
+  },
+  "implementations": [
+    {
+      "id": "k8s-operator",
+      "label": "Cluster on self-managed Kubernetes (Milvus Operator)",
+      "description": "Example that uses Milvus Operator to deploy the components plus etcd and MinIO on a self-managed Kubernetes cluster, with Woodpecker as the message queue. A representative example based on the Operator sample configuration, not a real-world deployment case.",
+      "sources": [
+        {
+          "title": "Install Milvus cluster with Milvus Operator",
+          "url": "https://milvus.io/docs/install_cluster-milvusoperator.md"
+        },
+        {
+          "title": "Milvus architecture overview",
+          "url": "https://milvus.io/docs/architecture_overview.md"
+        }
+      ],
+      "tiers": [
+        {
+          "id": "diagram",
+          "label": "Client, Milvus, and storage",
+          "z": 0,
+          "size": [
+            34,
+            14
+          ]
+        }
+      ],
+      "nodes": {
+        "mv-client": {
+          "label": "Client",
+          "kind": "client",
+          "tier": "diagram",
+          "x": 1,
+          "y": 6,
+          "realizes": [
+            "client"
+          ],
+          "description": "SDK such as pymilvus.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-milvus.md#§7"
+            }
+          ]
+        },
+        "mv-proxy": {
+          "svc": "oss:milvus",
+          "label": "Milvus Proxy（Pod）",
+          "kind": "service",
+          "tier": "diagram",
+          "x": 8,
+          "y": 6,
+          "realizes": [
+            "proxy"
+          ],
+          "description": "Runs as a Pod on Kubernetes and serves as the client connection point.",
+          "management": {
+            "type": "customer",
+            "scope": "Customer operates the Kubernetes cluster, Milvus Pods, dependencies and configuration."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-milvus.md#§7"
+            }
+          ]
+        },
+        "mv-coord": {
+          "label": "Mix Coordinator（Pod）",
+          "kind": "service",
+          "tier": "diagram",
+          "x": 8,
+          "y": 2,
+          "realizes": [
+            "coordinator"
+          ],
+          "description": "Configuration in the Operator sample that combines the coordinators into a single Pod.",
+          "management": {
+            "type": "customer",
+            "scope": "Customer operates the Kubernetes cluster, Milvus Pods, dependencies and configuration."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-milvus.md#§7"
+            }
+          ]
+        },
+        "mv-etcd": {
+          "label": "etcd",
+          "kind": "db",
+          "tier": "diagram",
+          "x": 15,
+          "y": 0.5,
+          "realizes": [
+            "meta"
+          ],
+          "description": "Meta storage that the Operator deploys in the same cluster.",
+          "management": {
+            "type": "customer",
+            "scope": "Customer operates the Kubernetes cluster, Milvus Pods, dependencies and configuration."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-milvus.md#§7"
+            }
+          ]
+        },
+        "mv-stream": {
+          "label": "Streaming Node（Pod）",
+          "kind": "service",
+          "tier": "diagram",
+          "x": 15,
+          "y": 3.5,
+          "realizes": [
+            "streaming",
+            "growing"
+          ],
+          "description": "Handles shard writes and growing segments.",
+          "management": {
+            "type": "customer",
+            "scope": "Customer operates the Kubernetes cluster, Milvus Pods, dependencies and configuration."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-milvus.md#§7"
+            }
+          ]
+        },
+        "mv-query": {
+          "label": "Query Node（Pod）",
+          "kind": "service",
+          "tier": "diagram",
+          "x": 15,
+          "y": 9,
+          "realizes": [
+            "query"
+          ],
+          "description": "Loads sealed segments and indexes and performs searches.",
+          "management": {
+            "type": "customer",
+            "scope": "Customer operates the Kubernetes cluster, Milvus Pods, dependencies and configuration."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-milvus.md#§7"
+            }
+          ]
+        },
+        "mv-woodpecker": {
+          "label": "Woodpecker",
+          "kind": "service",
+          "tier": "diagram",
+          "x": 22,
+          "y": 5.5,
+          "realizes": [
+            "wal"
+          ],
+          "description": "WAL selected for this cluster sample. Woodpecker writes to MinIO in its object storage configuration.",
+          "management": {
+            "type": "customer",
+            "scope": "Customer operates the Kubernetes cluster, Milvus Pods, dependencies and configuration."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-milvus.md#§7"
+            }
+          ]
+        },
+        "mv-data": {
+          "label": "Data Node（Pod）",
+          "kind": "service",
+          "tier": "diagram",
+          "x": 22,
+          "y": 12,
+          "realizes": [
+            "data"
+          ],
+          "description": "Performs compaction and index building.",
+          "management": {
+            "type": "customer",
+            "scope": "Customer operates the Kubernetes cluster, Milvus Pods, dependencies and configuration."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-milvus.md#§7"
+            }
+          ]
+        },
+        "mv-minio": {
+          "label": "MinIO",
+          "kind": "db",
+          "tier": "diagram",
+          "x": 29,
+          "y": 8,
+          "realizes": [
+            "objstore"
+          ],
+          "description": "Object storage deployed by the Operator. Can be replaced with S3 or similar.",
+          "management": {
+            "type": "customer",
+            "scope": "Customer operates the Kubernetes cluster, Milvus Pods, dependencies and configuration."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-milvus.md#§7"
+            }
+          ]
+        }
+      },
+      "links": [
+        {
+          "id": "mv-req",
+          "from": "mv-client",
+          "to": "mv-proxy",
+          "label": "Send inserts and searches",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-milvus.md#§7"
+            }
+          ]
+        },
+        {
+          "id": "mv-ddl",
+          "from": "mv-proxy",
+          "to": "mv-coord",
+          "label": "Request DDL",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-milvus.md#§7"
+            }
+          ]
+        },
+        {
+          "id": "mv-write",
+          "from": "mv-proxy",
+          "to": "mv-stream",
+          "label": "Pass writes and searches to StreamingNode",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-milvus.md#§7"
+            }
+          ]
+        },
+        {
+          "id": "mv-search",
+          "from": "mv-stream",
+          "to": "mv-query",
+          "label": "Delegate sealed-segment search to QueryNode",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-milvus.md#§7"
+            }
+          ]
+        },
+        {
+          "id": "mv-meta",
+          "from": "mv-coord",
+          "to": "mv-etcd",
+          "label": "Store metadata",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-milvus.md#§7"
+            }
+          ]
+        },
+        {
+          "id": "mv-assign",
+          "from": "mv-coord",
+          "to": "mv-stream",
+          "label": "Assign shard ownership",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-milvus.md#§7"
+            }
+          ]
+        },
+        {
+          "id": "mv-load",
+          "from": "mv-coord",
+          "to": "mv-query",
+          "label": "Instruct segment loading",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-milvus.md#§7"
+            }
+          ]
+        },
+        {
+          "id": "mv-compact",
+          "from": "mv-coord",
+          "to": "mv-data",
+          "label": "Instruct compaction and index building",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-milvus.md#§7"
+            }
+          ]
+        },
+        {
+          "id": "mv-log",
+          "from": "mv-stream",
+          "to": "mv-woodpecker",
+          "label": "Append writes to the log",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-milvus.md#§7"
+            }
+          ]
+        },
+        {
+          "id": "mv-wal-store",
+          "from": "mv-woodpecker",
+          "to": "mv-minio",
+          "label": "Store logs in object storage",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-milvus.md#§7"
+            }
+          ]
+        },
+        {
+          "id": "mv-seal",
+          "from": "mv-stream",
+          "to": "mv-minio",
+          "label": "Store sealed segments",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-milvus.md#§7"
+            }
+          ]
+        },
+        {
+          "id": "mv-index",
+          "from": "mv-data",
+          "to": "mv-minio",
+          "label": "Store compaction and index results",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-milvus.md#§7"
+            }
+          ]
+        },
+        {
+          "id": "mv-read",
+          "from": "mv-minio",
+          "to": "mv-query",
+          "label": "Read back sealed segments and indexes",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-milvus.md#§7"
+            }
+          ]
+        },
+        {
+          "id": "mv-result",
+          "from": "mv-query",
+          "to": "mv-stream",
+          "label": "Return partial results",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-milvus.md#§7"
+            }
+          ]
+        }
+      ],
+      "groups": [
+        {
+          "kind": "datacenter",
+          "label": "Self-managed servers (Kubernetes cluster)",
+          "provider": "onprem",
+          "tier": "diagram",
+          "nodes": [
+            "mv-proxy",
+            "mv-coord",
+            "mv-etcd",
+            "mv-stream",
+            "mv-query",
+            "mv-woodpecker",
+            "mv-data",
+            "mv-minio"
+          ]
+        }
+      ],
+      "layout2d": {
+        "tiers": [
+          {
+            "id": "diagram",
+            "label": "Client, Milvus, and storage",
+            "z": 0,
+            "size": [
+              34,
+              14
+            ]
+          }
+        ],
+        "nodes": {
+          "mv-client": {
+            "tier": "diagram",
+            "x": 1,
+            "y": 6
+          },
+          "mv-proxy": {
+            "tier": "diagram",
+            "x": 8,
+            "y": 6
+          },
+          "mv-coord": {
+            "tier": "diagram",
+            "x": 8,
+            "y": 2
+          },
+          "mv-etcd": {
+            "tier": "diagram",
+            "x": 15,
+            "y": 0.5
+          },
+          "mv-stream": {
+            "tier": "diagram",
+            "x": 15,
+            "y": 3.5
+          },
+          "mv-query": {
+            "tier": "diagram",
+            "x": 15,
+            "y": 9
+          },
+          "mv-woodpecker": {
+            "tier": "diagram",
+            "x": 22,
+            "y": 5.5
+          },
+          "mv-data": {
+            "tier": "diagram",
+            "x": 22,
+            "y": 12
+          },
+          "mv-minio": {
+            "tier": "diagram",
+            "x": 29,
+            "y": 8
+          }
+        },
+        "groups": [
+          {
+            "kind": "datacenter",
+            "label": "Self-managed servers (Kubernetes cluster)",
+            "provider": "onprem",
+            "tier": "diagram",
+            "nodes": [
+              "mv-proxy",
+              "mv-coord",
+              "mv-etcd",
+              "mv-stream",
+              "mv-query",
+              "mv-woodpecker",
+              "mv-data",
+              "mv-minio"
+            ]
+          }
+        ]
+      },
+      "layout3d": {
+        "tiers": [
+          {
+            "id": "clients",
+            "label": "Client",
+            "z": 0,
+            "size": [
+              6,
+              14
+            ]
+          },
+          {
+            "id": "servers",
+            "label": "Milvus and storage",
+            "z": 0,
+            "origin": [
+              8,
+              0
+            ],
+            "size": [
+              32,
+              14
+            ]
+          }
+        ],
+        "nodes": {
+          "mv-client": {
+            "tier": "clients",
+            "x": 3,
+            "y": 6
+          },
+          "mv-proxy": {
+            "tier": "servers",
+            "x": 3,
+            "y": 6
+          },
+          "mv-coord": {
+            "tier": "servers",
+            "x": 3,
+            "y": 2
+          },
+          "mv-etcd": {
+            "tier": "servers",
+            "x": 10,
+            "y": 0.5
+          },
+          "mv-stream": {
+            "tier": "servers",
+            "x": 10,
+            "y": 3.5
+          },
+          "mv-query": {
+            "tier": "servers",
+            "x": 10,
+            "y": 9
+          },
+          "mv-woodpecker": {
+            "tier": "servers",
+            "x": 17,
+            "y": 5.5
+          },
+          "mv-data": {
+            "tier": "servers",
+            "x": 17,
+            "y": 12
+          },
+          "mv-minio": {
+            "tier": "servers",
+            "x": 24,
+            "y": 8
+          }
+        },
+        "groups": [
+          {
+            "kind": "datacenter",
+            "label": "Self-managed servers (Kubernetes cluster)",
+            "provider": "onprem",
+            "tier": [
+              "servers"
+            ],
+            "nodes": [
+              "mv-proxy",
+              "mv-coord",
+              "mv-etcd",
+              "mv-stream",
+              "mv-query",
+              "mv-woodpecker",
+              "mv-data",
+              "mv-minio"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,1197 @@
+{
+  "name": "RisingWave: incremental materialized view maintenance",
+  "description": "Trace how CREATE MATERIALIZED VIEW becomes fragments and actors and incrementally maintains results from input changes after backfill.",
+  "reference": {
+    "objectives": [
+      "Distinguish which of sources, tables, and materialized views hold state.",
+      "Follow SQL as it becomes fragments and actors, then is scheduled by Meta.",
+      "Explain backfill, incremental maintenance, and time-based cleanup using watermarks and temporal filters."
+    ],
+    "sources": [
+      {
+        "title": "RisingWave · CREATE MATERIALIZED VIEW",
+        "url": "https://docs.risingwave.com/sql/commands/sql-create-mv"
+      },
+      {
+        "title": "RisingWave · Key concepts",
+        "url": "https://docs.risingwave.com/reference/key-concepts"
+      },
+      {
+        "title": "RisingWave · Architecture",
+        "url": "https://docs.risingwave.com/get-started/architecture"
+      },
+      {
+        "title": "RisingWave · Source, Table, MV, and Sink",
+        "url": "https://docs.risingwave.com/get-started/source-table-mv-sink"
+      },
+      {
+        "title": "RisingWave · CREATE SOURCE vs CREATE TABLE",
+        "url": "https://docs.risingwave.com/ingestion/create-source-vs-create-table"
+      },
+      {
+        "title": "RisingWave · Watermarks",
+        "url": "https://docs.risingwave.com/processing/watermarks"
+      },
+      {
+        "title": "RisingWave · Temporal filters",
+        "url": "https://docs.risingwave.com/processing/sql/temporal-filters"
+      },
+      {
+        "title": "RisingWave · Specific bottlenecks (compaction)",
+        "url": "https://docs.risingwave.com/performance/specific-bottlenecks"
+      }
+    ]
+  },
+  "sources": [
+    "docs/reference-risingwave-incremental-mv.md"
+  ],
+  "evidence": [
+    {
+      "type": "doc",
+      "ref": "docs/reference-risingwave-incremental-mv.md#§1"
+    }
+  ],
+  "tiers": [
+    {
+      "id": "flow",
+      "label": "How a view is created and maintained",
+      "z": 0,
+      "size": [
+        26,
+        10
+      ]
+    }
+  ],
+  "nodes": {
+    "reader": {
+      "label": "SQL client",
+      "kind": "client",
+      "tier": "flow",
+      "x": 0,
+      "y": 1.5,
+      "replicas": 2,
+      "description": "Send CREATE MATERIALIZED VIEW, then use SELECT to read the latest results.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-risingwave-incremental-mv.md#§2"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-risingwave-incremental-mv.md#§3"
+        }
+      ]
+    },
+    "planner": {
+      "label": "Frontend (planning and fragmentation)",
+      "kind": "service",
+      "tier": "flow",
+      "x": 5.5,
+      "y": 1.5,
+      "parallel": "N",
+      "description": "Parses and optimizes the query, then sends the fragmented plan to Meta.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-risingwave-incremental-mv.md#§3"
+        }
+      ]
+    },
+    "sched": {
+      "label": "Meta (actor placement)",
+      "kind": "scheduler",
+      "tier": "flow",
+      "x": 11.5,
+      "y": 1.5,
+      "replicas": 2,
+      "description": "Assigns actors to streaming nodes, moving from historical backfill to incremental processing.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-risingwave-incremental-mv.md#§3"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-risingwave-incremental-mv.md#§4"
+        }
+      ]
+    },
+    "upstream": {
+      "label": "Upstream tables and sources",
+      "kind": "db",
+      "tier": "flow",
+      "x": 0,
+      "y": 5,
+      "description": "Tables hold data in RisingWave. Sources do not store it and rely on external retention.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-risingwave-incremental-mv.md#§2"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-risingwave-incremental-mv.md#§5"
+        }
+      ]
+    },
+    "backfill": {
+      "label": "Backfill",
+      "kind": "worker",
+      "tier": "flow",
+      "x": 6,
+      "y": 5,
+      "parallel": "N",
+      "description": "Ingests the existing data available at creation time. Snapshot backfill is enabled by default and improves isolation from streaming.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-risingwave-incremental-mv.md#§4"
+        }
+      ]
+    },
+    "actors": {
+      "label": "Actor (operator pipeline)",
+      "kind": "worker",
+      "tier": "flow",
+      "x": 12,
+      "y": 5,
+      "parallel": "N",
+      "description": "Runs a fragment in parallel, updating aggregates and joins on changes and sending deltas downstream.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-risingwave-incremental-mv.md#§3"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-risingwave-incremental-mv.md#§5"
+        }
+      ]
+    },
+    "state": {
+      "label": "Operator state",
+      "kind": "db",
+      "tier": "flow",
+      "x": 18,
+      "y": 5,
+      "description": "Hash aggregate and join state, cached in memory with a durable copy in Hummock.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-risingwave-incremental-mv.md#§5"
+        }
+      ]
+    },
+    "mv": {
+      "label": "Materialized view",
+      "kind": "table",
+      "tier": "flow",
+      "x": 18,
+      "y": 1.5,
+      "description": "Stores results inside RisingWave. SELECT reads the precomputed results.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-risingwave-incremental-mv.md#§2"
+        }
+      ]
+    },
+    "expire": {
+      "label": "Watermark / Temporal Filter",
+      "kind": "policy",
+      "tier": "flow",
+      "x": 12,
+      "y": 8.5,
+      "description": "Watermark-based table TTL cleans up state without retracting downstream results. A temporal filter sends retractions downstream for expired rows.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-risingwave-incremental-mv.md#§6"
+        }
+      ]
+    }
+  },
+  "links": [
+    {
+      "id": "create",
+      "from": "reader",
+      "to": "planner",
+      "label": "CREATE MATERIALIZED VIEW",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-risingwave-incremental-mv.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "submit",
+      "from": "planner",
+      "to": "sched",
+      "label": "Send the fragmented plan",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-risingwave-incremental-mv.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "place",
+      "from": "sched",
+      "to": "actors",
+      "label": "Assign actors",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-risingwave-incremental-mv.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "snapshot",
+      "from": "upstream",
+      "to": "backfill",
+      "label": "Read existing data",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-risingwave-incremental-mv.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "replay",
+      "from": "backfill",
+      "to": "actors",
+      "label": "Stream historical data",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-risingwave-incremental-mv.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "changes",
+      "from": "upstream",
+      "to": "actors",
+      "label": "Send inserts, updates, and deletes",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-risingwave-incremental-mv.md#§2"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-risingwave-incremental-mv.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "rw-state",
+      "from": "actors",
+      "to": "state",
+      "label": "Read and write state",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-risingwave-incremental-mv.md#§5"
+        }
+      ]
+    },
+    {
+      "id": "apply",
+      "from": "actors",
+      "to": "mv",
+      "label": "Apply changes",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-risingwave-incremental-mv.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "trim",
+      "from": "expire",
+      "to": "state",
+      "label": "Remove expired entries",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-risingwave-incremental-mv.md#§6"
+        }
+      ]
+    },
+    {
+      "id": "select",
+      "from": "mv",
+      "to": "reader",
+      "label": "Return the latest results",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-risingwave-incremental-mv.md#§2"
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "incremental",
+      "label": "From view creation to incremental maintenance",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-risingwave-incremental-mv.md#§2"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-risingwave-incremental-mv.md#§3"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-risingwave-incremental-mv.md#§4"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "create",
+            "submit"
+          ],
+          "note": "The frontend breaks the plan into fragments and sends them to Meta."
+        },
+        {
+          "links": [
+            "place"
+          ],
+          "note": "Meta places actors on streaming nodes."
+        },
+        {
+          "links": [
+            "snapshot",
+            "replay"
+          ],
+          "note": "Start by backfilling existing upstream data."
+        },
+        {
+          "links": [
+            "changes",
+            "rw-state",
+            "apply"
+          ],
+          "note": "Then stream changes as deltas, updating state and results."
+        },
+        {
+          "links": [
+            "trim"
+          ],
+          "note": "Remove expired state as time advances."
+        },
+        {
+          "links": [
+            "select"
+          ],
+          "note": "SELECT returns updated results."
+        }
+      ]
+    }
+  ],
+  "unknowns": [
+    {
+      "id": "UNK-01",
+      "text": "A cascading materialized view is maintained incrementally using an existing materialized view as input. Client-visible update latency and internal propagation of changes were not tested in this example.",
+      "refs": [
+        "actors"
+      ]
+    },
+    {
+      "id": "UNK-02",
+      "text": "The sources did not describe operator state layout, including keys and state tables, or the internal representation of changes.",
+      "refs": [
+        "state"
+      ]
+    },
+    {
+      "id": "UNK-03",
+      "text": "The documentation does not specify node counts, node sizes, or version compatibility for this example.",
+      "refs": [
+        "actors"
+      ]
+    }
+  ],
+  "gates": {
+    "maxDrift": 0,
+    "maxHigh": 6
+  },
+  "implementations": [
+    {
+      "id": "aws-eks",
+      "label": "RisingWave on EKS with S3 and RDS for PostgreSQL",
+      "description": "An example that deploys RisingWave Frontend, Meta, Compute, and Compactor pods to EKS EC2 nodes, with S3 as the state store and RDS for PostgreSQL as the metadata store.",
+      "sources": [
+        {
+          "title": "RisingWave · CREATE MATERIALIZED VIEW",
+          "url": "https://docs.risingwave.com/sql/commands/sql-create-mv"
+        },
+        {
+          "title": "RisingWave · Architecture",
+          "url": "https://docs.risingwave.com/get-started/architecture"
+        },
+        {
+          "title": "RisingWave · Source, Table, MV, and Sink",
+          "url": "https://docs.risingwave.com/get-started/source-table-mv-sink"
+        },
+        {
+          "title": "RisingWave · Deploy on Kubernetes",
+          "url": "https://docs.risingwave.com/deploy/risingwave-kubernetes"
+        },
+        {
+          "title": "RisingWave · Hardware requirements",
+          "url": "https://docs.risingwave.com/deploy/hardware-requirements"
+        },
+        {
+          "title": "Amazon EKS managed node groups",
+          "url": "https://docs.aws.amazon.com/eks/latest/userguide/managed-node-groups.html"
+        },
+        {
+          "title": "IAM roles for service accounts",
+          "url": "https://docs.aws.amazon.com/eks/latest/userguide/iam-roles-for-service-accounts.html"
+        },
+        {
+          "title": "Amazon RDS for PostgreSQL",
+          "url": "https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/CHAP_PostgreSQL.html"
+        }
+      ],
+      "tiers": [
+        {
+          "id": "entry",
+          "label": "Users and external systems",
+          "kind": "origin",
+          "z": 2,
+          "size": [
+            18,
+            3
+          ]
+        },
+        {
+          "id": "control-plane",
+          "label": "AWS management and authentication",
+          "z": 1,
+          "size": [
+            18,
+            3
+          ]
+        },
+        {
+          "id": "processing",
+          "label": "RisingWave on EKS",
+          "z": 0,
+          "size": [
+            18,
+            3
+          ]
+        },
+        {
+          "id": "storage",
+          "label": "State and metadata storage",
+          "z": -1,
+          "size": [
+            18,
+            3
+          ]
+        }
+      ],
+      "nodes": {
+        "rw-aws-client": {
+          "label": "SQL client such as psql",
+          "kind": "client",
+          "tier": "entry",
+          "x": 1,
+          "y": 1.5,
+          "realizes": [
+            "reader"
+          ],
+          "description": "Send CREATE MATERIALIZED VIEW and SELECT.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-risingwave-incremental-mv.md#§7"
+            }
+          ]
+        },
+        "rw-aws-eks": {
+          "label": "Amazon EKS / Kubernetes API",
+          "svc": "eks",
+          "kind": "service",
+          "tier": "control-plane",
+          "x": 3,
+          "y": 1.5,
+          "description": "Kubernetes control plane. Manages RisingWave Operator custom resources and pod placement.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the control plane; the customer uses the Kubernetes API and manages the Operator and cluster configuration."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-risingwave-incremental-mv.md#§7"
+            }
+          ]
+        },
+        "rw-aws-iam": {
+          "label": "IAM role for the service account",
+          "svc": "iam",
+          "kind": "policy",
+          "tier": "control-plane",
+          "x": 9,
+          "y": 1.5,
+          "description": "Permissions for accessing S3 using the state store’s useServiceAccount option. The required permission list was not verified in the documentation.",
+          "management": {
+            "type": "customer",
+            "scope": "The customer configures service accounts and IAM roles and policies."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-risingwave-incremental-mv.md#§7"
+            }
+          ]
+        },
+        "rw-aws-ec2": {
+          "label": "EC2 / EKS node group",
+          "svc": "ec2",
+          "kind": "host",
+          "tier": "processing",
+          "x": 15,
+          "y": 1.5,
+          "description": "EC2 instances in a managed node group run the RisingWave pods.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the EC2 infrastructure; the customer manages the node group, node count, and updates."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-risingwave-incremental-mv.md#§7"
+            }
+          ]
+        },
+        "rw-aws-frontend": {
+          "label": "Frontend Pod",
+          "kind": "service",
+          "tier": "processing",
+          "x": 1,
+          "y": 1.5,
+          "parallel": "N",
+          "realizes": [
+            "planner"
+          ],
+          "description": "Plans and fragments queries. Accepts SELECT from the client and returns results.",
+          "management": {
+            "type": "customer",
+            "scope": "The customer manages RisingWave placement, configuration, capacity, and updates."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-risingwave-incremental-mv.md#§7"
+            }
+          ]
+        },
+        "rw-aws-meta": {
+          "label": "Meta Pod",
+          "kind": "service",
+          "tier": "processing",
+          "x": 5,
+          "y": 1.5,
+          "realizes": [
+            "sched"
+          ],
+          "description": "Manages actor placement and backfill progress.",
+          "management": {
+            "type": "customer",
+            "scope": "The customer manages RisingWave placement, configuration, capacity, and updates."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-risingwave-incremental-mv.md#§7"
+            }
+          ]
+        },
+        "rw-aws-compute": {
+          "label": "Compute Pod",
+          "kind": "worker",
+          "tier": "processing",
+          "x": 9,
+          "y": 1.5,
+          "parallel": "N",
+          "realizes": [
+            "backfill",
+            "actors",
+            "expire"
+          ],
+          "description": "Runs backfill, actors, and time-based state cleanup.",
+          "management": {
+            "type": "customer",
+            "scope": "The customer manages RisingWave placement, configuration, capacity, and updates."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-risingwave-incremental-mv.md#§7"
+            }
+          ]
+        },
+        "rw-aws-compactor": {
+          "label": "Compactor Pod",
+          "kind": "worker",
+          "tier": "processing",
+          "x": 13,
+          "y": 1.5,
+          "parallel": "N",
+          "description": "Compacts state SSTs, as shown in the next diagram.",
+          "management": {
+            "type": "customer",
+            "scope": "The customer manages RisingWave placement, configuration, capacity, and updates."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-risingwave-incremental-mv.md#§7"
+            }
+          ]
+        },
+        "rw-aws-s3": {
+          "label": "Amazon S3 (Hummock state store)",
+          "svc": "s3",
+          "kind": "db",
+          "tier": "storage",
+          "x": 9,
+          "y": 1.5,
+          "realizes": [
+            "state",
+            "mv",
+            "upstream"
+          ],
+          "description": "Stores durable copies of state and view data.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the S3 infrastructure; the customer manages the bucket, permissions, and data."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-risingwave-incremental-mv.md#§7"
+            }
+          ]
+        },
+        "rw-aws-rds": {
+          "label": "RDS for PostgreSQL（meta store）",
+          "svc": "rds",
+          "kind": "db",
+          "tier": "storage",
+          "x": 3,
+          "y": 1.5,
+          "description": "Upstream table rows live in Hummock, not RDS. This component is the metadata store in the example.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the database infrastructure; the customer manages schemas, connections, and backup settings."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-risingwave-incremental-mv.md#§7"
+            }
+          ]
+        }
+      },
+      "links": [
+        {
+          "id": "rw-aws-select",
+          "from": "rw-aws-client",
+          "to": "rw-aws-frontend",
+          "label": "Send SELECT",
+          "realizes": [
+            "select"
+          ],
+          "replace": true,
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-risingwave-incremental-mv.md#§7"
+            }
+          ]
+        },
+        {
+          "id": "rw-aws-select-result",
+          "from": "rw-aws-frontend",
+          "to": "rw-aws-client",
+          "label": "Return the latest results",
+          "realizes": [
+            "select"
+          ],
+          "replace": true,
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-risingwave-incremental-mv.md#§7"
+            }
+          ]
+        },
+        {
+          "id": "rw-aws-eks-ec2",
+          "from": "rw-aws-eks",
+          "to": "rw-aws-ec2",
+          "label": "Place pods on the node group",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-risingwave-incremental-mv.md#§7"
+            }
+          ]
+        },
+        {
+          "id": "rw-aws-ec2-fe",
+          "from": "rw-aws-ec2",
+          "to": "rw-aws-frontend",
+          "label": "Run Pod",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-risingwave-incremental-mv.md#§7"
+            }
+          ]
+        },
+        {
+          "id": "rw-aws-ec2-meta",
+          "from": "rw-aws-ec2",
+          "to": "rw-aws-meta",
+          "label": "Run Pod",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-risingwave-incremental-mv.md#§7"
+            }
+          ]
+        },
+        {
+          "id": "rw-aws-ec2-cn",
+          "from": "rw-aws-ec2",
+          "to": "rw-aws-compute",
+          "label": "Run Pod",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-risingwave-incremental-mv.md#§7"
+            }
+          ]
+        },
+        {
+          "id": "rw-aws-ec2-cp",
+          "from": "rw-aws-ec2",
+          "to": "rw-aws-compactor",
+          "label": "Run Pod",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-risingwave-incremental-mv.md#§7"
+            }
+          ]
+        },
+        {
+          "id": "rw-aws-iam-cn",
+          "from": "rw-aws-iam",
+          "to": "rw-aws-compute",
+          "label": "Grant S3 access",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-risingwave-incremental-mv.md#§7"
+            }
+          ]
+        },
+        {
+          "id": "rw-aws-iam-cp",
+          "from": "rw-aws-iam",
+          "to": "rw-aws-compactor",
+          "label": "Grant S3 access",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-risingwave-incremental-mv.md#§7"
+            }
+          ]
+        },
+        {
+          "id": "rw-aws-meta-rds",
+          "from": "rw-aws-meta",
+          "to": "rw-aws-rds",
+          "label": "Store metadata",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-risingwave-incremental-mv.md#§7"
+            }
+          ]
+        }
+      ],
+      "groups": [
+        {
+          "kind": "cloud",
+          "label": "AWS account",
+          "provider": "aws",
+          "tier": [
+            "control-plane",
+            "processing",
+            "storage"
+          ],
+          "nodes": [
+            "rw-aws-eks",
+            "rw-aws-iam",
+            "rw-aws-ec2",
+            "rw-aws-frontend",
+            "rw-aws-meta",
+            "rw-aws-compute",
+            "rw-aws-compactor",
+            "rw-aws-s3",
+            "rw-aws-rds"
+          ]
+        },
+        {
+          "kind": "cluster",
+          "label": "EKS cluster / RisingWave",
+          "tier": [
+            "processing"
+          ],
+          "nodes": [
+            "rw-aws-frontend",
+            "rw-aws-meta",
+            "rw-aws-compute",
+            "rw-aws-compactor",
+            "rw-aws-ec2"
+          ]
+        }
+      ],
+      "layout2d": {
+        "tiers": [
+          {
+            "id": "diagram",
+            "label": "RisingWave on AWS",
+            "z": 0,
+            "size": [
+              26,
+              13.5
+            ]
+          }
+        ],
+        "nodes": {
+          "rw-aws-client": {
+            "tier": "diagram",
+            "x": 1,
+            "y": 2
+          },
+          "rw-aws-eks": {
+            "tier": "diagram",
+            "x": 4.5,
+            "y": 2
+          },
+          "rw-aws-iam": {
+            "tier": "diagram",
+            "x": 4.5,
+            "y": 6.5
+          },
+          "rw-aws-ec2": {
+            "tier": "diagram",
+            "x": 13,
+            "y": 2
+          },
+          "rw-aws-frontend": {
+            "tier": "diagram",
+            "x": 8,
+            "y": 6.5
+          },
+          "rw-aws-meta": {
+            "tier": "diagram",
+            "x": 11,
+            "y": 6.5
+          },
+          "rw-aws-compute": {
+            "tier": "diagram",
+            "x": 14,
+            "y": 6.5
+          },
+          "rw-aws-compactor": {
+            "tier": "diagram",
+            "x": 17.5,
+            "y": 6.5
+          },
+          "rw-aws-s3": {
+            "tier": "diagram",
+            "x": 15,
+            "y": 11
+          },
+          "rw-aws-rds": {
+            "tier": "diagram",
+            "x": 9,
+            "y": 11
+          }
+        },
+        "groups": [
+          {
+            "kind": "cloud",
+            "label": "AWS account",
+            "provider": "aws",
+            "tier": [
+              "diagram"
+            ],
+            "x0": 2.8,
+            "y0": -0.3,
+            "x1": 22.3,
+            "y1": 12.8,
+            "nodes": [
+              "rw-aws-eks",
+              "rw-aws-iam",
+              "rw-aws-ec2",
+              "rw-aws-frontend",
+              "rw-aws-meta",
+              "rw-aws-compute",
+              "rw-aws-compactor",
+              "rw-aws-s3",
+              "rw-aws-rds"
+            ]
+          },
+          {
+            "kind": "vpc",
+            "label": "Customer VPC for EKS workers",
+            "provider": "aws",
+            "tier": [
+              "diagram"
+            ],
+            "x0": 6.8,
+            "y0": 0.7,
+            "x1": 20.5,
+            "y1": 8.8,
+            "nodes": [
+              "rw-aws-frontend",
+              "rw-aws-meta",
+              "rw-aws-compute",
+              "rw-aws-compactor",
+              "rw-aws-ec2"
+            ]
+          },
+          {
+            "kind": "cluster",
+            "label": "EKS cluster (worker side)",
+            "provider": "k8s",
+            "tier": [
+              "diagram"
+            ],
+            "x0": 6.8,
+            "y0": 0.7,
+            "x1": 20.5,
+            "y1": 8.8,
+            "nodes": [
+              "rw-aws-frontend",
+              "rw-aws-meta",
+              "rw-aws-compute",
+              "rw-aws-compactor",
+              "rw-aws-ec2"
+            ]
+          },
+          {
+            "kind": "namespace",
+            "label": "RisingWave namespace",
+            "provider": "k8s",
+            "tier": [
+              "diagram"
+            ],
+            "x0": 6.8,
+            "y0": 4.7,
+            "x1": 20.5,
+            "y1": 8.8,
+            "nodes": [
+              "rw-aws-frontend",
+              "rw-aws-meta",
+              "rw-aws-compute",
+              "rw-aws-compactor"
+            ]
+          }
+        ]
+      },
+      "layout3d": {
+        "tiers": [
+          {
+            "id": "ingress",
+            "label": "Users",
+            "kind": "origin",
+            "z": 0,
+            "origin": [
+              -6,
+              0
+            ],
+            "size": [
+              4,
+              7
+            ]
+          },
+          {
+            "id": "workers",
+            "label": "EKS compute nodes",
+            "z": 0,
+            "size": [
+              16,
+              7
+            ]
+          },
+          {
+            "id": "pods",
+            "label": "RisingWave pods",
+            "z": 1,
+            "size": [
+              16,
+              7
+            ]
+          },
+          {
+            "id": "services",
+            "label": "AWS managed services",
+            "z": 0,
+            "origin": [
+              19,
+              0
+            ],
+            "size": [
+              13,
+              7
+            ]
+          }
+        ],
+        "nodes": {
+          "rw-aws-client": {
+            "tier": "ingress",
+            "x": 1.5,
+            "y": 1.5
+          },
+          "rw-aws-eks": {
+            "tier": "services",
+            "x": 3,
+            "y": 1.5
+          },
+          "rw-aws-iam": {
+            "tier": "services",
+            "x": 9.5,
+            "y": 1.5
+          },
+          "rw-aws-ec2": {
+            "tier": "workers",
+            "x": 8,
+            "y": 3.5
+          },
+          "rw-aws-frontend": {
+            "tier": "pods",
+            "x": 2,
+            "y": 2
+          },
+          "rw-aws-meta": {
+            "tier": "pods",
+            "x": 6,
+            "y": 2
+          },
+          "rw-aws-compute": {
+            "tier": "pods",
+            "x": 10,
+            "y": 5
+          },
+          "rw-aws-compactor": {
+            "tier": "pods",
+            "x": 14,
+            "y": 2
+          },
+          "rw-aws-s3": {
+            "tier": "services",
+            "x": 9.5,
+            "y": 5.5
+          },
+          "rw-aws-rds": {
+            "tier": "services",
+            "x": 3,
+            "y": 5.5
+          }
+        },
+        "groups": [
+          {
+            "kind": "cloud",
+            "label": "AWS account",
+            "provider": "aws",
+            "tier": [
+              "workers",
+              "pods",
+              "services"
+            ],
+            "nodes": [
+              "rw-aws-eks",
+              "rw-aws-iam",
+              "rw-aws-ec2",
+              "rw-aws-frontend",
+              "rw-aws-meta",
+              "rw-aws-compute",
+              "rw-aws-compactor",
+              "rw-aws-s3",
+              "rw-aws-rds"
+            ]
+          },
+          {
+            "kind": "vpc",
+            "label": "Customer VPC for EKS workers",
+            "provider": "aws",
+            "tier": [
+              "workers",
+              "pods"
+            ],
+            "nodes": [
+              "rw-aws-ec2",
+              "rw-aws-frontend",
+              "rw-aws-meta",
+              "rw-aws-compute",
+              "rw-aws-compactor"
+            ]
+          },
+          {
+            "kind": "cluster",
+            "label": "EKS cluster (worker side)",
+            "provider": "k8s",
+            "tier": [
+              "workers",
+              "pods"
+            ],
+            "nodes": [
+              "rw-aws-ec2",
+              "rw-aws-frontend",
+              "rw-aws-meta",
+              "rw-aws-compute",
+              "rw-aws-compactor"
+            ]
+          },
+          {
+            "kind": "namespace",
+            "label": "RisingWave namespace",
+            "provider": "k8s",
+            "tier": [
+              "pods"
+            ],
+            "nodes": [
+              "rw-aws-frontend",
+              "rw-aws-meta",
+              "rw-aws-compute",
+              "rw-aws-compactor"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

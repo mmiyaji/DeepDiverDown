@@ -1,0 +1,1717 @@
+{
+  "name": "LSM-Tree Flush and Compaction",
+  "description": "Follow writes as they flush from a MemTable to SSTables and are merged into lower levels by compaction.",
+  "reference": {
+    "objectives": [
+      "Explain fast writes through the WAL and MemTable and how flushing creates an SSTable.",
+      "Understand L0 overlap and why leveled compaction merges files into lower levels.",
+      "Explain how a read checks the MemTable and each level in order and account for write amplification."
+    ],
+    "sources": [
+      {
+        "title": "RocksDB Wiki - Compaction",
+        "url": "https://github.com/facebook/rocksdb/wiki/Compaction"
+      },
+      {
+        "title": "Apache Cassandra - Compaction",
+        "url": "https://cassandra.apache.org/doc/latest/cassandra/managing/operating/compaction/index.html"
+      }
+    ]
+  },
+  "sources": [
+    "docs/reference-lsm-compaction.md"
+  ],
+  "evidence": [
+    {
+      "type": "doc",
+      "ref": "docs/reference-lsm-compaction.md#§1"
+    }
+  ],
+  "tiers": [
+    {
+      "id": "app",
+      "label": "Application",
+      "z": 2,
+      "size": [
+        12,
+        3
+      ]
+    },
+    {
+      "id": "mem",
+      "label": "Memory",
+      "z": 1,
+      "size": [
+        12,
+        3
+      ]
+    },
+    {
+      "id": "disk",
+      "label": "Disk",
+      "z": 0,
+      "size": [
+        12,
+        3
+      ]
+    }
+  ],
+  "nodes": {
+    "client": {
+      "label": "Application Reading and Writing Key-Value Pairs",
+      "kind": "client",
+      "tier": "app",
+      "x": 0,
+      "y": 1.5,
+      "description": "Writes and reads keys.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-lsm-compaction.md#§2"
+        }
+      ]
+    },
+    "wal": {
+      "label": "WAL",
+      "kind": "db",
+      "tier": "disk",
+      "x": 0,
+      "y": 1.5,
+      "description": "Logs writes first when enabled. Failure protection also depends on sync settings.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-lsm-compaction.md#§2"
+        }
+      ]
+    },
+    "memtable": {
+      "label": "MemTable",
+      "kind": "cache",
+      "tier": "mem",
+      "x": 4,
+      "y": 1.5,
+      "description": "In-memory table ordered by key.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-lsm-compaction.md#§2"
+        }
+      ]
+    },
+    "l0": {
+      "label": "L0 SSTables",
+      "kind": "db",
+      "tier": "disk",
+      "x": 4,
+      "y": 1.5,
+      "partitions": 2,
+      "description": "SSTables created by flush, with overlapping key ranges.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-lsm-compaction.md#§3"
+        }
+      ]
+    },
+    "l1": {
+      "label": "L1",
+      "kind": "db",
+      "tier": "disk",
+      "x": 8,
+      "y": 1.5,
+      "partitions": 3,
+      "description": "Level of SSTables with non-overlapping key ranges.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-lsm-compaction.md#§4"
+        }
+      ]
+    },
+    "l2": {
+      "label": "L2",
+      "kind": "db",
+      "tier": "disk",
+      "x": 12,
+      "y": 1.5,
+      "partitions": 4,
+      "description": "A larger, lower level.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-lsm-compaction.md#§4"
+        }
+      ]
+    }
+  },
+  "links": [
+    {
+      "id": "write-wal",
+      "from": "client",
+      "to": "wal",
+      "label": "Append to log",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-lsm-compaction.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "write-mem",
+      "from": "client",
+      "to": "memtable",
+      "label": "Insert into MemTable",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-lsm-compaction.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "flush",
+      "from": "memtable",
+      "to": "l0",
+      "label": "Flush",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-lsm-compaction.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "compact-01",
+      "from": "l0",
+      "to": "l1",
+      "label": "L0 → L1 Compaction",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-lsm-compaction.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "compact-12",
+      "from": "l1",
+      "to": "l2",
+      "label": "L1 → L2 Compaction",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-lsm-compaction.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "read-mem",
+      "from": "client",
+      "to": "memtable",
+      "label": "Check MemTable First",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-lsm-compaction.md#§5"
+        }
+      ]
+    },
+    {
+      "id": "read-l0",
+      "from": "client",
+      "to": "l0",
+      "label": "Check L0 from Newest to Oldest",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-lsm-compaction.md#§5"
+        }
+      ]
+    },
+    {
+      "id": "read-l1",
+      "from": "client",
+      "to": "l1",
+      "label": "One File in the Matching Range",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-lsm-compaction.md#§5"
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "flush-compact",
+      "label": "From Writes to Flush and Compaction",
+      "visual": "lsm",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-lsm-compaction.md#§6"
+        }
+      ],
+      "steps": [
+        {
+          "blocks": {
+            "mem": [
+              {
+                "id": "w1",
+                "label": "put k7",
+                "k": 4,
+                "note": "Write in MemTable"
+              },
+              {
+                "id": "w2",
+                "label": "put k2",
+                "k": 4,
+                "note": "Write in MemTable"
+              },
+              {
+                "id": "w3",
+                "label": "put k9",
+                "k": 4,
+                "note": "Write in MemTable"
+              },
+              {
+                "id": "w4",
+                "label": "put k4",
+                "k": 4,
+                "note": "Write in MemTable"
+              }
+            ],
+            "l0": [],
+            "l1": [
+              {
+                "id": "l1a",
+                "label": "L1 k1〜k5",
+                "k": 2
+              },
+              {
+                "id": "l1b",
+                "label": "L1 k6〜k9",
+                "k": 2
+              }
+            ],
+            "l2": [
+              {
+                "id": "l2a",
+                "label": "L2 k1〜k3",
+                "k": 3
+              },
+              {
+                "id": "l2b",
+                "label": "L2 k4〜k6",
+                "k": 3
+              },
+              {
+                "id": "l2c",
+                "label": "L2 k7〜k9",
+                "k": 3
+              }
+            ]
+          },
+          "highlight": [
+            "w1",
+            "w2",
+            "w3",
+            "w4"
+          ],
+          "links": [
+            "write-wal",
+            "write-mem"
+          ],
+          "note": "Append writes to the WAL and insert them into the MemTable. Do not modify existing disk files."
+        },
+        {
+          "blocks": {
+            "mem": [],
+            "l0": [
+              {
+                "id": "sst1",
+                "label": "SST a（k2〜k9）",
+                "k": 0,
+                "from": [
+                  "w1",
+                  "w2",
+                  "w3",
+                  "w4"
+                ],
+                "note": "Flushed SSTable: immutable and sorted by key."
+              }
+            ],
+            "l1": [
+              {
+                "id": "l1a",
+                "label": "L1 k1〜k5",
+                "k": 2
+              },
+              {
+                "id": "l1b",
+                "label": "L1 k6〜k9",
+                "k": 2
+              }
+            ],
+            "l2": [
+              {
+                "id": "l2a",
+                "label": "L2 k1〜k3",
+                "k": 3
+              },
+              {
+                "id": "l2b",
+                "label": "L2 k4〜k6",
+                "k": 3
+              },
+              {
+                "id": "l2c",
+                "label": "L2 k7〜k9",
+                "k": 3
+              }
+            ]
+          },
+          "highlight": [
+            "sst1"
+          ],
+          "links": [
+            "flush"
+          ],
+          "note": "In this example, reaching a size threshold triggers a flush from MemTable to a key-sorted SSTable."
+        },
+        {
+          "blocks": {
+            "mem": [
+              {
+                "id": "w5",
+                "label": "put k3",
+                "k": 4
+              },
+              {
+                "id": "w6",
+                "label": "put k7",
+                "k": 4
+              },
+              {
+                "id": "w7",
+                "label": "put k8",
+                "k": 4
+              },
+              {
+                "id": "w8",
+                "label": "put k1",
+                "k": 4
+              }
+            ],
+            "l0": [
+              {
+                "id": "sst1",
+                "label": "SST a（k2〜k9）",
+                "k": 0,
+                "from": [
+                  "w1",
+                  "w2",
+                  "w3",
+                  "w4"
+                ],
+                "note": "Flushed SSTable: immutable and sorted by key."
+              }
+            ],
+            "l1": [
+              {
+                "id": "l1a",
+                "label": "L1 k1〜k5",
+                "k": 2
+              },
+              {
+                "id": "l1b",
+                "label": "L1 k6〜k9",
+                "k": 2
+              }
+            ],
+            "l2": [
+              {
+                "id": "l2a",
+                "label": "L2 k1〜k3",
+                "k": 3
+              },
+              {
+                "id": "l2b",
+                "label": "L2 k4〜k6",
+                "k": 3
+              },
+              {
+                "id": "l2c",
+                "label": "L2 k7〜k9",
+                "k": 3
+              }
+            ]
+          },
+          "highlight": [
+            "w5",
+            "w6",
+            "w7",
+            "w8"
+          ],
+          "links": [
+            "write-wal",
+            "write-mem"
+          ],
+          "note": "The next write goes into a new MemTable. k7 already exists in SST a, but the file is not overwritten. Keep the new value separately."
+        },
+        {
+          "blocks": {
+            "mem": [],
+            "l0": [
+              {
+                "id": "sst1",
+                "label": "SST a（k2〜k9）",
+                "k": 0,
+                "from": [
+                  "w1",
+                  "w2",
+                  "w3",
+                  "w4"
+                ],
+                "note": "Flushed SSTable: immutable and sorted by key."
+              },
+              {
+                "id": "sst2",
+                "label": "SST b（k1〜k8）",
+                "k": 0,
+                "from": [
+                  "w5",
+                  "w6",
+                  "w7",
+                  "w8"
+                ],
+                "note": "Second SSTable. Its key range overlaps a."
+              }
+            ],
+            "l1": [
+              {
+                "id": "l1a",
+                "label": "L1 k1〜k5",
+                "k": 2
+              },
+              {
+                "id": "l1b",
+                "label": "L1 k6〜k9",
+                "k": 2
+              }
+            ],
+            "l2": [
+              {
+                "id": "l2a",
+                "label": "L2 k1〜k3",
+                "k": 3
+              },
+              {
+                "id": "l2b",
+                "label": "L2 k4〜k6",
+                "k": 3
+              },
+              {
+                "id": "l2c",
+                "label": "L2 k7〜k9",
+                "k": 3
+              }
+            ]
+          },
+          "highlight": [
+            "sst2"
+          ],
+          "links": [
+            "flush"
+          ],
+          "note": "Flush the next MemTable as well. As the L0 ranges overlap, reads have more files to check."
+        },
+        {
+          "blocks": {
+            "mem": [],
+            "l0": [],
+            "l1": [
+              {
+                "id": "l1c",
+                "label": "L1 New k1–k5",
+                "k": 2,
+                "from": [
+                  "sst1",
+                  "sst2",
+                  "l1a"
+                ],
+                "note": "Merged and rewrote L0 and overlapping L1 files. Only old versions that meet retention rules can be discarded."
+              },
+              {
+                "id": "l1d",
+                "label": "L1 New k6–k9",
+                "k": 2,
+                "from": [
+                  "l1b"
+                ]
+              }
+            ],
+            "l2": [
+              {
+                "id": "l2a",
+                "label": "L2 k1〜k3",
+                "k": 3
+              },
+              {
+                "id": "l2b",
+                "label": "L2 k4〜k6",
+                "k": 3
+              },
+              {
+                "id": "l2c",
+                "label": "L2 k7〜k9",
+                "k": 3
+              }
+            ]
+          },
+          "highlight": [
+            "l1c",
+            "l1d"
+          ],
+          "links": [
+            "compact-01"
+          ],
+          "note": "L0 → L1 compaction reads overlapping SSTables and L1 files, merges them by key, and rewrites them. Old values and tombstones can be discarded only when doing so preserves read visibility and does not expose older values."
+        },
+        {
+          "blocks": {
+            "mem": [],
+            "l0": [],
+            "l1": [
+              {
+                "id": "l1d",
+                "label": "L1 New k6–k9",
+                "k": 2,
+                "from": [
+                  "l1b"
+                ]
+              }
+            ],
+            "l2": [
+              {
+                "id": "l2d",
+                "label": "L2 New k1–k5",
+                "k": 3,
+                "from": [
+                  "l1c",
+                  "l2a",
+                  "l2b"
+                ]
+              },
+              {
+                "id": "l2c",
+                "label": "L2 k7〜k9",
+                "k": 3
+              }
+            ]
+          },
+          "highlight": [
+            "l2d"
+          ],
+          "links": [
+            "compact-12"
+          ],
+          "note": "When L1 grows, compact into L2. Lower levels are larger, and rewriting data multiple times causes write amplification."
+        }
+      ]
+    },
+    {
+      "id": "lsm-read",
+      "label": "Look Up a Key",
+      "visual": "lsm",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-lsm-compaction.md#§5"
+        }
+      ],
+      "steps": [
+        {
+          "blocks": {
+            "mem": [
+              {
+                "id": "w5",
+                "label": "put k3",
+                "k": 4
+              }
+            ],
+            "l0": [
+              {
+                "id": "sst1",
+                "label": "SST a（k2〜k9）",
+                "k": 0,
+                "from": [
+                  "w1",
+                  "w2",
+                  "w3",
+                  "w4"
+                ],
+                "note": "Flushed SSTable: immutable and sorted by key."
+              },
+              {
+                "id": "sst2",
+                "label": "SST b（k1〜k8）",
+                "k": 0,
+                "from": [
+                  "w5",
+                  "w6",
+                  "w7",
+                  "w8"
+                ],
+                "note": "Second SSTable. Its key range overlaps a."
+              }
+            ],
+            "l1": [
+              {
+                "id": "l1a",
+                "label": "L1 k1〜k5",
+                "k": 2
+              },
+              {
+                "id": "l1b",
+                "label": "L1 k6〜k9",
+                "k": 2
+              }
+            ],
+            "l2": [
+              {
+                "id": "l2a",
+                "label": "L2 k1〜k3",
+                "k": 3
+              },
+              {
+                "id": "l2b",
+                "label": "L2 k4〜k6",
+                "k": 3
+              },
+              {
+                "id": "l2c",
+                "label": "L2 k7〜k9",
+                "k": 3
+              }
+            ]
+          },
+          "highlight": [
+            "w5"
+          ],
+          "links": [
+            "read-mem"
+          ],
+          "note": "Look for k4. Check the MemTable first (not found)."
+        },
+        {
+          "blocks": {
+            "mem": [
+              {
+                "id": "w5",
+                "label": "put k3",
+                "k": 4
+              }
+            ],
+            "l0": [
+              {
+                "id": "sst1",
+                "label": "SST a（k2〜k9）",
+                "k": 0,
+                "from": [
+                  "w1",
+                  "w2",
+                  "w3",
+                  "w4"
+                ],
+                "note": "Flushed SSTable: immutable and sorted by key."
+              },
+              {
+                "id": "sst2",
+                "label": "SST b（k1〜k8）",
+                "k": 0,
+                "from": [
+                  "w5",
+                  "w6",
+                  "w7",
+                  "w8"
+                ],
+                "note": "Second SSTable. Its key range overlaps a."
+              }
+            ],
+            "l1": [
+              {
+                "id": "l1a",
+                "label": "L1 k1〜k5",
+                "k": 2
+              },
+              {
+                "id": "l1b",
+                "label": "L1 k6〜k9",
+                "k": 2
+              }
+            ],
+            "l2": [
+              {
+                "id": "l2a",
+                "label": "L2 k1〜k3",
+                "k": 3
+              },
+              {
+                "id": "l2b",
+                "label": "L2 k4〜k6",
+                "k": 3
+              },
+              {
+                "id": "l2c",
+                "label": "L2 k7〜k9",
+                "k": 3
+              }
+            ]
+          },
+          "highlight": [
+            "sst1",
+            "sst2"
+          ],
+          "links": [
+            "read-l0"
+          ],
+          "note": "This point lookup checks candidate L0 files from newest to oldest. A key Bloom filter can narrow the candidates."
+        },
+        {
+          "blocks": {
+            "mem": [
+              {
+                "id": "w5",
+                "label": "put k3",
+                "k": 4
+              }
+            ],
+            "l0": [
+              {
+                "id": "sst1",
+                "label": "SST a（k2〜k9）",
+                "k": 0,
+                "from": [
+                  "w1",
+                  "w2",
+                  "w3",
+                  "w4"
+                ],
+                "note": "Flushed SSTable: immutable and sorted by key."
+              },
+              {
+                "id": "sst2",
+                "label": "SST b（k1〜k8）",
+                "k": 0,
+                "from": [
+                  "w5",
+                  "w6",
+                  "w7",
+                  "w8"
+                ],
+                "note": "Second SSTable. Its key range overlaps a."
+              }
+            ],
+            "l1": [
+              {
+                "id": "l1a",
+                "label": "L1 k1〜k5",
+                "k": 2
+              },
+              {
+                "id": "l1b",
+                "label": "L1 k6〜k9",
+                "k": 2
+              }
+            ],
+            "l2": [
+              {
+                "id": "l2a",
+                "label": "L2 k1〜k3",
+                "k": 3
+              },
+              {
+                "id": "l2b",
+                "label": "L2 k4〜k6",
+                "k": 3
+              },
+              {
+                "id": "l2c",
+                "label": "L2 k7〜k9",
+                "k": 3
+              }
+            ]
+          },
+          "highlight": [
+            "l1a"
+          ],
+          "links": [
+            "read-l1"
+          ],
+          "note": "Ranges do not overlap within a level from L1 onward, so each level has at most one candidate file for k4."
+        }
+      ]
+    }
+  ],
+  "requirements": [
+    {
+      "id": "LSM-01",
+      "kind": "nfr",
+      "title": "Estimate Compaction Cost",
+      "text": "Account for write amplification and disk I/O when choosing a compaction strategy and level sizes.",
+      "links": [
+        "compact-01",
+        "compact-12"
+      ],
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-lsm-compaction.md#§4"
+        }
+      ]
+    }
+  ],
+  "unknowns": [
+    {
+      "id": "UNK-01",
+      "text": "The actual engine, strategy (leveled or size-tiered), and number and sizes of levels are not yet decided.",
+      "refs": [
+        "l0",
+        "l1",
+        "l2"
+      ]
+    }
+  ],
+  "gates": {
+    "maxDrift": 0,
+    "maxHigh": 0
+  },
+  "blocks": [
+    {
+      "id": "lsm",
+      "title": "LSM-Tree Levels",
+      "legend": {
+        "0": "L0 SSTables",
+        "2": "L1",
+        "3": "L2",
+        "4": "Writes (MemTable)"
+      },
+      "note": "Keys and level counts are illustrative.",
+      "lanes": [
+        {
+          "id": "mem",
+          "label": "MemTable",
+          "sub": "Memory",
+          "node": "memtable"
+        },
+        {
+          "id": "l0",
+          "label": "L0",
+          "sub": "Overlapping Ranges",
+          "node": "l0"
+        },
+        {
+          "id": "l1",
+          "label": "L1",
+          "sub": "Non-Overlapping Ranges",
+          "node": "l1"
+        },
+        {
+          "id": "l2",
+          "label": "L2",
+          "sub": "Largest",
+          "node": "l2"
+        }
+      ],
+      "items": {
+        "mem": [],
+        "l0": [],
+        "l1": [
+          {
+            "id": "l1a",
+            "label": "L1 k1〜k5",
+            "k": 2
+          },
+          {
+            "id": "l1b",
+            "label": "L1 k6〜k9",
+            "k": 2
+          }
+        ],
+        "l2": [
+          {
+            "id": "l2a",
+            "label": "L2 k1〜k3",
+            "k": 3
+          },
+          {
+            "id": "l2b",
+            "label": "L2 k4〜k6",
+            "k": 3
+          },
+          {
+            "id": "l2c",
+            "label": "L2 k7〜k9",
+            "k": 3
+          }
+        ]
+      }
+    }
+  ],
+  "implementations": [
+    {
+      "id": "rocksdb-level",
+      "label": "RocksDB Leveled Compaction",
+      "description": "Embed RocksDB with a local persistent directory and use leveled compaction for a column family. Key versions live in the LSM tree, and RocksDB's settings and file layout show the names and state.",
+      "sources": [
+        {
+          "title": "RocksDB Wiki - Compaction",
+          "url": "https://github.com/facebook/rocksdb/wiki/Compaction"
+        },
+        {
+          "title": "Apache Cassandra - Compaction",
+          "url": "https://cassandra.apache.org/doc/latest/cassandra/managing/operating/compaction/index.html"
+        },
+        {
+          "title": "RocksDB Leveled Compaction",
+          "url": "https://github.com/meta/rocksdb/wiki/Leveled-Compaction"
+        },
+        {
+          "title": "RocksDB MANIFEST",
+          "url": "https://github.com/meta/rocksdb/wiki/MANIFEST"
+        }
+      ],
+      "tiers": [
+        {
+          "id": "processing",
+          "label": "Data processing and storage",
+          "z": 0,
+          "size": [
+            14,
+            5
+          ]
+        },
+        {
+          "id": "setup",
+          "label": "Runtime configuration and artifacts",
+          "z": 1,
+          "size": [
+            14,
+            3
+          ]
+        }
+      ],
+      "nodes": {
+        "rocksdb-level-host": {
+          "label": "Self-Managed Linux Host",
+          "kind": "host",
+          "tier": "processing",
+          "x": 3,
+          "y": 0,
+          "description": "You manage the application process and local filesystem.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-lsm-compaction.md#§7"
+            }
+          ]
+        },
+        "rocksdb-level-app": {
+          "label": "Application Process with Embedded RocksDB",
+          "kind": "client",
+          "tier": "processing",
+          "x": 1,
+          "y": 1.15,
+          "realizes": [
+            "client"
+          ],
+          "description": "Reads and writes key-value pairs with Get and Put.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-lsm-compaction.md#§7"
+            }
+          ]
+        },
+        "rocksdb-level-memory": {
+          "label": "RocksDB Shared WAL and Column-Family MemTable",
+          "kind": "worker",
+          "tier": "processing",
+          "x": 1,
+          "y": 3.65,
+          "realizes": [
+            "wal",
+            "memtable"
+          ],
+          "description": "Keeps a write log on disk and readable working state in the MemTable.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-lsm-compaction.md#§7"
+            }
+          ]
+        },
+        "rocksdb-level-sst": {
+          "label": "SST Files Under the RocksDB Database Path",
+          "kind": "file",
+          "tier": "processing",
+          "x": 5,
+          "y": 1.15,
+          "realizes": [
+            "l0",
+            "l1",
+            "l2"
+          ],
+          "description": "Key ranges may overlap in L0. Higher-numbered levels organize their files into non-overlapping ranges within each level.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-lsm-compaction.md#§7"
+            }
+          ]
+        },
+        "rocksdb-level-manifest": {
+          "label": "RocksDB MANIFEST",
+          "kind": "file",
+          "tier": "setup",
+          "x": 1,
+          "y": 1.5,
+          "description": "Records changes to the files in each level and rebuilds the current version during recovery.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-lsm-compaction.md#§7"
+            }
+          ]
+        }
+      },
+      "links": [
+        {
+          "id": "rocksdb-level-host-run",
+          "from": "rocksdb-level-host",
+          "to": "rocksdb-level-app",
+          "label": "Run Application"
+        },
+        {
+          "id": "rocksdb-level-host-disk",
+          "from": "rocksdb-level-host",
+          "to": "rocksdb-level-sst",
+          "label": "Provide Database Directory"
+        },
+        {
+          "id": "rocksdb-level-manifest-connection",
+          "from": "rocksdb-level-manifest",
+          "to": "rocksdb-level-sst",
+          "label": "Record File Layout by Level"
+        }
+      ],
+      "layout2d": {
+        "tiers": [
+          {
+            "id": "diagram",
+            "label": "Implementation architecture",
+            "z": 0,
+            "size": [
+              29,
+              19
+            ]
+          }
+        ],
+        "nodes": {
+          "rocksdb-level-host": {
+            "tier": "diagram",
+            "x": 2,
+            "y": 2
+          },
+          "rocksdb-level-app": {
+            "tier": "diagram",
+            "x": 2,
+            "y": 5
+          },
+          "rocksdb-level-memory": {
+            "tier": "diagram",
+            "x": 2,
+            "y": 8
+          },
+          "rocksdb-level-sst": {
+            "tier": "diagram",
+            "x": 2,
+            "y": 11
+          },
+          "rocksdb-level-manifest": {
+            "tier": "diagram",
+            "x": 2,
+            "y": 14
+          }
+        },
+        "groups": [
+          {
+            "kind": "nodegroup",
+            "label": "Self-managed Linux hosts",
+            "tier": [
+              "diagram"
+            ],
+            "x0": 0,
+            "y0": 0,
+            "x1": 4,
+            "y1": 18,
+            "nodes": [
+              "rocksdb-level-host",
+              "rocksdb-level-app",
+              "rocksdb-level-memory",
+              "rocksdb-level-sst",
+              "rocksdb-level-manifest"
+            ]
+          }
+        ]
+      },
+      "layout3d": {
+        "tiers": [
+          {
+            "id": "zone0",
+            "label": "Self-managed Linux hosts",
+            "z": 0,
+            "origin": [
+              0,
+              0
+            ],
+            "size": [
+              5,
+              15
+            ]
+          }
+        ],
+        "nodes": {
+          "rocksdb-level-host": {
+            "tier": "zone0",
+            "x": 2,
+            "y": 1
+          },
+          "rocksdb-level-app": {
+            "tier": "zone0",
+            "x": 2,
+            "y": 4
+          },
+          "rocksdb-level-memory": {
+            "tier": "zone0",
+            "x": 2,
+            "y": 7
+          },
+          "rocksdb-level-sst": {
+            "tier": "zone0",
+            "x": 2,
+            "y": 10
+          },
+          "rocksdb-level-manifest": {
+            "tier": "zone0",
+            "x": 2,
+            "y": 13
+          }
+        },
+        "groups": [
+          {
+            "kind": "nodegroup",
+            "label": "Self-managed Linux hosts",
+            "tier": [
+              "zone0"
+            ],
+            "nodes": [
+              "rocksdb-level-host",
+              "rocksdb-level-app",
+              "rocksdb-level-memory",
+              "rocksdb-level-sst",
+              "rocksdb-level-manifest"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "aws-ec2-rocksdb",
+      "label": "AWS (RocksDB on EC2, Amazon EBS)",
+      "description": "RocksDB embedded in an EC2 application uses MemTables in memory and files on EBS.",
+      "sources": [
+        {
+          "title": "RocksDB Leveled Compaction",
+          "url": "https://github.com/facebook/rocksdb/wiki/Leveled-Compaction"
+        },
+        {
+          "title": "RocksDB Write Ahead Log",
+          "url": "https://github.com/facebook/rocksdb/wiki/Write-Ahead-Log-%28WAL%29"
+        },
+        {
+          "title": "Attaching an Amazon EBS volume",
+          "url": "https://docs.aws.amazon.com/ebs/latest/userguide/ebs-attaching-volume.html"
+        }
+      ],
+      "tiers": [
+        {
+          "id": "process",
+          "label": "EC2 Process and Memory",
+          "z": 1,
+          "size": [
+            20,
+            4
+          ]
+        },
+        {
+          "id": "storage",
+          "label": "EBS Volume in the Same AZ",
+          "z": 0,
+          "size": [
+            22,
+            5
+          ]
+        }
+      ],
+      "groups": [
+        {
+          "kind": "cloud",
+          "provider": "aws",
+          "label": "AWS account",
+          "tier": [
+            "process",
+            "storage"
+          ],
+          "nodes": [
+            "aws-ec2",
+            "aws-app",
+            "aws-mem",
+            "aws-ebs",
+            "aws-wal",
+            "aws-l0",
+            "aws-l1",
+            "aws-l2"
+          ]
+        },
+        {
+          "kind": "cluster",
+          "label": "Single EC2 instance",
+          "tier": "process",
+          "nodes": [
+            "aws-ec2",
+            "aws-app",
+            "aws-mem"
+          ]
+        },
+        {
+          "kind": "cluster",
+          "label": "RocksDB Data Directory on EBS",
+          "tier": "storage",
+          "nodes": [
+            "aws-wal",
+            "aws-l0",
+            "aws-l1",
+            "aws-l2"
+          ]
+        }
+      ],
+      "nodes": {
+        "aws-ec2": {
+          "label": "Amazon EC2（Linux）",
+          "svc": "ec2",
+          "kind": "host",
+          "tier": "process",
+          "x": 2,
+          "y": 1.5,
+          "description": "Hosts the application process and address space.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the EC2 infrastructure; you manage the OS and application."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-lsm-compaction.md#§8"
+            }
+          ]
+        },
+        "aws-app": {
+          "label": "Application with Embedded RocksDB",
+          "kind": "service",
+          "tier": "process",
+          "x": 8,
+          "y": 1.5,
+          "realizes": [
+            "client"
+          ],
+          "description": "Calls the RocksDB API in-process and uses leveled compaction.",
+          "management": {
+            "type": "customer",
+            "scope": "You manage the application and RocksDB settings."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-lsm-compaction.md#§8"
+            }
+          ]
+        },
+        "aws-mem": {
+          "label": "RocksDB MemTable (Process Memory)",
+          "kind": "cache",
+          "tier": "process",
+          "x": 15,
+          "y": 1.5,
+          "realizes": [
+            "memtable"
+          ],
+          "description": "Keeps active MemTables and MemTables waiting for flush in memory.",
+          "management": {
+            "type": "customer",
+            "scope": "You manage application memory and database settings."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-lsm-compaction.md#§8"
+            }
+          ]
+        },
+        "aws-ebs": {
+          "label": "Amazon EBS (data volume)",
+          "svc": "ebs",
+          "kind": "db",
+          "tier": "storage",
+          "x": 2,
+          "y": 1.5,
+          "description": "Block device hosting a Linux filesystem.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the EBS infrastructure; the user manages volumes and backups."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-lsm-compaction.md#§8"
+            }
+          ]
+        },
+        "aws-wal": {
+          "label": "Shared WAL and MANIFEST Files",
+          "kind": "file",
+          "tier": "storage",
+          "x": 7,
+          "y": 1.5,
+          "realizes": [
+            "wal"
+          ],
+          "description": "Appends database updates to the WAL and tracks SST layout in the MANIFEST.",
+          "management": {
+            "type": "customer",
+            "scope": "You manage the WAL and recovery policy."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-lsm-compaction.md#§8"
+            }
+          ]
+        },
+        "aws-l0": {
+          "label": "L0 SST Files",
+          "kind": "file",
+          "tier": "storage",
+          "x": 11,
+          "y": 3.5,
+          "realizes": [
+            "l0"
+          ],
+          "description": "Created by MemTable flush.",
+          "management": {
+            "type": "customer",
+            "scope": "You manage database data and backups."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-lsm-compaction.md#§8"
+            }
+          ]
+        },
+        "aws-l1": {
+          "label": "L1 SST Files",
+          "kind": "file",
+          "tier": "storage",
+          "x": 15,
+          "y": 3.5,
+          "realizes": [
+            "l1"
+          ],
+          "description": "Merges ranges overlapping L0.",
+          "management": {
+            "type": "customer",
+            "scope": "You manage database data and backups."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-lsm-compaction.md#§8"
+            }
+          ]
+        },
+        "aws-l2": {
+          "label": "L2 SST Files",
+          "kind": "file",
+          "tier": "storage",
+          "x": 19,
+          "y": 3.5,
+          "realizes": [
+            "l2"
+          ],
+          "description": "Merges ranges overlapping L1.",
+          "management": {
+            "type": "customer",
+            "scope": "You manage database data and backups."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-lsm-compaction.md#§8"
+            }
+          ]
+        }
+      },
+      "links": [
+        {
+          "id": "aws-run",
+          "from": "aws-ec2",
+          "to": "aws-app",
+          "label": "Start Application"
+        },
+        {
+          "id": "aws-attach",
+          "from": "aws-ec2",
+          "to": "aws-ebs",
+          "label": "Mount EBS"
+        }
+      ],
+      "layout2d": {
+        "tiers": [
+          {
+            "id": "diagram",
+            "label": "Implementation architecture",
+            "z": 0,
+            "size": [
+              29,
+              19
+            ]
+          }
+        ],
+        "nodes": {
+          "aws-ec2": {
+            "tier": "diagram",
+            "x": 2,
+            "y": 2
+          },
+          "aws-app": {
+            "tier": "diagram",
+            "x": 2,
+            "y": 5
+          },
+          "aws-mem": {
+            "tier": "diagram",
+            "x": 2,
+            "y": 8
+          },
+          "aws-ebs": {
+            "tier": "diagram",
+            "x": 8,
+            "y": 2
+          },
+          "aws-wal": {
+            "tier": "diagram",
+            "x": 8,
+            "y": 5
+          },
+          "aws-l0": {
+            "tier": "diagram",
+            "x": 8,
+            "y": 8
+          },
+          "aws-l1": {
+            "tier": "diagram",
+            "x": 8,
+            "y": 11
+          },
+          "aws-l2": {
+            "tier": "diagram",
+            "x": 8,
+            "y": 14
+          }
+        },
+        "groups": [
+          {
+            "kind": "cloud",
+            "provider": "aws",
+            "label": "Logical ownership in AWS",
+            "tier": [
+              "diagram"
+            ],
+            "nodes": [
+              "aws-ec2",
+              "aws-app",
+              "aws-mem",
+              "aws-ebs",
+              "aws-wal",
+              "aws-l0",
+              "aws-l1",
+              "aws-l2"
+            ]
+          },
+          {
+            "kind": "vpc",
+            "provider": "aws",
+            "label": "User VPC for EC2",
+            "tier": [
+              "diagram"
+            ],
+            "nodes": [
+              "aws-ec2",
+              "aws-app",
+              "aws-mem"
+            ]
+          },
+          {
+            "kind": "nodegroup",
+            "label": "EC2 Process",
+            "tier": [
+              "diagram"
+            ],
+            "x0": 0,
+            "y0": 0,
+            "x1": 4,
+            "y1": 12,
+            "nodes": [
+              "aws-ec2",
+              "aws-app",
+              "aws-mem"
+            ]
+          }
+        ]
+      },
+      "layout3d": {
+        "tiers": [
+          {
+            "id": "zone0",
+            "label": "EC2 Process",
+            "z": 0,
+            "origin": [
+              0,
+              0
+            ],
+            "size": [
+              5,
+              9
+            ]
+          },
+          {
+            "id": "zone1",
+            "label": "EBS Data",
+            "z": 0,
+            "origin": [
+              7,
+              0
+            ],
+            "size": [
+              5,
+              15
+            ]
+          }
+        ],
+        "nodes": {
+          "aws-ec2": {
+            "tier": "zone0",
+            "x": 2,
+            "y": 1
+          },
+          "aws-app": {
+            "tier": "zone0",
+            "x": 2,
+            "y": 4
+          },
+          "aws-mem": {
+            "tier": "zone0",
+            "x": 2,
+            "y": 7
+          },
+          "aws-ebs": {
+            "tier": "zone1",
+            "x": 2,
+            "y": 1
+          },
+          "aws-wal": {
+            "tier": "zone1",
+            "x": 2,
+            "y": 4
+          },
+          "aws-l0": {
+            "tier": "zone1",
+            "x": 2,
+            "y": 7
+          },
+          "aws-l1": {
+            "tier": "zone1",
+            "x": 2,
+            "y": 10
+          },
+          "aws-l2": {
+            "tier": "zone1",
+            "x": 2,
+            "y": 13
+          }
+        },
+        "groups": [
+          {
+            "kind": "cloud",
+            "provider": "aws",
+            "label": "Logical ownership in AWS",
+            "tier": [
+              "zone0",
+              "zone1"
+            ],
+            "nodes": [
+              "aws-ec2",
+              "aws-app",
+              "aws-mem",
+              "aws-ebs",
+              "aws-wal",
+              "aws-l0",
+              "aws-l1",
+              "aws-l2"
+            ]
+          },
+          {
+            "kind": "vpc",
+            "provider": "aws",
+            "label": "User VPC for EC2",
+            "tier": [
+              "zone0",
+              "zone1"
+            ],
+            "nodes": [
+              "aws-ec2",
+              "aws-app",
+              "aws-mem"
+            ]
+          },
+          {
+            "kind": "nodegroup",
+            "label": "EC2 Process",
+            "tier": [
+              "zone0"
+            ],
+            "nodes": [
+              "aws-ec2",
+              "aws-app",
+              "aws-mem"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

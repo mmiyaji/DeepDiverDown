@@ -1,0 +1,1176 @@
+{
+  "name": "Inside an ORC File: From Postscript to Streams",
+  "description": "Drill into a single ORC file, from the Postscript and footer at the end to stripe indexes and streams, and follow the order of range GETs.",
+  "parent": {
+    "model": "file-formats",
+    "node": "orc"
+  },
+  "reference": {
+    "objectives": [
+      "Explain ORC's byte layout: magic, stripes, metadata, File Footer, Postscript, and final byte.",
+      "Trace how the Postscript, footer, stripe statistics, and row index narrow the read ranges in order.",
+      "Understand how a column is stored in streams with different roles (PRESENT, DATA, LENGTH, and DICTIONARY_DATA).",
+      "Compare the structure with Parquet."
+    ],
+    "sources": [
+      {
+        "title": "ORC Specification v1",
+        "url": "https://orc.apache.org/specification/ORCv1/"
+      },
+      {
+        "title": "ORC Indexes",
+        "url": "https://orc.apache.org/docs/indexes.html"
+      }
+    ]
+  },
+  "sources": [
+    "docs/reference-orc-internals.md"
+  ],
+  "evidence": [
+    {
+      "type": "doc",
+      "ref": "docs/reference-orc-internals.md#§1"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-orc-internals.md#§5"
+    }
+  ],
+  "tiers": [
+    {
+      "id": "reader",
+      "label": "Reader (worker)",
+      "z": 2,
+      "size": [
+        14,
+        3
+      ]
+    },
+    {
+      "id": "file",
+      "label": "File (byte order: start to end)",
+      "z": 1,
+      "size": [
+        14,
+        3
+      ]
+    },
+    {
+      "id": "stripe",
+      "label": "Inside a Stripe",
+      "z": 0,
+      "size": [
+        14,
+        3
+      ]
+    }
+  ],
+  "nodes": {
+    "reader": {
+      "label": "Stripe and Column Reads",
+      "kind": "worker",
+      "tier": "reader",
+      "x": 6,
+      "y": 1.5,
+      "description": "Read the Postscript and footer from the tail, select stripes and row groups, and then fetch required streams.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-orc-internals.md#§3"
+        }
+      ]
+    },
+    "magic": {
+      "label": "Header \"ORC\"",
+      "kind": "segment",
+      "tier": "file",
+      "x": 0,
+      "y": 1.5,
+      "description": "Magic bytes at the start (3 bytes).",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-orc-internals.md#§2"
+        }
+      ]
+    },
+    "stripes": {
+      "label": "Stripes",
+      "kind": "segment",
+      "tier": "file",
+      "x": 3,
+      "y": 1.5,
+      "partitions": 2,
+      "description": "Group of rows. Each stripe has indexes, data, and a footer.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-orc-internals.md#§2"
+        }
+      ]
+    },
+    "metadata": {
+      "label": "Metadata (Stripe Statistics)",
+      "kind": "segment",
+      "tier": "file",
+      "x": 7,
+      "y": 1.5,
+      "description": "Column statistics for each stripe, used to decide whether to skip the entire stripe.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-orc-internals.md#§3"
+        }
+      ]
+    },
+    "footer": {
+      "label": "File Footer",
+      "kind": "segment",
+      "tier": "file",
+      "x": 10,
+      "y": 1.5,
+      "description": "Schema, stripe list and offsets, and file-level column statistics (Protocol Buffers).",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-orc-internals.md#§2"
+        }
+      ]
+    },
+    "postscript": {
+      "label": "Postscript + Length",
+      "kind": "segment",
+      "tier": "file",
+      "x": 13,
+      "y": 1.5,
+      "description": "Uncompressed. Contains the compression codec and footer length. The last byte stores the Postscript length.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-orc-internals.md#§2"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-orc-internals.md#§3"
+        }
+      ]
+    },
+    "index": {
+      "label": "Index Data（Row Index）",
+      "kind": "segment",
+      "tier": "stripe",
+      "x": 2,
+      "y": 1.5,
+      "description": "Per-column minimums, maximums, and read positions at the configured row interval. Bloom filters are optional.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-orc-internals.md#§3"
+        }
+      ]
+    },
+    "streams": {
+      "label": "Row Data（Streams）",
+      "kind": "segment",
+      "tier": "stripe",
+      "x": 7,
+      "y": 1.5,
+      "partitions": 4,
+      "description": "Per-column PRESENT, DATA, LENGTH, and DICTIONARY_DATA.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-orc-internals.md#§4"
+        }
+      ]
+    },
+    "sfooter": {
+      "label": "Stripe Footer",
+      "kind": "segment",
+      "tier": "stripe",
+      "x": 12,
+      "y": 1.5,
+      "description": "Stream list, locations, and encodings in this stripe.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-orc-internals.md#§2"
+        }
+      ]
+    }
+  },
+  "links": [
+    {
+      "id": "read-ps",
+      "from": "reader",
+      "to": "postscript",
+      "label": "1. Tail and Postscript",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-orc-internals.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "read-footer",
+      "from": "reader",
+      "to": "footer",
+      "label": "② File Footer",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-orc-internals.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "read-meta",
+      "from": "reader",
+      "to": "metadata",
+      "label": "3. Select by Stripe Statistics",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-orc-internals.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "skip-stripe",
+      "from": "metadata",
+      "to": "stripes",
+      "label": "Skip Stripes Outside the Range",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-orc-internals.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "read-sfooter",
+      "from": "reader",
+      "to": "sfooter",
+      "label": "4. Locate Streams",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-orc-internals.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "read-index",
+      "from": "reader",
+      "to": "index",
+      "label": "5. Select Row Groups with the Row Index",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-orc-internals.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "read-streams",
+      "from": "reader",
+      "to": "streams",
+      "label": "6. Required Streams Only",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-orc-internals.md#§4"
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "open-orc",
+      "label": "Open the ORC File",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-orc-internals.md#§6"
+        }
+      ],
+      "steps": [
+        {
+          "read": [
+            "ps-len",
+            "ps"
+          ],
+          "links": [
+            "read-ps"
+          ],
+          "note": "Read the final byte for the Postscript length, then read the Postscript for the codec and footer length."
+        },
+        {
+          "read": [
+            "footer"
+          ],
+          "links": [
+            "read-footer"
+          ],
+          "note": "Decompress the File Footer and obtain the schema and stripe offsets."
+        }
+      ]
+    },
+    {
+      "id": "orc-predicate",
+      "label": "Prune Stripes and Row Groups",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-orc-internals.md#§3"
+        }
+      ],
+      "steps": [
+        {
+          "read": [
+            "ps-len",
+            "ps",
+            "footer",
+            "meta"
+          ],
+          "links": [
+            "read-ps",
+            "read-footer",
+            "read-meta"
+          ],
+          "note": "Retrieve user_id and event_type with WHERE event_ts < '06:00'. Read the Postscript, footer, and stripe statistics from the file tail."
+        },
+        {
+          "links": [
+            "skip-stripe"
+          ],
+          "note": "Use stripe statistics to skip all of stripe 1, which contains afternoon data."
+        },
+        {
+          "read": [
+            "s0-footer",
+            "s0-idx-ts"
+          ],
+          "links": [
+            "read-sfooter",
+            "read-index"
+          ],
+          "note": "Use the footer of stripe 0 to locate streams, and use the event_ts row index to select only row groups before 06:00."
+        },
+        {
+          "read": [
+            "s0-ts-data",
+            "s0-user-data",
+            "s0-type-dict",
+            "s0-type-data"
+          ],
+          "links": [
+            "read-streams"
+          ],
+          "note": "Issue range GETs only for streams of the three required columns. Do not read the payload column's streams."
+        }
+      ]
+    }
+  ],
+  "requirements": [
+    {
+      "id": "ORC-01",
+      "kind": "rule",
+      "title": "Read from the tail",
+      "text": "Read the Postscript and footer first, select stripes and row groups, and then fetch streams.",
+      "links": [
+        "read-ps",
+        "read-footer",
+        "read-streams"
+      ],
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-orc-internals.md#§3"
+        }
+      ]
+    }
+  ],
+  "unknowns": [
+    {
+      "id": "UNK-01",
+      "text": "The writer version, stripe size, Bloom filter presence, and compression codec are unspecified.",
+      "refs": [
+        "stripes",
+        "index"
+      ]
+    }
+  ],
+  "gates": {
+    "maxDrift": 0,
+    "maxHigh": 0
+  },
+  "fileLayout": {
+    "file": "events-00000.orc",
+    "note": "Example events file with four columns and two stripes (illustrative values). Widths represent relative byte sizes, with a minimum width for small units.",
+    "segments": [
+      {
+        "id": "magic",
+        "label": "\"ORC\"",
+        "bytes": 3,
+        "kind": "magic",
+        "node": "magic",
+        "sample": "4F 52 43    |ORC|"
+      },
+      {
+        "id": "s0",
+        "label": "Stripe 0（00:00〜11:59）",
+        "kind": "rowgroup",
+        "node": "stripes",
+        "children": [
+          {
+            "id": "s0-index",
+            "label": "Index Data",
+            "kind": "index",
+            "node": "index",
+            "children": [
+              {
+                "id": "s0-idx-ts",
+                "label": "Row Index（event_ts）",
+                "bytes": 98304,
+                "kind": "index",
+                "node": "index",
+                "description": "Min/max statistics and positions within each stream at the configured row interval, illustrated with 10,000 rows.",
+                "sample": "rowgroup 0: min 00:00:00 max 00:03:21  positions: [0, 0, 0]\nrowgroup 1: min 00:03:21 max 00:06:40  positions: [18304, 0, 1]\n…\nrowgroup 200: min 11:56:40 max 11:59:59"
+              },
+              {
+                "id": "s0-idx-rest",
+                "label": "Row Index (Other Columns)",
+                "bytes": 294912,
+                "kind": "index",
+                "node": "index"
+              }
+            ]
+          },
+          {
+            "id": "s0-data",
+            "label": "Row Data",
+            "kind": "chunk",
+            "node": "streams",
+            "children": [
+              {
+                "id": "s0-ts-data",
+                "label": "event_ts DATA",
+                "bytes": 8388608,
+                "kind": "page",
+                "node": "streams",
+                "description": "Timestamp packed with RLE v2 delta encoding."
+              },
+              {
+                "id": "s0-user-data",
+                "label": "user_id DATA",
+                "bytes": 16777216,
+                "kind": "page",
+                "node": "streams"
+              },
+              {
+                "id": "s0-type-dict",
+                "label": "event_type DICTIONARY_DATA",
+                "bytes": 4096,
+                "kind": "dict",
+                "node": "streams",
+                "sample": "view\nclick\ncart\npurchase"
+              },
+              {
+                "id": "s0-type-data",
+                "label": "event_type DATA (Dictionary IDs)",
+                "bytes": 2093056,
+                "kind": "page",
+                "node": "streams",
+                "sample": "0 0 0 1 0 2 0 0 3 …  （RLE v2）"
+              },
+              {
+                "id": "s0-pl-present",
+                "label": "payload PRESENT",
+                "bytes": 262144,
+                "kind": "page",
+                "node": "streams",
+                "description": "Bitmap indicating nulls.",
+                "sample": "1 1 0 1 1 1 0 …  （0 = null）"
+              },
+              {
+                "id": "s0-pl-len",
+                "label": "payload LENGTH",
+                "bytes": 1048576,
+                "kind": "page",
+                "node": "streams"
+              },
+              {
+                "id": "s0-pl-data",
+                "label": "payload DATA",
+                "bytes": 38535168,
+                "kind": "page",
+                "node": "streams"
+              }
+            ]
+          },
+          {
+            "id": "s0-footer",
+            "label": "Stripe Footer",
+            "bytes": 2048,
+            "kind": "footer",
+            "node": "sfooter",
+            "description": "Stream list, locations, and column encodings for this stripe.",
+            "sample": "streams: [ {column: 1, kind: ROW_INDEX, length: 98304}, …\n           {column: 1, kind: DATA, length: 8388608}, … ]\ncolumns: [ {kind: DIRECT_V2}, {kind: DIRECT_V2}, {kind: DICTIONARY_V2, dictionarySize: 4}, … ]"
+          }
+        ]
+      },
+      {
+        "id": "s1",
+        "label": "Stripe 1（12:00〜23:59）",
+        "kind": "rowgroup",
+        "node": "stripes",
+        "children": [
+          {
+            "id": "s1-index",
+            "label": "Index Data",
+            "bytes": 393216,
+            "kind": "index",
+            "node": "index"
+          },
+          {
+            "id": "s1-data",
+            "label": "Row Data",
+            "bytes": 67108864,
+            "kind": "chunk",
+            "node": "streams"
+          },
+          {
+            "id": "s1-footer",
+            "label": "Stripe Footer",
+            "bytes": 2048,
+            "kind": "footer",
+            "node": "sfooter"
+          }
+        ]
+      },
+      {
+        "id": "meta",
+        "label": "Metadata (Stripe Statistics)",
+        "bytes": 4096,
+        "kind": "index",
+        "node": "metadata",
+        "sample": "stripe 0: event_ts min 00:00:00 max 11:59:59\nstripe 1: event_ts min 12:00:00 max 23:59:59"
+      },
+      {
+        "id": "footer",
+        "label": "File Footer",
+        "bytes": 8192,
+        "kind": "footer",
+        "node": "footer",
+        "sample": "Footer {\n  numberOfRows: 4,000,000\n  types: struct<event_ts:timestamp,user_id:bigint,event_type:string,payload:string>\n  stripes: [ {offset: 3, indexLength: 393216, dataLength: 67108864, footerLength: 2048}, … ]\n  statistics: ( … file-level column statistics … )\n}"
+      },
+      {
+        "id": "ps",
+        "label": "Postscript",
+        "bytes": 24,
+        "kind": "header",
+        "node": "postscript",
+        "description": "Uncompressed, so it can be read directly.",
+        "sample": "PostScript {\n  footerLength: 8192, compression: ZSTD,\n  compressionBlockSize: 262144, version: [0, 12], magic: \"ORC\"\n}"
+      },
+      {
+        "id": "ps-len",
+        "label": "Length (1 Byte)",
+        "bytes": 1,
+        "kind": "magic",
+        "node": "postscript",
+        "sample": "18    → 24-Byte Postscript"
+      }
+    ]
+  },
+  "implementations": [
+    {
+      "id": "trino-orc",
+      "label": "Trino on EKS Reads ORC in S3",
+      "description": "Example deployment using Trino on EKS and Glue Data Catalog to read ORC files in S3.",
+      "sources": [
+        {
+          "title": "ORC Specification v1",
+          "url": "https://orc.apache.org/specification/ORCv1/"
+        },
+        {
+          "title": "ORC Indexes",
+          "url": "https://orc.apache.org/docs/indexes.html"
+        },
+        {
+          "title": "Trino object storage file formats",
+          "url": "https://trino.io/docs/current/object-storage/file-formats.html"
+        },
+        {
+          "title": "Trino Hive connector",
+          "url": "https://trino.io/docs/current/connector/hive.html"
+        },
+        {
+          "title": "Trino on Kubernetes with Helm",
+          "url": "https://trino.io/docs/current/installation/kubernetes.html"
+        },
+        {
+          "title": "Trino Hive connector",
+          "url": "https://trino.io/docs/current/connector/hive.html"
+        },
+        {
+          "title": "EKS managed node groups",
+          "url": "https://docs.aws.amazon.com/eks/latest/userguide/managed-node-groups.html"
+        }
+      ],
+      "tiers": [
+        {
+          "id": "management",
+          "label": "Cluster and catalog",
+          "z": 2,
+          "size": [
+            16,
+            3
+          ]
+        },
+        {
+          "id": "processing",
+          "label": "Reading on EKS",
+          "z": 1,
+          "size": [
+            16,
+            3
+          ]
+        },
+        {
+          "id": "storage",
+          "label": "ORC Storage",
+          "z": 0,
+          "size": [
+            16,
+            3
+          ]
+        }
+      ],
+      "nodes": {
+        "trino-orc-client": {
+          "label": "SQL user with the Trino CLI",
+          "kind": "client",
+          "tier": "management",
+          "x": 0,
+          "y": 1.5,
+          "description": "Sends SQL to the coordinator and receives the results.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-orc-internals.md#§7"
+            }
+          ]
+        },
+        "trino-orc-trino": {
+          "label": "Trino Worker ORC Reader",
+          "kind": "worker",
+          "tier": "processing",
+          "x": 8,
+          "y": 1.5,
+          "realizes": [
+            "reader"
+          ],
+          "description": "Interprets compression and metadata from the Postscript and applies predicates and projection to the read.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-orc-internals.md#§7"
+            }
+          ],
+          "management": {
+            "type": "customer",
+            "scope": "You manage Trino workers and read configuration."
+          }
+        },
+        "trino-orc-file": {
+          "label": "ORC Object in S3",
+          "kind": "file",
+          "tier": "storage",
+          "x": 8,
+          "y": 1.5,
+          "svc": "s3",
+          "realizes": [
+            "magic",
+            "stripes",
+            "metadata",
+            "footer",
+            "postscript",
+            "index",
+            "streams",
+            "sfooter"
+          ],
+          "description": "Stores the header, stripes, indexes, streams, and footers in one file.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-orc-internals.md#§7"
+            }
+          ],
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the S3 infrastructure, and the user manages files and permissions."
+          }
+        },
+        "trino-orc-hive": {
+          "label": "Hive Catalog ORC Settings",
+          "kind": "catalog",
+          "tier": "processing",
+          "x": 2,
+          "y": 1.5,
+          "description": "To use Bloom filters, verify the files have the indexes and check orc.bloom-filters.enabled.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-orc-internals.md#§7"
+            }
+          ],
+          "management": {
+            "type": "customer",
+            "scope": "The user manages the Hive connector configuration."
+          }
+        },
+        "trino-orc-eks": {
+          "label": "Amazon EKS / Kubernetes API",
+          "svc": "eks",
+          "kind": "service",
+          "tier": "management",
+          "x": 2,
+          "y": 1.5,
+          "description": "Manages the Trino coordinator and worker pods.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-orc-internals.md#§7"
+            }
+          ],
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the EKS control plane. The operator manages cluster configuration through the Kubernetes API."
+          }
+        },
+        "trino-orc-glue": {
+          "label": "AWS Glue Data Catalog",
+          "svc": "glue",
+          "kind": "catalog",
+          "tier": "management",
+          "x": 8,
+          "y": 1.5,
+          "description": "Provides Hive table metadata and the location of the data.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-orc-internals.md#§7"
+            }
+          ],
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the Glue infrastructure, and the user manages the catalog and permissions."
+          }
+        },
+        "trino-orc-coordinator": {
+          "label": "Trino Coordinator Pod",
+          "kind": "service",
+          "tier": "processing",
+          "x": 5,
+          "y": 1.5,
+          "description": "Resolves the table through the Hive connector and assigns read work to the workers.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-orc-internals.md#§7"
+            }
+          ],
+          "management": {
+            "type": "customer",
+            "scope": "The user manages the Trino coordinator."
+          }
+        },
+        "trino-orc-ec2": {
+          "label": "EC2 / EKS nodes",
+          "svc": "ec2",
+          "kind": "host",
+          "tier": "processing",
+          "x": 13,
+          "y": 1.5,
+          "description": "EC2 nodes that run Trino pods.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-orc-internals.md#§7"
+            }
+          ],
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the EC2 infrastructure, and the user manages the node group."
+          }
+        }
+      },
+      "links": [
+        {
+          "id": "trino-orc-submit",
+          "from": "trino-orc-client",
+          "to": "trino-orc-coordinator",
+          "label": "Submit SQL"
+        },
+        {
+          "id": "trino-orc-result",
+          "from": "trino-orc-coordinator",
+          "to": "trino-orc-client",
+          "label": "Return results"
+        },
+        {
+          "id": "trino-orc-host-coordinator",
+          "from": "trino-orc-ec2",
+          "to": "trino-orc-coordinator",
+          "label": "Run the coordinator pod"
+        },
+        {
+          "id": "trino-orc-hive-connection",
+          "from": "trino-orc-hive",
+          "to": "trino-orc-trino",
+          "label": "Configure Indexes to Use"
+        },
+        {
+          "id": "trino-orc-glue-resolve",
+          "from": "trino-orc-coordinator",
+          "to": "trino-orc-glue",
+          "label": "Get the table location",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-orc-internals.md#§7"
+            }
+          ]
+        },
+        {
+          "id": "trino-orc-schedule",
+          "from": "trino-orc-eks",
+          "to": "trino-orc-coordinator",
+          "label": "Deploy the coordinator pod",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-orc-internals.md#§7"
+            }
+          ]
+        },
+        {
+          "id": "trino-orc-task",
+          "from": "trino-orc-coordinator",
+          "to": "trino-orc-trino",
+          "label": "Assign read work",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-orc-internals.md#§7"
+            }
+          ]
+        },
+        {
+          "id": "trino-orc-host",
+          "from": "trino-orc-ec2",
+          "to": "trino-orc-trino",
+          "label": "Run worker pods",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-orc-internals.md#§7"
+            }
+          ]
+        }
+      ],
+      "groups": [
+        {
+          "kind": "cloud",
+          "provider": "aws",
+          "label": "AWS account",
+          "tier": [
+            "management",
+            "processing",
+            "storage"
+          ],
+          "nodes": [
+            "trino-orc-trino",
+            "trino-orc-file",
+            "trino-orc-hive",
+            "trino-orc-eks",
+            "trino-orc-glue",
+            "trino-orc-coordinator",
+            "trino-orc-ec2"
+          ]
+        },
+        {
+          "kind": "cluster",
+          "label": "EKS cluster / Trino",
+          "tier": [
+            "processing"
+          ],
+          "nodes": [
+            "trino-orc-coordinator",
+            "trino-orc-trino",
+            "trino-orc-ec2",
+            "trino-orc-hive"
+          ]
+        }
+      ],
+      "layout2d": {
+        "tiers": [
+          {
+            "id": "diagram",
+            "label": "Implementation architecture",
+            "z": 0,
+            "size": [
+              29,
+              20
+            ]
+          }
+        ],
+        "nodes": {
+          "trino-orc-client": {
+            "tier": "diagram",
+            "x": 2,
+            "y": 2
+          },
+          "trino-orc-eks": {
+            "tier": "diagram",
+            "x": 8,
+            "y": 2
+          },
+          "trino-orc-ec2": {
+            "tier": "diagram",
+            "x": 14,
+            "y": 2
+          },
+          "trino-orc-coordinator": {
+            "tier": "diagram",
+            "x": 14,
+            "y": 5
+          },
+          "trino-orc-trino": {
+            "tier": "diagram",
+            "x": 14,
+            "y": 8
+          },
+          "trino-orc-hive": {
+            "tier": "diagram",
+            "x": 14,
+            "y": 11
+          },
+          "trino-orc-glue": {
+            "tier": "diagram",
+            "x": 20,
+            "y": 2
+          },
+          "trino-orc-file": {
+            "tier": "diagram",
+            "x": 20,
+            "y": 5
+          }
+        },
+        "groups": [
+          {
+            "kind": "cloud",
+            "provider": "aws",
+            "label": "Logical ownership in AWS",
+            "tier": [
+              "diagram"
+            ],
+            "nodes": [
+              "trino-orc-eks",
+              "trino-orc-ec2",
+              "trino-orc-coordinator",
+              "trino-orc-trino",
+              "trino-orc-hive",
+              "trino-orc-glue",
+              "trino-orc-file"
+            ]
+          },
+          {
+            "kind": "vpc",
+            "provider": "aws",
+            "label": "Execution nodes in the user's VPC",
+            "tier": [
+              "diagram"
+            ],
+            "nodes": [
+              "trino-orc-ec2",
+              "trino-orc-coordinator",
+              "trino-orc-trino",
+              "trino-orc-hive"
+            ]
+          },
+          {
+            "kind": "cluster",
+            "label": "Trino on EKS",
+            "tier": [
+              "diagram"
+            ],
+            "x0": 12,
+            "y0": 0,
+            "x1": 16,
+            "y1": 15,
+            "nodes": [
+              "trino-orc-ec2",
+              "trino-orc-coordinator",
+              "trino-orc-trino",
+              "trino-orc-hive"
+            ]
+          }
+        ]
+      },
+      "layout3d": {
+        "tiers": [
+          {
+            "id": "zone0",
+            "label": "Trino CLI",
+            "z": 0,
+            "origin": [
+              0,
+              0
+            ],
+            "size": [
+              5,
+              5
+            ]
+          },
+          {
+            "id": "zone1",
+            "label": "EKS control plane",
+            "z": 0,
+            "origin": [
+              7,
+              0
+            ],
+            "size": [
+              5,
+              5
+            ]
+          },
+          {
+            "id": "zone2",
+            "label": "Trino on EKS",
+            "z": 0,
+            "origin": [
+              14,
+              0
+            ],
+            "size": [
+              5,
+              12
+            ]
+          },
+          {
+            "id": "zone3",
+            "label": "Glue and S3",
+            "z": 0,
+            "origin": [
+              21,
+              0
+            ],
+            "size": [
+              5,
+              6
+            ]
+          }
+        ],
+        "nodes": {
+          "trino-orc-client": {
+            "tier": "zone0",
+            "x": 2,
+            "y": 1
+          },
+          "trino-orc-eks": {
+            "tier": "zone1",
+            "x": 2,
+            "y": 1
+          },
+          "trino-orc-ec2": {
+            "tier": "zone2",
+            "x": 2,
+            "y": 1
+          },
+          "trino-orc-coordinator": {
+            "tier": "zone2",
+            "x": 2,
+            "y": 4
+          },
+          "trino-orc-trino": {
+            "tier": "zone2",
+            "x": 2,
+            "y": 7
+          },
+          "trino-orc-hive": {
+            "tier": "zone2",
+            "x": 2,
+            "y": 10
+          },
+          "trino-orc-glue": {
+            "tier": "zone3",
+            "x": 2,
+            "y": 1
+          },
+          "trino-orc-file": {
+            "tier": "zone3",
+            "x": 2,
+            "y": 4
+          }
+        },
+        "groups": [
+          {
+            "kind": "cloud",
+            "provider": "aws",
+            "label": "Logical ownership in AWS",
+            "tier": [
+              "zone0",
+              "zone1",
+              "zone2",
+              "zone3"
+            ],
+            "nodes": [
+              "trino-orc-eks",
+              "trino-orc-ec2",
+              "trino-orc-coordinator",
+              "trino-orc-trino",
+              "trino-orc-hive",
+              "trino-orc-glue",
+              "trino-orc-file"
+            ]
+          },
+          {
+            "kind": "vpc",
+            "provider": "aws",
+            "label": "Execution nodes in the user's VPC",
+            "tier": [
+              "zone0",
+              "zone1",
+              "zone2",
+              "zone3"
+            ],
+            "nodes": [
+              "trino-orc-ec2",
+              "trino-orc-coordinator",
+              "trino-orc-trino",
+              "trino-orc-hive"
+            ]
+          },
+          {
+            "kind": "cluster",
+            "label": "Trino on EKS",
+            "tier": [
+              "zone2"
+            ],
+            "nodes": [
+              "trino-orc-ec2",
+              "trino-orc-coordinator",
+              "trino-orc-trino",
+              "trino-orc-hive"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

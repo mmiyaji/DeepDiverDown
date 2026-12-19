@@ -1,0 +1,845 @@
+{
+  "name": "DuckDB: Parquet Scans and Row Group Pruning",
+  "description": "Using orders from the seven-day sample window from 2026-01-25 inclusive to 2026-02-01 exclusive, trace footer column statistics, projection and filter pushdown, and how to read the physical plan.",
+  "reference": {
+    "objectives": [
+      "Explain which reads column projection and filter pushdown eliminate.",
+      "Trace which ranges can be pruned using per-row-group min/max and which ranges still require row-level evaluation.",
+      "Distinguish the information available from EXPLAIN, EXPLAIN ANALYZE, and parquet_metadata."
+    ],
+    "sources": [
+      {
+        "title": "DuckDB Parquet Overview",
+        "url": "https://duckdb.org/docs/2.0/data/parquet/overview.html"
+      },
+      {
+        "title": "DuckDB Parquet Tips",
+        "url": "https://duckdb.org/docs/2.0/data/parquet/tips.html"
+      },
+      {
+        "title": "DuckDB Reading and Writing Parquet Files",
+        "url": "https://duckdb.org/docs/data/parquet"
+      },
+      {
+        "title": "DuckDB Querying Parquet Metadata",
+        "url": "https://duckdb.org/docs/current/data/parquet/metadata"
+      },
+      {
+        "title": "DuckDB EXPLAIN",
+        "url": "https://duckdb.org/docs/stable/guides/meta/explain"
+      },
+      {
+        "title": "DuckDB Profiling",
+        "url": "https://duckdb.org/docs/current/dev/profiling"
+      }
+    ]
+  },
+  "sources": [
+    "docs/reference-duckdb-parquet-scan.md"
+  ],
+  "evidence": [
+    {
+      "type": "doc",
+      "ref": "docs/reference-duckdb-parquet-scan.md#§1"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-duckdb-parquet-scan.md#§2"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-duckdb-parquet-scan.md#§3"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-duckdb-parquet-scan.md#§4"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-duckdb-parquet-scan.md#§5"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-duckdb-parquet-scan.md#§6"
+    }
+  ],
+  "tiers": [
+    {
+      "id": "engine",
+      "label": "DuckDB physical plan",
+      "z": 1,
+      "origin": [
+        0,
+        0
+      ],
+      "size": [
+        16,
+        3
+      ]
+    },
+    {
+      "id": "parquet",
+      "label": "orders.parquet",
+      "z": 0,
+      "origin": [
+        2,
+        0
+      ],
+      "size": [
+        12,
+        3
+      ]
+    }
+  ],
+  "nodes": {
+    "query": {
+      "label": "Query SQL and plan inspection",
+      "kind": "actor",
+      "tier": "engine",
+      "x": 1,
+      "y": 1.5,
+      "description": "Run or plan the query for customer 42 in the seven-day sample window from 2026-01-25 inclusive to 2026-02-01 exclusive.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-duckdb-parquet-scan.md#§2"
+        }
+      ]
+    },
+    "optimizer": {
+      "label": "Read optimization",
+      "kind": "service",
+      "tier": "engine",
+      "x": 4,
+      "y": 1.5,
+      "description": "Passes the required columns and pushable predicates to the scan.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-duckdb-parquet-scan.md#§2"
+        }
+      ]
+    },
+    "scan": {
+      "label": "Parquet scan",
+      "kind": "worker",
+      "tier": "engine",
+      "x": 8,
+      "y": 1.5,
+      "description": "Reads the column chunks of candidate groups and evaluates the pushed-down conditions row by row.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-duckdb-parquet-scan.md#§3"
+        }
+      ]
+    },
+    "project": {
+      "label": "Result projection",
+      "kind": "worker",
+      "tier": "engine",
+      "x": 12,
+      "y": 1.5,
+      "description": "Returns the order number and amount.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-duckdb-parquet-scan.md#§3"
+        }
+      ]
+    },
+    "profile": {
+      "label": "Runtime observation",
+      "kind": "external",
+      "tier": "engine",
+      "x": 15,
+      "y": 1.5,
+      "description": "Displays the executed physical operators along with row counts and timings.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-duckdb-parquet-scan.md#§4"
+        }
+      ]
+    },
+    "footer": {
+      "label": "Footer statistics",
+      "kind": "segment",
+      "tier": "parquet",
+      "x": 3,
+      "y": 1.5,
+      "description": "Holds the locations of the column chunks within each row group and any available statistics.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-duckdb-parquet-scan.md#§3"
+        }
+      ]
+    },
+    "groups": {
+      "label": "Row group",
+      "kind": "segment",
+      "tier": "parquet",
+      "x": 7,
+      "y": 1.5,
+      "description": "Bundles the per-column chunks for the same row range.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-duckdb-parquet-scan.md#§3"
+        }
+      ]
+    },
+    "columns": {
+      "label": "Column chunks",
+      "kind": "segment",
+      "tier": "parquet",
+      "x": 11,
+      "y": 1.5,
+      "description": "Physically stores the selected columns and condition columns of each row group.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-duckdb-parquet-scan.md#§3"
+        }
+      ]
+    }
+  },
+  "links": [
+    {
+      "id": "submit",
+      "from": "query",
+      "to": "optimizer",
+      "label": "Plan the SQL",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-duckdb-parquet-scan.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "push",
+      "from": "optimizer",
+      "to": "scan",
+      "label": "Pass required columns and predicates",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-duckdb-parquet-scan.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "metadata",
+      "from": "footer",
+      "to": "scan",
+      "label": "Consult available column statistics",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-duckdb-parquet-scan.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "skip",
+      "from": "scan",
+      "to": "groups",
+      "label": "Select groups that may match the conditions",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-duckdb-parquet-scan.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "read",
+      "from": "columns",
+      "to": "scan",
+      "label": "Read required columns of candidate groups",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-duckdb-parquet-scan.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "return",
+      "from": "scan",
+      "to": "project",
+      "label": "Return rows that satisfy the conditions",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-duckdb-parquet-scan.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "inspect",
+      "from": "optimizer",
+      "to": "query",
+      "label": "Inspect physical plan",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-duckdb-parquet-scan.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "measure",
+      "from": "scan",
+      "to": "profile",
+      "label": "Record executed operators",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-duckdb-parquet-scan.md#§4"
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "read-week",
+      "label": "Read the columns and row groups needed for customer 42",
+      "visual": "grid",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-duckdb-parquet-scan.md#§3"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "submit",
+            "push"
+          ],
+          "note": "The output columns are order_id and amount. The 2 columns referenced by the predicates are also required by the scan; notes is not needed.",
+          "prune": [
+            "col:notes"
+          ]
+        },
+        {
+          "links": [
+            "metadata",
+            "skip"
+          ],
+          "note": "G0's maximum date falls before the period. G2's minimum customer_id is 100, so both are pruned.",
+          "prune": [
+            "row:g0",
+            "row:g2"
+          ]
+        },
+        {
+          "links": [
+            "read",
+            "return"
+          ],
+          "note": "Reference G1's required columns to evaluate the conditions on the remaining rows, and return the order number and amount.",
+          "read": [
+            "g1:order_id",
+            "g1:amount",
+            "g1:order_date",
+            "g1:customer_id"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "inspect-plan",
+      "label": "Distinguish the physical plan from execution results",
+      "visual": "grid",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-duckdb-parquet-scan.md#§4"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "submit",
+            "inspect"
+          ],
+          "note": "In the EXPLAIN scan, check the projected columns and filters. Output row counts are estimates.",
+          "prune": [
+            "col:notes"
+          ]
+        },
+        {
+          "links": [
+            "metadata"
+          ],
+          "note": "Use parquet_metadata to view the date and customer min/max, and confirm the basis for which groups can be pruned.",
+          "prune": [
+            "row:g0",
+            "row:g2"
+          ]
+        },
+        {
+          "links": [
+            "measure",
+            "return"
+          ],
+          "note": "Run the query with EXPLAIN ANALYZE and examine the number of rows passing through each operator and the execution time.",
+          "read": [
+            "g1:order_id",
+            "g1:amount",
+            "g1:order_date",
+            "g1:customer_id"
+          ]
+        }
+      ]
+    }
+  ],
+  "requirements": [
+    {
+      "id": "BR-01",
+      "kind": "usecase",
+      "title": "Retrieve required order columns",
+      "text": "Return order numbers and amounts for matching orders.",
+      "links": [
+        "push",
+        "return"
+      ],
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-duckdb-parquet-scan.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "BR-02",
+      "kind": "rule",
+      "title": "Trace the basis for read decisions",
+      "text": "Column statistics, plan estimates, and runtime metrics can be cross-checked.",
+      "links": [
+        "metadata",
+        "inspect",
+        "measure"
+      ],
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-duckdb-parquet-scan.md#§4"
+        }
+      ]
+    }
+  ],
+  "unknowns": [
+    {
+      "id": "UNK-01",
+      "text": "Whether the actual file has statistics, the number of pruned row groups, the physical plan output, and the execution time are unverified.",
+      "refs": [
+        "footer",
+        "groups",
+        "profile"
+      ]
+    }
+  ],
+  "gates": {
+    "maxDrift": 0,
+    "maxHigh": 0
+  },
+  "grid": {
+    "title": "Row-group-level pruning and column projection",
+    "rowLabel": "Row group",
+    "colLabel": "Column chunks",
+    "unit": " Unit",
+    "node": "columns",
+    "rows": [
+      {
+        "id": "g0",
+        "label": "G0 · Outside date range"
+      },
+      {
+        "id": "g1",
+        "label": "G1 · Candidate"
+      },
+      {
+        "id": "g2",
+        "label": "G2 · Outside customer range"
+      }
+    ],
+    "cols": [
+      {
+        "id": "order_date",
+        "label": "order_date"
+      },
+      {
+        "id": "customer_id",
+        "label": "customer_id"
+      },
+      {
+        "id": "order_id",
+        "label": "order_id"
+      },
+      {
+        "id": "amount",
+        "label": "amount"
+      },
+      {
+        "id": "notes",
+        "label": "notes"
+      }
+    ],
+    "values": [
+      [
+        1,
+        1,
+        1,
+        1,
+        1
+      ],
+      [
+        1,
+        1,
+        1,
+        1,
+        1
+      ],
+      [
+        1,
+        1,
+        1,
+        1,
+        1
+      ]
+    ],
+    "cellNote": "1 cell = 1 column chunk. Illustrative diagram with each cell weighted as 1.",
+    "note": "Proportions in the diagram are based on chunk counts. They do not reflect disk I/O volume or measured byte counts."
+  },
+  "implementations": [
+    {
+      "id": "python-parquet",
+      "label": "DuckDB and Parquet embedded in Python",
+      "description": "An example in which DuckDB running inside a Python process reads a local orders.parquet directly. It narrows down the required columns and row groups, and both data reading and performance observation are handled by the same embedded engine.",
+      "sources": [
+        {
+          "title": "DuckDB Reading and Writing Parquet Files",
+          "url": "https://duckdb.org/docs/data/parquet"
+        },
+        {
+          "title": "DuckDB Querying Parquet Metadata",
+          "url": "https://duckdb.org/docs/current/data/parquet/metadata"
+        },
+        {
+          "title": "DuckDB EXPLAIN",
+          "url": "https://duckdb.org/docs/stable/guides/meta/explain"
+        },
+        {
+          "title": "DuckDB Profiling",
+          "url": "https://duckdb.org/docs/current/dev/profiling"
+        },
+        {
+          "title": "DuckDB Python API",
+          "url": "https://duckdb.org/docs/stable/clients/python/overview"
+        }
+      ],
+      "tiers": [
+        {
+          "id": "processing",
+          "label": "Data processing and storage",
+          "z": 0,
+          "size": [
+            14,
+            5
+          ]
+        },
+        {
+          "id": "setup",
+          "label": "Runtime configuration and artifacts",
+          "z": 1,
+          "size": [
+            14,
+            3
+          ]
+        }
+      ],
+      "groups": [
+        {
+          "kind": "datacenter",
+          "label": "User's PC / server",
+          "provider": "onprem",
+          "tier": [
+            "processing",
+            "setup"
+          ],
+          "nodes": [
+            "python-parquet-host",
+            "python-parquet-engine",
+            "python-parquet-parquet",
+            "python-parquet-metadata"
+          ]
+        }
+      ],
+      "nodes": {
+        "python-parquet-host": {
+          "label": "Self-managed Python host",
+          "kind": "host",
+          "tier": "processing",
+          "x": 3,
+          "y": 0,
+          "description": "The user manages the Python process and the local file system.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-duckdb-parquet-scan.md#§7"
+            }
+          ]
+        },
+        "python-parquet-client": {
+          "label": "Python DuckDB connection",
+          "kind": "client",
+          "tier": "processing",
+          "x": 1,
+          "y": 1.15,
+          "realizes": [
+            "query"
+          ],
+          "description": "Runs SQL through a connection created with duckdb.connect.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-duckdb-parquet-scan.md#§7"
+            }
+          ]
+        },
+        "python-parquet-engine": {
+          "label": "The DuckDB engine in the same process",
+          "kind": "worker",
+          "tier": "processing",
+          "x": 1,
+          "y": 3.65,
+          "realizes": [
+            "optimizer",
+            "scan",
+            "project",
+            "profile"
+          ],
+          "description": "Passes predicates and column requests to read_parquet and observes execution with EXPLAIN ANALYZE.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-duckdb-parquet-scan.md#§7"
+            }
+          ]
+        },
+        "python-parquet-parquet": {
+          "label": "Local orders.parquet",
+          "kind": "file",
+          "tier": "processing",
+          "x": 5,
+          "y": 1.15,
+          "realizes": [
+            "footer",
+            "groups",
+            "columns"
+          ],
+          "description": "Holds the footer and column chunks and can be read directly.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-duckdb-parquet-scan.md#§7"
+            }
+          ]
+        },
+        "python-parquet-metadata": {
+          "label": "Diagnostic parquet_metadata SQL",
+          "kind": "file",
+          "tier": "setup",
+          "x": 1,
+          "y": 1.5,
+          "description": "Checks the date and customer ID min/max and uses them to explain the candidate groups.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-duckdb-parquet-scan.md#§7"
+            }
+          ]
+        }
+      },
+      "links": [
+        {
+          "id": "python-parquet-host-python",
+          "from": "python-parquet-host",
+          "to": "python-parquet-client",
+          "label": "Run Python"
+        },
+        {
+          "id": "python-parquet-host-files",
+          "from": "python-parquet-host",
+          "to": "python-parquet-parquet",
+          "label": "Provide local files"
+        },
+        {
+          "id": "python-parquet-metadata-connection",
+          "from": "python-parquet-metadata",
+          "to": "python-parquet-client",
+          "label": "Inspect in-file statistics"
+        }
+      ],
+      "layout2d": {
+        "tiers": [
+          {
+            "id": "diagram",
+            "label": "Implementation architecture",
+            "z": 0,
+            "size": [
+              27,
+              20
+            ]
+          }
+        ],
+        "nodes": {
+          "python-parquet-host": {
+            "tier": "diagram",
+            "x": 2,
+            "y": 2
+          },
+          "python-parquet-client": {
+            "tier": "diagram",
+            "x": 2,
+            "y": 5
+          },
+          "python-parquet-engine": {
+            "tier": "diagram",
+            "x": 2,
+            "y": 8
+          },
+          "python-parquet-parquet": {
+            "tier": "diagram",
+            "x": 2,
+            "y": 11
+          },
+          "python-parquet-metadata": {
+            "tier": "diagram",
+            "x": 2,
+            "y": 14
+          }
+        },
+        "groups": [
+          {
+            "kind": "datacenter",
+            "label": "User's PC / server",
+            "provider": "onprem",
+            "tier": [
+              "diagram"
+            ],
+            "x0": -0.8,
+            "y0": -0.8,
+            "x1": 4.8,
+            "y1": 18.8,
+            "nodes": [
+              "python-parquet-host",
+              "python-parquet-client",
+              "python-parquet-engine",
+              "python-parquet-parquet",
+              "python-parquet-metadata"
+            ]
+          },
+          {
+            "kind": "nodegroup",
+            "label": "Self-managed host",
+            "tier": [
+              "diagram"
+            ],
+            "x0": 0,
+            "y0": 0,
+            "x1": 4,
+            "y1": 18,
+            "nodes": [
+              "python-parquet-host",
+              "python-parquet-client",
+              "python-parquet-engine",
+              "python-parquet-parquet",
+              "python-parquet-metadata"
+            ]
+          }
+        ]
+      },
+      "layout3d": {
+        "tiers": [
+          {
+            "id": "zone0",
+            "label": "Self-managed host",
+            "z": 0,
+            "origin": [
+              0,
+              0
+            ],
+            "size": [
+              5,
+              15
+            ]
+          }
+        ],
+        "nodes": {
+          "python-parquet-host": {
+            "tier": "zone0",
+            "x": 2,
+            "y": 1
+          },
+          "python-parquet-client": {
+            "tier": "zone0",
+            "x": 2,
+            "y": 4
+          },
+          "python-parquet-engine": {
+            "tier": "zone0",
+            "x": 2,
+            "y": 7
+          },
+          "python-parquet-parquet": {
+            "tier": "zone0",
+            "x": 2,
+            "y": 10
+          },
+          "python-parquet-metadata": {
+            "tier": "zone0",
+            "x": 2,
+            "y": 13
+          }
+        },
+        "groups": [
+          {
+            "kind": "datacenter",
+            "label": "User's PC / server",
+            "provider": "onprem",
+            "tier": [
+              "zone0"
+            ],
+            "nodes": [
+              "python-parquet-host",
+              "python-parquet-client",
+              "python-parquet-engine",
+              "python-parquet-parquet",
+              "python-parquet-metadata"
+            ]
+          },
+          {
+            "kind": "nodegroup",
+            "label": "Self-managed host",
+            "tier": [
+              "zone0"
+            ],
+            "nodes": [
+              "python-parquet-host",
+              "python-parquet-client",
+              "python-parquet-engine",
+              "python-parquet-parquet",
+              "python-parquet-metadata"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,976 @@
+{
+  "name": "Databricks Delta: Liquid Clustering, deletion vectors, and file skipping",
+  "description": "Follow key-based reclustering, logical row deletion, and file skipping using statistics and runtime keys through the Delta log of a managed Delta table. A logical model based on public information as of November 2026.",
+  "parent": {
+    "model": "databricks",
+    "node": "storage"
+  },
+  "reference": {
+    "objectives": [
+      "Distinguish setting clustering keys from reclustering existing files.",
+      "Follow how deletion vectors invalidate rows without rewriting Parquet, and distinguish PURGE from VACUUM.",
+      "Follow file skipping using file statistics and runtime join keys from the Delta log."
+    ],
+    "sources": [
+      {
+        "title": "Liquid clustering",
+        "url": "https://docs.databricks.com/aws/en/tables/clustering"
+      },
+      {
+        "title": "Delta clustered table protocol",
+        "url": "https://github.com/delta-io/delta/blob/master/PROTOCOL.md#clustered-table"
+      },
+      {
+        "title": "Deletion vectors",
+        "url": "https://docs.databricks.com/aws/en/tables/features/deletion-vectors"
+      },
+      {
+        "title": "Delta Lake protocol: Deletion Vectors",
+        "url": "https://github.com/delta-io/delta/blob/master/PROTOCOL.md#deletion-vectors"
+      },
+      {
+        "title": "Data skipping",
+        "url": "https://docs.databricks.com/aws/en/tables/data-skipping"
+      },
+      {
+        "title": "Dynamic file pruning",
+        "url": "https://docs.databricks.com/aws/en/optimizations/dynamic-file-pruning"
+      },
+      {
+        "title": "Predictive optimization",
+        "url": "https://docs.databricks.com/aws/en/optimizations/predictive-optimization"
+      },
+      {
+        "title": "Optimize data file layout",
+        "url": "https://docs.databricks.com/aws/en/tables/operations/optimize"
+      },
+      {
+        "title": "Delta protocol compatibility",
+        "url": "https://docs.databricks.com/aws/en/delta/feature-compatibility"
+      },
+      {
+        "title": "Managed storage",
+        "url": "https://docs.databricks.com/aws/en/connect/unity-catalog/cloud-storage/managed-storage"
+      },
+      {
+        "title": "Liquid Clustering file layout and file statistics",
+        "url": "https://www.databricks.com/blog/debunking-8-data-layout-myths-why-liquid-clustering-outperforms-partitioning"
+      }
+    ]
+  },
+  "sources": [
+    "docs/reference-databricks-liquid-clustering-internals.md"
+  ],
+  "evidence": [
+    {
+      "type": "doc",
+      "ref": "docs/reference-databricks-liquid-clustering-internals.md#§8"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-databricks-liquid-clustering-internals.md#§1"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-databricks-liquid-clustering-internals.md#§3"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-databricks-liquid-clustering-internals.md#§4"
+    }
+  ],
+  "tiers": [
+    {
+      "id": "control",
+      "label": "Key selection and SQL submission",
+      "z": 2,
+      "size": [
+        22,
+        4
+      ]
+    },
+    {
+      "id": "compute",
+      "label": "Maintenance and queries",
+      "z": 1,
+      "size": [
+        22,
+        4
+      ]
+    },
+    {
+      "id": "storage",
+      "label": "Delta log and Parquet files",
+      "z": 0,
+      "size": [
+        22,
+        4
+      ]
+    }
+  ],
+  "nodes": {
+    "operator": {
+      "label": "User SQL",
+      "kind": "client",
+      "tier": "control",
+      "x": 0,
+      "y": 1.5,
+      "description": "Set CLUSTER BY, issue OPTIMIZE or DELETE / UPDATE / MERGE, or run a filtered query.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-databricks-liquid-clustering-internals.md#§2"
+        }
+      ]
+    },
+    "workload": {
+      "label": "Query history and AUTO key selection",
+      "kind": "service",
+      "tier": "control",
+      "x": 8,
+      "y": 1.5,
+      "description": "CLUSTER BY AUTO analyzes query patterns such as filters. It requires Predictive Optimization and other prerequisites, and it may not select keys.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-databricks-liquid-clustering-internals.md#§2"
+        }
+      ]
+    },
+    "optimize": {
+      "label": "Reclustering and rewriting",
+      "kind": "worker",
+      "tier": "compute",
+      "x": 0,
+      "y": 1.5,
+      "description": "OPTIMIZE reorganizes eligible files by clustering columns. It normally works incrementally; FULL also revisits the existing layout. REORG TABLE APPLY PURGE rewrites files to apply deletion vectors.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-databricks-liquid-clustering-internals.md#§2"
+        }
+      ]
+    },
+    "query": {
+      "label": "Skipping files using file statistics",
+      "kind": "worker",
+      "tier": "compute",
+      "x": 8,
+      "y": 1.5,
+      "description": "Narrow the candidate set using query predicates and file minimum and maximum values. Files with overlapping ranges remain candidates.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-databricks-liquid-clustering-internals.md#§2"
+        }
+      ]
+    },
+    "dfp": {
+      "label": "Pruning using runtime join keys",
+      "kind": "worker",
+      "tier": "compute",
+      "x": 15,
+      "y": 1.5,
+      "description": "Compare join keys from the smaller side's results with file statistics on the larger side to skip files (Dynamic File Pruning). Eligibility depends on query shape and other conditions.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-databricks-liquid-clustering-internals.md#§2"
+        }
+      ]
+    },
+    "oldfiles": {
+      "label": "Parquet files before reclustering",
+      "kind": "db",
+      "tier": "storage",
+      "x": 0,
+      "y": 1.5,
+      "description": "Parquet files in the current snapshot. Changing keys alone does not rewrite them.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-databricks-liquid-clustering-internals.md#§2"
+        }
+      ]
+    },
+    "newfiles": {
+      "label": "Parquet files after reclustering",
+      "kind": "db",
+      "tier": "storage",
+      "x": 5,
+      "y": 1.5,
+      "description": "Parquet files written by OPTIMIZE or PURGE. Value ranges reflect locality along clustering keys.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-databricks-liquid-clustering-internals.md#§2"
+        }
+      ]
+    },
+    "dv": {
+      "label": "Deletion Vector",
+      "kind": "file",
+      "tier": "storage",
+      "x": 10,
+      "y": 1.5,
+      "description": "Logically invalidated row positions are recorded without rewriting Parquet; the reader excludes those positions.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-databricks-liquid-clustering-internals.md#§2"
+        }
+      ]
+    },
+    "log": {
+      "label": "Delta log (versions, statistics, and clustering settings)",
+      "kind": "db",
+      "tier": "storage",
+      "x": 16,
+      "y": 1.5,
+      "description": "Stores add/remove actions, DV references, file statistics, and delta.clustering in domainMetadata. Clustered add actions record clusteringProvider.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-databricks-liquid-clustering-internals.md#§2"
+        }
+      ]
+    }
+  },
+  "links": [
+    {
+      "id": "manual",
+      "from": "operator",
+      "to": "log",
+      "label": "Record the clustering columns",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-databricks-liquid-clustering-internals.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "trend",
+      "from": "workload",
+      "to": "log",
+      "label": "Record the keys selected by AUTO",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-databricks-liquid-clustering-internals.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "launch",
+      "from": "operator",
+      "to": "optimize",
+      "label": "Run OPTIMIZE",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-databricks-liquid-clustering-internals.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "read",
+      "from": "oldfiles",
+      "to": "optimize",
+      "label": "Read the target files",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-databricks-liquid-clustering-internals.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "write",
+      "from": "optimize",
+      "to": "newfiles",
+      "label": "Write new files",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-databricks-liquid-clustering-internals.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "commit",
+      "from": "optimize",
+      "to": "log",
+      "label": "Commit add/remove actions",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-databricks-liquid-clustering-internals.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "mutate",
+      "from": "operator",
+      "to": "dv",
+      "label": "DELETE / UPDATE / MERGE",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-databricks-liquid-clustering-internals.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "dvlog",
+      "from": "dv",
+      "to": "log",
+      "label": "Commit DV references",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-databricks-liquid-clustering-internals.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "purge",
+      "from": "dv",
+      "to": "optimize",
+      "label": "Apply DVs with REORG PURGE",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-databricks-liquid-clustering-internals.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "snapshot",
+      "from": "log",
+      "to": "query",
+      "label": "Get active files and statistics",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-databricks-liquid-clustering-internals.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "mask",
+      "from": "dv",
+      "to": "query",
+      "label": "Exclude invalidated rows",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-databricks-liquid-clustering-internals.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "dfpstats",
+      "from": "log",
+      "to": "dfp",
+      "label": "Pass file statistics",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-databricks-liquid-clustering-internals.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "dfpskip",
+      "from": "dfp",
+      "to": "query",
+      "label": "Exclude files that cannot match",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-databricks-liquid-clustering-internals.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "scan",
+      "from": "newfiles",
+      "to": "query",
+      "label": "Read candidate files",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-databricks-liquid-clustering-internals.md#§2"
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "recluster",
+      "label": "Incremental reclustering and commit",
+      "visual": "layout",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-databricks-liquid-clustering-internals.md#§3"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "manual"
+          ],
+          "note": "Record the clustering columns in the Delta log.",
+          "highlight": [
+            "policy",
+            "logitem"
+          ]
+        },
+        {
+          "links": [
+            "launch",
+            "read"
+          ],
+          "note": "OPTIMIZE reads the eligible files.",
+          "highlight": [
+            "old1",
+            "old2"
+          ]
+        },
+        {
+          "links": [
+            "write",
+            "commit"
+          ],
+          "note": "Write new files and commit add/remove actions to update table state.",
+          "highlight": [
+            "new1",
+            "new2",
+            "logitem"
+          ]
+        },
+        {
+          "links": [
+            "snapshot",
+            "scan"
+          ],
+          "note": "A subsequent query narrows candidates using the current snapshot and statistics.",
+          "highlight": [
+            "new1",
+            "new2",
+            "statitem"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "key-change",
+      "label": "Key changes and existing files",
+      "visual": "layout",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-databricks-liquid-clustering-internals.md#§4"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "manual"
+          ],
+          "note": "Set new keys without rewriting existing files.",
+          "highlight": [
+            "policy",
+            "old1",
+            "old2"
+          ]
+        },
+        {
+          "links": [
+            "launch",
+            "read"
+          ],
+          "note": "Distinguish the scope of ordinary incremental OPTIMIZE from FULL.",
+          "highlight": [
+            "old1",
+            "old2"
+          ]
+        },
+        {
+          "links": [
+            "write",
+            "commit"
+          ],
+          "note": "Use FULL as needed to recluster to the current keys.",
+          "highlight": [
+            "new1",
+            "new2",
+            "logitem"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "delete-vector",
+      "label": "Row deletion and deletion vectors",
+      "visual": "layout",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-databricks-liquid-clustering-internals.md#§5"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "mutate",
+            "dvlog"
+          ],
+          "note": "DELETE records invalidated row positions in a DV and commits an add action referencing it.",
+          "highlight": [
+            "dvitem",
+            "logitem"
+          ]
+        },
+        {
+          "links": [
+            "snapshot",
+            "mask"
+          ],
+          "note": "The reader reads the snapshot's files and excludes rows marked by the DV.",
+          "highlight": [
+            "new1",
+            "dvitem"
+          ]
+        },
+        {
+          "links": [
+            "purge",
+            "write",
+            "commit"
+          ],
+          "note": "REORG PURGE rewrites files to apply DVs. Physical deletion of old files depends on VACUUM and retention.",
+          "highlight": [
+            "new1",
+            "logitem"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "runtime-pruning",
+      "label": "Prune using runtime join keys",
+      "visual": "layout",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-databricks-liquid-clustering-internals.md#§6"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "snapshot",
+            "dfpstats"
+          ],
+          "note": "Get file statistics for the larger side.",
+          "highlight": [
+            "statitem"
+          ]
+        },
+        {
+          "links": [
+            "dfpskip",
+            "scan"
+          ],
+          "note": "Exclude files that do not match keys from the smaller side and read the remaining candidates.",
+          "highlight": [
+            "new1",
+            "new2"
+          ]
+        }
+      ]
+    }
+  ],
+  "unknowns": [
+    {
+      "id": "unverified",
+      "text": "Actual file counts, skipping rates, and maintenance costs were not tested. The eligibility conditions come from public documentation; the example does not demonstrate that Dynamic File Pruning triggers.",
+      "refs": [
+        "dfp",
+        "optimize"
+      ]
+    }
+  ],
+  "blocks": [
+    {
+      "id": "layout",
+      "title": "File layout and Delta log example",
+      "note": "Value ranges and file names are illustrative. The layouts before and after reclustering are not simultaneously active in the same snapshot.",
+      "hint": "Follow the scenario steps to see what the settings, old files, new files, DVs, and log do.",
+      "lanes": [
+        {
+          "id": "settings",
+          "label": "Configuration",
+          "node": "operator"
+        },
+        {
+          "id": "old",
+          "label": "Before reclustering",
+          "node": "oldfiles"
+        },
+        {
+          "id": "new",
+          "label": "After reclustering",
+          "node": "newfiles"
+        },
+        {
+          "id": "dvl",
+          "label": "Logical row invalidation",
+          "node": "dv"
+        },
+        {
+          "id": "meta",
+          "label": "Table metadata",
+          "node": "log"
+        }
+      ],
+      "items": {
+        "settings": [
+          {
+            "id": "policy",
+            "label": "CLUSTER BY (date)",
+            "k": 0,
+            "note": "Table clustering columns. Changing keys alone does not rewrite existing files."
+          }
+        ],
+        "old": [
+          {
+            "id": "old1",
+            "label": "Old A: Jan 1–Jan 28",
+            "k": 1,
+            "note": "Example with a wide value range."
+          },
+          {
+            "id": "old2",
+            "label": "Old B: Jan 2–Jan 31",
+            "k": 1,
+            "note": "Example with an overlapping value range."
+          }
+        ],
+        "new": [
+          {
+            "id": "new1",
+            "label": "New C: Jan 1–Jan 14",
+            "k": 2,
+            "note": "Example of a file whose range is narrower after reclustering."
+          },
+          {
+            "id": "new2",
+            "label": "New D: Jan 15–Jan 31",
+            "k": 3,
+            "note": "Example of a reclustered file with a different range."
+          }
+        ],
+        "dvl": [
+          {
+            "id": "dvitem",
+            "label": "Rows 3 and 7 of new file C",
+            "k": 4,
+            "note": "Positions of invalidated rows. The Parquet file itself does not change."
+          }
+        ],
+        "meta": [
+          {
+            "id": "logitem",
+            "label": "add/remove actions and DV references",
+            "k": 5,
+            "note": "The Delta log tells which files are active in the snapshot."
+          },
+          {
+            "id": "statitem",
+            "label": "min / max",
+            "k": 6,
+            "note": "Compare the predicate with file statistics to skip files."
+          }
+        ]
+      }
+    }
+  ],
+  "implementations": [
+    {
+      "id": "aws",
+      "label": "Managed Delta tables and serverless compute on AWS",
+      "description": "Example: store Parquet, DVs, and logs for a Unity Catalog managed Delta table in S3 in the customer's AWS account. SQL warehouse executes queries, and Databricks serverless jobs compute runs Predictive Optimization maintenance. This configuration combines official documentation and is not a tested deployment.",
+      "sources": [
+        {
+          "title": "Liquid clustering",
+          "url": "https://docs.databricks.com/aws/en/tables/clustering"
+        },
+        {
+          "title": "Delta clustered table protocol",
+          "url": "https://github.com/delta-io/delta/blob/master/PROTOCOL.md#clustered-table"
+        },
+        {
+          "title": "Deletion vectors",
+          "url": "https://docs.databricks.com/aws/en/tables/features/deletion-vectors"
+        },
+        {
+          "title": "Delta Lake protocol: Deletion Vectors",
+          "url": "https://github.com/delta-io/delta/blob/master/PROTOCOL.md#deletion-vectors"
+        },
+        {
+          "title": "Data skipping",
+          "url": "https://docs.databricks.com/aws/en/tables/data-skipping"
+        },
+        {
+          "title": "Dynamic file pruning",
+          "url": "https://docs.databricks.com/aws/en/optimizations/dynamic-file-pruning"
+        },
+        {
+          "title": "Predictive optimization",
+          "url": "https://docs.databricks.com/aws/en/optimizations/predictive-optimization"
+        },
+        {
+          "title": "Optimize data file layout",
+          "url": "https://docs.databricks.com/aws/en/tables/operations/optimize"
+        },
+        {
+          "title": "Delta protocol compatibility",
+          "url": "https://docs.databricks.com/aws/en/delta/feature-compatibility"
+        },
+        {
+          "title": "Managed storage",
+          "url": "https://docs.databricks.com/aws/en/connect/unity-catalog/cloud-storage/managed-storage"
+        },
+        {
+          "title": "Liquid Clustering file layout and file statistics",
+          "url": "https://www.databricks.com/blog/debunking-8-data-layout-myths-why-liquid-clustering-outperforms-partitioning"
+        }
+      ],
+      "tiers": [
+        {
+          "id": "control",
+          "label": "Key selection and SQL submission",
+          "z": 2,
+          "size": [
+            22,
+            4
+          ]
+        },
+        {
+          "id": "compute",
+          "label": "Maintenance and queries",
+          "z": 1,
+          "size": [
+            22,
+            4
+          ]
+        },
+        {
+          "id": "storage",
+          "label": "Delta log and Parquet files",
+          "z": 0,
+          "size": [
+            22,
+            4
+          ]
+        }
+      ],
+      "nodes": {
+        "ex-operator": {
+          "label": "User SQL (SQL editor and jobs)",
+          "kind": "client",
+          "tier": "control",
+          "x": 0,
+          "y": 1.5,
+          "realizes": [
+            "operator"
+          ],
+          "description": "Issue CLUSTER BY, OPTIMIZE, DML, and queries.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-databricks-liquid-clustering-internals.md#§7"
+            }
+          ]
+        },
+        "ex-workload": {
+          "label": "Automatic Liquid Clustering",
+          "kind": "service",
+          "tier": "control",
+          "x": 8,
+          "y": 1.5,
+          "realizes": [
+            "workload"
+          ],
+          "description": "Select AUTO keys for eligible managed tables based on query patterns. Requires Predictive Optimization.",
+          "svc": "databricks:delta",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-databricks-liquid-clustering-internals.md#§7"
+            }
+          ]
+        },
+        "ex-optimize": {
+          "label": "OPTIMIZE and REORG on serverless jobs compute",
+          "kind": "worker",
+          "tier": "compute",
+          "x": 0,
+          "y": 1.5,
+          "realizes": [
+            "optimize"
+          ],
+          "description": "Predictive Optimization maintenance uses serverless jobs compute. For manual operations, choose supported compute.",
+          "svc": "databricks:platform",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-databricks-liquid-clustering-internals.md#§7"
+            }
+          ]
+        },
+        "ex-query": {
+          "label": "SQL warehouse data skipping",
+          "kind": "worker",
+          "tier": "compute",
+          "x": 8,
+          "y": 1.5,
+          "realizes": [
+            "query"
+          ],
+          "description": "Narrow the candidates with file statistics from the Delta log.",
+          "svc": "databricks:sql",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-databricks-liquid-clustering-internals.md#§7"
+            }
+          ]
+        },
+        "ex-dfp": {
+          "label": "Dynamic File Pruning",
+          "kind": "worker",
+          "tier": "compute",
+          "x": 15,
+          "y": 1.5,
+          "realizes": [
+            "dfp"
+          ],
+          "description": "Use runtime join keys to narrow files on the larger side when eligibility conditions are met.",
+          "svc": "databricks:sql",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-databricks-liquid-clustering-internals.md#§7"
+            }
+          ]
+        },
+        "ex-oldfiles": {
+          "label": "Old Parquet files in S3",
+          "kind": "db",
+          "tier": "storage",
+          "x": 0,
+          "y": 1.5,
+          "realizes": [
+            "oldfiles"
+          ],
+          "description": "Parquet files in the current snapshot.",
+          "svc": "aws:s3",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-databricks-liquid-clustering-internals.md#§7"
+            }
+          ]
+        },
+        "ex-newfiles": {
+          "label": "New Parquet files in S3",
+          "kind": "db",
+          "tier": "storage",
+          "x": 5,
+          "y": 1.5,
+          "realizes": [
+            "newfiles"
+          ],
+          "description": "Parquet files written by OPTIMIZE or PURGE.",
+          "svc": "aws:s3",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-databricks-liquid-clustering-internals.md#§7"
+            }
+          ]
+        },
+        "ex-dv": {
+          "label": "Deletion vectors in S3",
+          "kind": "file",
+          "tier": "storage",
+          "x": 10,
+          "y": 1.5,
+          "realizes": [
+            "dv"
+          ],
+          "description": "File recording logically invalidated row positions.",
+          "svc": "aws:s3",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-databricks-liquid-clustering-internals.md#§7"
+            }
+          ]
+        },
+        "ex-log": {
+          "label": "Delta transaction log in S3",
+          "kind": "db",
+          "tier": "storage",
+          "x": 16,
+          "y": 1.5,
+          "realizes": [
+            "log"
+          ],
+          "description": "Stores versions, statistics, clustering settings, and DV references.",
+          "svc": "aws:s3",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-databricks-liquid-clustering-internals.md#§7"
+            }
+          ]
+        }
+      },
+      "groups": [
+        {
+          "kind": "cloud",
+          "provider": "databricks",
+          "label": "Databricks-managed serverless compute (logical scope)",
+          "tier": [
+            "control",
+            "compute"
+          ],
+          "nodes": [
+            "ex-workload",
+            "ex-optimize",
+            "ex-query",
+            "ex-dfp"
+          ]
+        },
+        {
+          "kind": "cloud",
+          "provider": "aws",
+          "label": "Managed storage in S3 in the customer's AWS account",
+          "tier": "storage",
+          "nodes": [
+            "ex-oldfiles",
+            "ex-newfiles",
+            "ex-dv",
+            "ex-log"
+          ]
+        }
+      ]
+    }
+  ]
+}

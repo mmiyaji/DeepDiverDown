@@ -1,0 +1,728 @@
+{
+  "name": "Debezium: offsets and replay after restart",
+  "description": "Compare the latest published change with the saved source offset to see what might be sent again after a failure.",
+  "parent": {
+    "model": "debezium",
+    "node": "offset"
+  },
+  "reference": {
+    "objectives": [
+      "Distinguish source offsets from downstream consumer positions.",
+      "Identify when the same change can be published again after worker failure."
+    ],
+    "sources": [
+      {
+        "title": "Debezium PostgreSQL Connector",
+        "url": "https://debezium.io/documentation/reference/3.7/connectors/postgresql.html"
+      },
+      {
+        "title": "Kafka Connect User Guide",
+        "url": "https://kafka.apache.org/44/kafka-connect/user-guide/"
+      }
+    ]
+  },
+  "sources": [
+    "docs/reference-debezium-offset-recovery.md"
+  ],
+  "evidence": [
+    {
+      "type": "doc",
+      "ref": "docs/reference-debezium-offset-recovery.md#§1"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-debezium-offset-recovery.md#§5"
+    }
+  ],
+  "tiers": [
+    {
+      "id": "flow",
+      "label": "Publish, record, and replay",
+      "z": 0,
+      "size": [
+        24,
+        10
+      ]
+    }
+  ],
+  "nodes": {
+    "logs": {
+      "label": "Change log",
+      "kind": "queue",
+      "tier": "flow",
+      "x": 0,
+      "y": 4,
+      "description": "Provide a position and history for reading changes.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-debezium-offset-recovery.md#§2"
+        }
+      ]
+    },
+    "runtime": {
+      "label": "Connector runtime",
+      "kind": "host",
+      "tier": "flow",
+      "x": 6.5,
+      "y": 0,
+      "description": "Restart a task that stopped unexpectedly.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-debezium-offset-recovery.md#§2"
+        }
+      ]
+    },
+    "task": {
+      "label": "Change capture task",
+      "kind": "worker",
+      "tier": "flow",
+      "x": 6.5,
+      "y": 4,
+      "description": "Read the saved position and produce change events.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-debezium-offset-recovery.md#§2"
+        }
+      ]
+    },
+    "events": {
+      "label": "Published events",
+      "kind": "queue",
+      "tier": "flow",
+      "x": 13.5,
+      "y": 2,
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-debezium-offset-recovery.md#§2"
+        }
+      ]
+    },
+    "offsets": {
+      "label": "Recorded source offsets",
+      "kind": "db",
+      "tier": "flow",
+      "x": 13.5,
+      "y": 7,
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-debezium-offset-recovery.md#§2"
+        }
+      ]
+    },
+    "consumer": {
+      "label": "Downstream consumption",
+      "kind": "client",
+      "tier": "flow",
+      "x": 20,
+      "y": 2,
+      "description": "Read events while limiting the effects of duplicate processing.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-debezium-offset-recovery.md#§2"
+        }
+      ]
+    }
+  },
+  "links": [
+    {
+      "id": "read",
+      "from": "logs",
+      "to": "task",
+      "label": "Read log changes",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-debezium-offset-recovery.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "publish",
+      "from": "task",
+      "to": "events",
+      "label": "Publish a change",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-debezium-offset-recovery.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "commit",
+      "from": "task",
+      "to": "offsets",
+      "label": "Save the position processed",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-debezium-offset-recovery.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "restart",
+      "from": "runtime",
+      "to": "task",
+      "label": "Restart the task",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-debezium-offset-recovery.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "restore",
+      "from": "offsets",
+      "to": "task",
+      "label": "Read the saved position",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-debezium-offset-recovery.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "repeat",
+      "from": "logs",
+      "to": "task",
+      "label": "Reread the log from the saved position",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-debezium-offset-recovery.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "replay",
+      "from": "task",
+      "to": "events",
+      "label": "Resend changes published before the offset was saved",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-debezium-offset-recovery.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "consume",
+      "from": "events",
+      "to": "consumer",
+      "label": "Read change events",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-debezium-offset-recovery.md#§2"
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "restart-after-crash",
+      "label": "Worker fails before the offset is saved",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-debezium-offset-recovery.md#§3"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "read",
+            "publish",
+            "commit"
+          ],
+          "note": "Process through a change and save the position."
+        },
+        {
+          "links": [
+            "read",
+            "publish"
+          ],
+          "note": "The worker stops after publishing the next event, before saving its position."
+        },
+        {
+          "links": [
+            "restart",
+            "restore",
+            "repeat"
+          ],
+          "note": "Another worker resumes from the saved position. The corresponding change log must still be available."
+        },
+        {
+          "links": [
+            "replay",
+            "consume"
+          ],
+          "note": "An already published change may be emitted again and reread downstream."
+        }
+      ]
+    }
+  ],
+  "unknowns": [
+    {
+      "id": "unverified",
+      "text": "Measured recovery time, duplicate count, and WAL retention capacity were not verified.",
+      "refs": [
+        "restore",
+        "replay"
+      ]
+    }
+  ],
+  "implementations": [
+    {
+      "id": "onprem",
+      "label": "Self-managed PostgreSQL, distributed Kafka Connect, and Kafka",
+      "description": "The Debezium source task reads PostgreSQL pgoutput and publishes to Kafka. This example shows restart behavior without source exactly-once enabled.",
+      "sources": [
+        {
+          "title": "Debezium PostgreSQL Connector",
+          "url": "https://debezium.io/documentation/reference/3.7/connectors/postgresql.html"
+        },
+        {
+          "title": "Kafka Connect User Guide",
+          "url": "https://kafka.apache.org/44/kafka-connect/user-guide/"
+        },
+        {
+          "title": "PostgreSQL Logical Decoding Concepts",
+          "url": "https://www.postgresql.org/docs/18/logicaldecoding-explanation.html"
+        },
+        {
+          "title": "PostgreSQL Logical Replication Architecture",
+          "url": "https://www.postgresql.org/docs/18/logical-replication-architecture.html"
+        }
+      ],
+      "tiers": [
+        {
+          "id": "diagram",
+          "label": "Debezium recovery path",
+          "z": 0,
+          "size": [
+            31,
+            11
+          ]
+        }
+      ],
+      "nodes": {
+        "pg-slot": {
+          "label": "Logical slot and WAL",
+          "kind": "queue",
+          "tier": "diagram",
+          "x": 3.6,
+          "y": 7,
+          "realizes": [
+            "logs"
+          ],
+          "description": "Maintain progress and retain change history needed to resume.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-debezium-offset-recovery.md#§4"
+            }
+          ]
+        },
+        "pg-server": {
+          "label": "PostgreSQL server",
+          "svc": "postgresql:server",
+          "kind": "db",
+          "tier": "diagram",
+          "x": 3.6,
+          "y": 2.9,
+          "description": "Runs on self-managed Linux, accepts logical replication connections, and returns row changes covered by the publication via pgoutput.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-debezium-offset-recovery.md#§4"
+            }
+          ]
+        },
+        "connect-workers": {
+          "label": "Distributed Kafka Connect workers",
+          "kind": "host",
+          "tier": "diagram",
+          "x": 11.5,
+          "y": 2.6,
+          "realizes": [
+            "runtime"
+          ],
+          "description": "Another worker in the same group takes over the failed source task. There is one task.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-debezium-offset-recovery.md#§4"
+            }
+          ]
+        },
+        "dbz-task": {
+          "label": "Debezium PostgreSQL Source Task",
+          "kind": "worker",
+          "tier": "diagram",
+          "x": 11.5,
+          "y": 7,
+          "realizes": [
+            "task"
+          ],
+          "description": "Runs on a Kafka Connect worker and resumes logical replication based on the saved source offset, provided the slot and the necessary WAL are still available.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-debezium-offset-recovery.md#§4"
+            }
+          ]
+        },
+        "kafka-events": {
+          "label": "Kafka CDC topics",
+          "kind": "queue",
+          "tier": "diagram",
+          "x": 20,
+          "y": 2.6,
+          "realizes": [
+            "events"
+          ],
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-debezium-offset-recovery.md#§4"
+            }
+          ]
+        },
+        "kafka-offsets": {
+          "label": "Kafka topic for source offsets",
+          "kind": "db",
+          "tier": "diagram",
+          "x": 20,
+          "y": 7,
+          "realizes": [
+            "offsets"
+          ],
+          "description": "Connect's offset.storage.topic holds the source task's read position.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-debezium-offset-recovery.md#§4"
+            }
+          ]
+        },
+        "consumer-app": {
+          "label": "Downstream Kafka consumer",
+          "kind": "client",
+          "tier": "diagram",
+          "x": 28,
+          "y": 2.6,
+          "realizes": [
+            "consumer"
+          ],
+          "description": "An external client that expects possible replay. Its deployment location is unspecified.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-debezium-offset-recovery.md#§4"
+            }
+          ]
+        }
+      },
+      "links": [
+        {
+          "id": "source-read",
+          "from": "pg-slot",
+          "to": "pg-server",
+          "label": "Read retained change history",
+          "realizes": [
+            "read",
+            "repeat"
+          ],
+          "replace": true
+        },
+        {
+          "id": "source-stream",
+          "from": "pg-server",
+          "to": "dbz-task",
+          "label": "Return changes through pgoutput",
+          "realizes": [
+            "read",
+            "repeat"
+          ],
+          "replace": true
+        }
+      ],
+      "groups": [
+        {
+          "kind": "datacenter",
+          "provider": "onprem",
+          "label": "Self-managed Linux servers",
+          "tier": "diagram",
+          "x0": -0.5,
+          "y0": -0.25,
+          "x1": 24,
+          "y1": 9.8,
+          "nodes": [
+            "pg-server",
+            "pg-slot",
+            "connect-workers",
+            "dbz-task",
+            "kafka-events",
+            "kafka-offsets"
+          ]
+        },
+        {
+          "kind": "cluster",
+          "label": "PostgreSQL",
+          "tier": "diagram",
+          "x0": 0.3,
+          "y0": 0.8,
+          "x1": 7,
+          "y1": 9,
+          "nodes": [
+            "pg-server",
+            "pg-slot"
+          ]
+        },
+        {
+          "kind": "cluster",
+          "label": "Kafka Connect",
+          "tier": "diagram",
+          "x0": 8.1,
+          "y0": 0.8,
+          "x1": 15,
+          "y1": 9.2,
+          "nodes": [
+            "connect-workers",
+            "dbz-task"
+          ]
+        },
+        {
+          "kind": "cluster",
+          "label": "Kafka",
+          "tier": "diagram",
+          "x0": 16.3,
+          "y0": 0.8,
+          "x1": 23,
+          "y1": 9.2,
+          "nodes": [
+            "kafka-events",
+            "kafka-offsets"
+          ]
+        }
+      ],
+      "layout2d": {
+        "tiers": [
+          {
+            "id": "diagram",
+            "label": "Debezium recovery path",
+            "z": 0,
+            "size": [
+              31,
+              11
+            ]
+          }
+        ],
+        "nodes": {},
+        "groups": [
+          {
+            "kind": "datacenter",
+            "provider": "onprem",
+            "label": "Self-managed Linux servers",
+            "tier": "diagram",
+            "x0": -0.5,
+            "y0": -0.25,
+            "x1": 24,
+            "y1": 9.8,
+            "nodes": [
+              "pg-server",
+              "pg-slot",
+              "connect-workers",
+              "dbz-task",
+              "kafka-events",
+              "kafka-offsets"
+            ]
+          },
+          {
+            "kind": "cluster",
+            "label": "PostgreSQL",
+            "tier": "diagram",
+            "x0": 0.3,
+            "y0": 0.8,
+            "x1": 7,
+            "y1": 9,
+            "nodes": [
+              "pg-server",
+              "pg-slot"
+            ]
+          },
+          {
+            "kind": "cluster",
+            "label": "Kafka Connect",
+            "tier": "diagram",
+            "x0": 8.1,
+            "y0": 0.8,
+            "x1": 15,
+            "y1": 9.2,
+            "nodes": [
+              "connect-workers",
+              "dbz-task"
+            ]
+          },
+          {
+            "kind": "cluster",
+            "label": "Kafka",
+            "tier": "diagram",
+            "x0": 16.3,
+            "y0": 0.8,
+            "x1": 23,
+            "y1": 9.2,
+            "nodes": [
+              "kafka-events",
+              "kafka-offsets"
+            ]
+          }
+        ]
+      },
+      "layout3d": {
+        "tiers": [
+          {
+            "id": "pg",
+            "label": "PostgreSQL",
+            "z": 0,
+            "size": [
+              6,
+              8
+            ]
+          },
+          {
+            "id": "connect",
+            "label": "Kafka Connect",
+            "z": 0,
+            "origin": [
+              8,
+              0
+            ],
+            "size": [
+              7,
+              9
+            ]
+          },
+          {
+            "id": "kafka",
+            "label": "Kafka",
+            "z": 0,
+            "origin": [
+              17,
+              0
+            ],
+            "size": [
+              7,
+              9
+            ]
+          },
+          {
+            "id": "clients",
+            "label": "External clients",
+            "kind": "origin",
+            "z": 0,
+            "origin": [
+              27,
+              0
+            ],
+            "size": [
+              5,
+              5
+            ]
+          }
+        ],
+        "nodes": {
+          "pg-slot": {
+            "tier": "pg",
+            "x": 2.6,
+            "y": 6.6
+          },
+          "pg-server": {
+            "tier": "pg",
+            "x": 2.8,
+            "y": 2
+          },
+          "connect-workers": {
+            "tier": "connect",
+            "x": 2.8,
+            "y": 2
+          },
+          "dbz-task": {
+            "tier": "connect",
+            "x": 3.8,
+            "y": 6.2
+          },
+          "kafka-events": {
+            "tier": "kafka",
+            "x": 2.7,
+            "y": 2
+          },
+          "kafka-offsets": {
+            "tier": "kafka",
+            "x": 2.7,
+            "y": 6.2
+          },
+          "consumer-app": {
+            "tier": "clients",
+            "x": 2,
+            "y": 2.8
+          }
+        },
+        "groups": [
+          {
+            "kind": "datacenter",
+            "provider": "onprem",
+            "label": "Self-managed Linux servers",
+            "tier": [
+              "pg",
+              "connect",
+              "kafka"
+            ],
+            "nodes": [
+              "pg-server",
+              "pg-slot",
+              "connect-workers",
+              "dbz-task",
+              "kafka-events",
+              "kafka-offsets"
+            ]
+          },
+          {
+            "kind": "cluster",
+            "tier": "pg",
+            "nodes": [
+              "pg-server",
+              "pg-slot"
+            ]
+          },
+          {
+            "kind": "cluster",
+            "tier": "connect",
+            "nodes": [
+              "connect-workers",
+              "dbz-task"
+            ]
+          },
+          {
+            "kind": "cluster",
+            "tier": "kafka",
+            "nodes": [
+              "kafka-events",
+              "kafka-offsets"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,602 @@
+{
+  "name": "Basic VictoriaMetrics architecture",
+  "description": "Compare a cluster with separate ingestion, storage, and query components with a single-node version in one binary.",
+  "reference": {
+    "objectives": [
+      "Distinguish vminsert, vmstorage, and vmselect roles and ports",
+      "Review ingestion paths including Prometheus remote write",
+      "Compare the single-node and cluster versions"
+    ],
+    "sources": [
+      {
+        "title": "Single-node VictoriaMetrics",
+        "url": "https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/"
+      },
+      {
+        "title": "Cluster version",
+        "url": "https://docs.victoriametrics.com/victoriametrics/cluster-victoriametrics/"
+      },
+      {
+        "title": "Prometheus integration",
+        "url": "https://docs.victoriametrics.com/victoriametrics/integrations/prometheus/"
+      }
+    ]
+  },
+  "sources": [
+    "docs/reference-victoriametrics.md"
+  ],
+  "evidence": [
+    {
+      "type": "doc",
+      "ref": "docs/reference-victoriametrics.md#§1"
+    }
+  ],
+  "tiers": [
+    {
+      "id": "flow",
+      "label": "Ingestion, storage, and queries",
+      "z": 0,
+      "size": [
+        30,
+        11
+      ]
+    }
+  ],
+  "nodes": {
+    "sources": {
+      "label": "Prometheus, vmagent, and other agents",
+      "kind": "client",
+      "tier": "flow",
+      "x": 1,
+      "y": 2,
+      "description": "Write using remote write, InfluxDB, OpenTelemetry, or other protocols. Writing directly to a single node on port 8428 is also possible. The vendor's recommendation below one million data points per second is not a performance guarantee. This diagram shows only the cluster version.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-victoriametrics.md#§5"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-victoriametrics.md#§6"
+        }
+      ]
+    },
+    "lb": {
+      "label": "Load balancer (vmauth or nginx)",
+      "kind": "service",
+      "tier": "flow",
+      "x": 7,
+      "y": 5,
+      "description": "With multiple vminsert and vmselect instances, route /insert to 8480 and /select to 8481.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-victoriametrics.md#§3"
+        }
+      ]
+    },
+    "vminsert": {
+      "label": "vminsert",
+      "kind": "service",
+      "tier": "flow",
+      "x": 13,
+      "y": 2,
+      "description": "Accept ingestion and use consistent hashing of the metric name and labels to route to vmstorage. HTTP port 8480.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-victoriametrics.md#§3"
+        }
+      ]
+    },
+    "vmstorage": {
+      "label": "Multiple vmstorage nodes",
+      "kind": "db",
+      "tier": "flow",
+      "x": 19,
+      "y": 5,
+      "description": "Store raw data. vmstorage nodes do not communicate with each other. Use -replicationFactor to replicate to multiple nodes.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-victoriametrics.md#§3"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-victoriametrics.md#§4"
+        }
+      ]
+    },
+    "vmselect": {
+      "label": "vmselect",
+      "kind": "service",
+      "tier": "flow",
+      "x": 19,
+      "y": 8.5,
+      "description": "Query data from all vmstorage nodes to answer requests. HTTP port 8481.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-victoriametrics.md#§3"
+        }
+      ]
+    },
+    "tenant": {
+      "label": "Tenant (accountID and projectID)",
+      "kind": "db",
+      "tier": "flow",
+      "x": 13,
+      "y": 8.5,
+      "description": "The accountID in the URL separates write and read targets. projectID defaults to 0.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-victoriametrics.md#§4"
+        }
+      ]
+    },
+    "user": {
+      "label": "Grafana and users",
+      "kind": "actor",
+      "tier": "flow",
+      "x": 25,
+      "y": 8.5,
+      "description": "Query with MetricsQL or PromQL. Grafana connection settings were not verified.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-victoriametrics.md#§2"
+        }
+      ]
+    }
+  },
+  "links": [
+    {
+      "id": "write-lb",
+      "from": "sources",
+      "to": "lb",
+      "label": "Send via remote write",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-victoriametrics.md#§5"
+        }
+      ]
+    },
+    {
+      "id": "lb-insert",
+      "from": "lb",
+      "to": "vminsert",
+      "label": "Route /insert",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-victoriametrics.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "shard",
+      "from": "vminsert",
+      "to": "vmstorage",
+      "label": "Hash and route for storage (8400)",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-victoriametrics.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "tenant-in",
+      "from": "vminsert",
+      "to": "tenant",
+      "label": "Identify accountID",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-victoriametrics.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "fetch",
+      "from": "vmselect",
+      "to": "vmstorage",
+      "label": "Retrieve data (8401)",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-victoriametrics.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "query",
+      "from": "user",
+      "to": "vmselect",
+      "label": "Query (/select)",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-victoriametrics.md#§3"
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "cluster-write-read",
+      "label": "Write to and query the cluster",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-victoriametrics.md#§3"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "write-lb",
+            "lb-insert"
+          ],
+          "note": "Prometheus sends remote write data through the vminsert route /insert/<tenant>/prometheus."
+        },
+        {
+          "links": [
+            "shard"
+          ],
+          "note": "vminsert uses consistent hashing to route samples to vmstorage for storage."
+        },
+        {
+          "links": [
+            "query",
+            "fetch"
+          ],
+          "note": "vmselect queries all vmstorage nodes and returns the results."
+        }
+      ]
+    }
+  ],
+  "requirements": [
+    {
+      "id": "VM-01",
+      "kind": "usecase",
+      "title": "Switch the Prometheus destination to VictoriaMetrics",
+      "text": "Change the remote write URL and send data.",
+      "links": [
+        "write-lb"
+      ],
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-victoriametrics.md#§5"
+        }
+      ]
+    }
+  ],
+  "unknowns": [
+    {
+      "id": "UNK-01",
+      "text": "Cluster ingestion paths for Graphite and OpenTSDB telnet were not verified.",
+      "refs": [
+        "vminsert"
+      ]
+    },
+    {
+      "id": "UNK-02",
+      "text": "Criteria beyond ingestion volume for moving from single-node to cluster were not verified.",
+      "refs": [
+        "vmstorage"
+      ]
+    }
+  ],
+  "gates": {
+    "maxDrift": 0,
+    "maxHigh": 0
+  },
+  "implementations": [
+    {
+      "id": "cluster-onprem",
+      "label": "Self-managed cluster (vmauth, vminsert, vmstorage, vmselect)",
+      "description": "A self-managed cluster receives Prometheus remote writes through vmauth and vminsert and stores them on multiple vmstorage nodes. This is a representative example, not a customer deployment.",
+      "sources": [
+        {
+          "title": "Cluster version",
+          "url": "https://docs.victoriametrics.com/victoriametrics/cluster-victoriametrics/"
+        },
+        {
+          "title": "Prometheus integration",
+          "url": "https://docs.victoriametrics.com/victoriametrics/integrations/prometheus/"
+        }
+      ],
+      "tiers": [
+        {
+          "id": "diagram",
+          "label": "Ingestion, storage, and queries",
+          "z": 0,
+          "size": [
+            28,
+            11
+          ]
+        }
+      ],
+      "nodes": {
+        "vm-prom": {
+          "label": "Prometheus / vmagent",
+          "kind": "client",
+          "tier": "diagram",
+          "x": 1,
+          "y": 2,
+          "realizes": [
+            "sources"
+          ],
+          "description": "Send to vminsert through vmauth using remote write.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-victoriametrics.md#§7"
+            }
+          ]
+        },
+        "vm-auth": {
+          "label": "vmauth",
+          "kind": "service",
+          "tier": "diagram",
+          "x": 7,
+          "y": 5,
+          "realizes": [
+            "lb"
+          ],
+          "description": "Route /insert and /select. Settings were not verified.",
+          "management": {
+            "type": "customer",
+            "scope": "Customer operates the load balancer and its configuration."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-victoriametrics.md#§7"
+            }
+          ]
+        },
+        "vm-insert": {
+          "svc": "oss:victoriametrics",
+          "label": "vminsert",
+          "kind": "service",
+          "tier": "diagram",
+          "x": 13,
+          "y": 2,
+          "realizes": [
+            "vminsert",
+            "tenant"
+          ],
+          "description": "Accept ingestion and route it to vmstorage.",
+          "management": {
+            "type": "customer",
+            "scope": "Customer operates the vminsert nodes."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-victoriametrics.md#§7"
+            }
+          ]
+        },
+        "vm-storage": {
+          "svc": "oss:victoriametrics",
+          "label": "Multiple vmstorage nodes",
+          "kind": "db",
+          "tier": "diagram",
+          "x": 19,
+          "y": 5,
+          "realizes": [
+            "vmstorage"
+          ],
+          "description": "Store raw data. Node count was not verified.",
+          "management": {
+            "type": "customer",
+            "scope": "Customer operates the storage nodes, disks and backups."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-victoriametrics.md#§7"
+            }
+          ]
+        },
+        "vm-select": {
+          "svc": "oss:victoriametrics",
+          "label": "vmselect",
+          "kind": "service",
+          "tier": "diagram",
+          "x": 19,
+          "y": 8.5,
+          "realizes": [
+            "vmselect"
+          ],
+          "description": "Accept queries and fetch data from vmstorage.",
+          "management": {
+            "type": "customer",
+            "scope": "Customer operates the vmselect nodes."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-victoriametrics.md#§7"
+            }
+          ]
+        },
+        "vm-grafana": {
+          "label": "Grafana",
+          "kind": "client",
+          "tier": "diagram",
+          "x": 25,
+          "y": 8.5,
+          "realizes": [
+            "user"
+          ],
+          "description": "Query vmselect. Connection settings were not verified.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-victoriametrics.md#§7"
+            }
+          ]
+        }
+      },
+      "links": [],
+      "groups": [
+        {
+          "kind": "datacenter",
+          "label": "Self-managed servers",
+          "provider": "onprem",
+          "tier": "diagram",
+          "nodes": [
+            "vm-prom",
+            "vm-auth",
+            "vm-insert",
+            "vm-storage",
+            "vm-select"
+          ]
+        }
+      ],
+      "layout2d": {
+        "tiers": [
+          {
+            "id": "diagram",
+            "label": "Ingestion, storage, and queries",
+            "z": 0,
+            "size": [
+              28,
+              11
+            ]
+          }
+        ],
+        "nodes": {
+          "vm-prom": {
+            "tier": "diagram",
+            "x": 1,
+            "y": 2
+          },
+          "vm-auth": {
+            "tier": "diagram",
+            "x": 7,
+            "y": 5
+          },
+          "vm-insert": {
+            "tier": "diagram",
+            "x": 13,
+            "y": 2
+          },
+          "vm-storage": {
+            "tier": "diagram",
+            "x": 19,
+            "y": 5
+          },
+          "vm-select": {
+            "tier": "diagram",
+            "x": 19,
+            "y": 8.5
+          },
+          "vm-grafana": {
+            "tier": "diagram",
+            "x": 25,
+            "y": 8.5
+          }
+        },
+        "groups": [
+          {
+            "kind": "datacenter",
+            "label": "Self-managed servers",
+            "provider": "onprem",
+            "tier": "diagram",
+            "nodes": [
+              "vm-prom",
+              "vm-auth",
+              "vm-insert",
+              "vm-storage",
+              "vm-select"
+            ]
+          }
+        ]
+      },
+      "layout3d": {
+        "tiers": [
+          {
+            "id": "ingest",
+            "label": "Ingestion",
+            "z": 0,
+            "size": [
+              12,
+              11
+            ]
+          },
+          {
+            "id": "store",
+            "label": "Storage and queries",
+            "z": 0,
+            "origin": [
+              14,
+              0
+            ],
+            "size": [
+              12,
+              11
+            ]
+          }
+        ],
+        "nodes": {
+          "vm-prom": {
+            "tier": "ingest",
+            "x": 2,
+            "y": 2
+          },
+          "vm-auth": {
+            "tier": "ingest",
+            "x": 6,
+            "y": 5
+          },
+          "vm-insert": {
+            "tier": "ingest",
+            "x": 10,
+            "y": 2
+          },
+          "vm-storage": {
+            "tier": "store",
+            "x": 3,
+            "y": 5
+          },
+          "vm-select": {
+            "tier": "store",
+            "x": 3,
+            "y": 8.5
+          },
+          "vm-grafana": {
+            "tier": "store",
+            "x": 9,
+            "y": 8.5
+          }
+        },
+        "groups": [
+          {
+            "kind": "datacenter",
+            "label": "Self-managed servers",
+            "provider": "onprem",
+            "tier": [
+              "ingest",
+              "store"
+            ],
+            "nodes": [
+              "vm-prom",
+              "vm-auth",
+              "vm-insert",
+              "vm-storage",
+              "vm-select"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

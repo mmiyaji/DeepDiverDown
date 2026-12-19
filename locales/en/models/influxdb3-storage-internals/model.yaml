@@ -1,0 +1,614 @@
+{
+  "name": "InfluxDB 3 Core: WAL and Parquet",
+  "description": "The user configures a Core process on Linux and a file object store, keeping WAL and Parquet as local files.",
+  "parent": {
+    "model": "time-series-data",
+    "node": "store"
+  },
+  "reference": {
+    "objectives": [
+      "Trace write and query paths.",
+      "Distinguish data structures and their roles in storage and recovery.",
+      "Identify deployment assumptions and limits."
+    ],
+    "sources": [
+      {
+        "title": "InfluxDB 3 Core durability",
+        "url": "https://docs.influxdata.com/influxdb3/core/reference/internals/durability/"
+      },
+      {
+        "title": "Core object storage",
+        "url": "https://docs.influxdata.com/influxdb3/core/object-storage/"
+      },
+      {
+        "title": "Core storage engine",
+        "url": "https://docs.influxdata.com/influxdb3/core/reference/internals/storage-engine/"
+      }
+    ]
+  },
+  "sources": [
+    "docs/reference-influxdb3-storage-internals.md"
+  ],
+  "evidence": [
+    {
+      "type": "doc",
+      "ref": "docs/reference-influxdb3-storage-internals.md#§1"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-influxdb3-storage-internals.md#§2"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-influxdb3-storage-internals.md#§3"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-influxdb3-storage-internals.md#§5"
+    }
+  ],
+  "tiers": [
+    {
+      "id": "write",
+      "label": "Processing and queries",
+      "z": 1,
+      "size": [
+        21,
+        4
+      ]
+    },
+    {
+      "id": "disk",
+      "label": "Data and storage",
+      "z": 0,
+      "size": [
+        21,
+        4
+      ]
+    }
+  ],
+  "nodes": {
+    "write": {
+      "label": "Write request",
+      "kind": "client",
+      "tier": "write",
+      "x": 0,
+      "y": 1.5,
+      "description": "A write request, such as line protocol.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-influxdb3-storage-internals.md#§1"
+        }
+      ]
+    },
+    "buffer": {
+      "label": "Validation and write buffer",
+      "kind": "service",
+      "tier": "write",
+      "x": 4,
+      "y": 1.5,
+      "description": "Validates input and buffers data before persistence.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-influxdb3-storage-internals.md#§1"
+        }
+      ]
+    },
+    "wal": {
+      "label": "WAL in object storage",
+      "kind": "file",
+      "tier": "disk",
+      "x": 4,
+      "y": 1.5,
+      "description": "Recovery log written to the configured object store.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-influxdb3-storage-internals.md#§2"
+        }
+      ]
+    },
+    "recent": {
+      "label": "Queryable buffer",
+      "kind": "db",
+      "tier": "write",
+      "x": 8,
+      "y": 1.5,
+      "description": "Recent data available to query after WAL persistence.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-influxdb3-storage-internals.md#§1"
+        }
+      ]
+    },
+    "parquet": {
+      "label": "Parquet files",
+      "kind": "file",
+      "tier": "disk",
+      "x": 9,
+      "y": 1.5,
+      "description": "Columnar files storing older data in object storage.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-influxdb3-storage-internals.md#§2"
+        }
+      ]
+    },
+    "cache": {
+      "label": "In-memory Parquet cache",
+      "kind": "db",
+      "tier": "write",
+      "x": 12,
+      "y": 1.5,
+      "description": "Caches recently persisted Parquet in memory.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-influxdb3-storage-internals.md#§1"
+        }
+      ]
+    },
+    "query": {
+      "label": "SQL / InfluxQL",
+      "kind": "service",
+      "tier": "write",
+      "x": 16,
+      "y": 1.5,
+      "description": "Queries recent buffered data and persisted data.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-influxdb3-storage-internals.md#§1"
+        }
+      ]
+    }
+  },
+  "links": [
+    {
+      "id": "a",
+      "from": "write",
+      "to": "buffer",
+      "label": "Validate and accept",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-influxdb3-storage-internals.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "b",
+      "from": "buffer",
+      "to": "wal",
+      "label": "Persist to the WAL",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-influxdb3-storage-internals.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "c",
+      "from": "wal",
+      "to": "recent",
+      "label": "Queryable after persistence",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-influxdb3-storage-internals.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "d",
+      "from": "recent",
+      "to": "parquet",
+      "label": "Convert older data to Parquet",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-influxdb3-storage-internals.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "e",
+      "from": "parquet",
+      "to": "cache",
+      "label": "Cache recent files",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-influxdb3-storage-internals.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "q1",
+      "from": "query",
+      "to": "recent",
+      "label": "Read the latest data",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-influxdb3-storage-internals.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "q2",
+      "from": "query",
+      "to": "cache",
+      "label": "Read the cache",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-influxdb3-storage-internals.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "q3",
+      "from": "query",
+      "to": "parquet",
+      "label": "Read required files",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-influxdb3-storage-internals.md#§2"
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "ingest",
+      "label": "Writes and persistence",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-influxdb3-storage-internals.md#§2"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "a"
+          ],
+          "note": "Validate and accept.",
+          "highlight": [
+            "in1"
+          ]
+        },
+        {
+          "links": [
+            "b"
+          ],
+          "note": "Persist to the WAL.",
+          "highlight": [
+            "in1",
+            "w1"
+          ]
+        },
+        {
+          "links": [
+            "c"
+          ],
+          "note": "Queryable after persistence.",
+          "highlight": [
+            "w1",
+            "r1"
+          ]
+        },
+        {
+          "links": [
+            "d"
+          ],
+          "note": "Convert older data to Parquet.",
+          "highlight": [
+            "r1",
+            "p1"
+          ]
+        }
+      ],
+      "visual": "detail-map"
+    },
+    {
+      "id": "query",
+      "label": "Query recent and historical data",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-influxdb3-storage-internals.md#§2"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "q1"
+          ],
+          "note": "Read the latest data.",
+          "highlight": [
+            "r1"
+          ]
+        },
+        {
+          "links": [
+            "q2"
+          ],
+          "note": "Read the cache.",
+          "highlight": [
+            "p2"
+          ]
+        },
+        {
+          "links": [
+            "q3"
+          ],
+          "note": "Read required files.",
+          "highlight": [
+            "p1"
+          ]
+        }
+      ],
+      "visual": "detail-map"
+    }
+  ],
+  "implementations": [
+    {
+      "id": "local",
+      "label": "InfluxDB 3 Core and File Storage on Linux",
+      "description": "The user configures a Core process on Linux and a file object store, keeping WAL and Parquet as local files.",
+      "sources": [
+        {
+          "title": "InfluxDB 3 Core durability",
+          "url": "https://docs.influxdata.com/influxdb3/core/reference/internals/durability/"
+        },
+        {
+          "title": "Core object storage",
+          "url": "https://docs.influxdata.com/influxdb3/core/object-storage/"
+        },
+        {
+          "title": "Core storage engine",
+          "url": "https://docs.influxdata.com/influxdb3/core/reference/internals/storage-engine/"
+        }
+      ],
+      "tiers": [
+        {
+          "id": "write",
+          "label": "Processing and queries",
+          "z": 1,
+          "size": [
+            21,
+            4
+          ]
+        },
+        {
+          "id": "disk",
+          "label": "Data and storage",
+          "z": 0,
+          "size": [
+            21,
+            4
+          ]
+        }
+      ],
+      "nodes": {
+        "ex-write": {
+          "label": "Write request",
+          "kind": "client",
+          "tier": "write",
+          "x": 0,
+          "y": 1.5,
+          "description": "A write request, such as line protocol.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-influxdb3-storage-internals.md#§4"
+            }
+          ],
+          "realizes": [
+            "write"
+          ]
+        },
+        "ex-buffer": {
+          "label": "Validation and write buffer",
+          "kind": "service",
+          "tier": "write",
+          "x": 4,
+          "y": 1.5,
+          "description": "Validates input and buffers data before persistence.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-influxdb3-storage-internals.md#§4"
+            }
+          ],
+          "realizes": [
+            "buffer"
+          ]
+        },
+        "ex-wal": {
+          "label": "WAL in object storage",
+          "kind": "file",
+          "tier": "disk",
+          "x": 4,
+          "y": 1.5,
+          "description": "Recovery log written to the configured object store.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-influxdb3-storage-internals.md#§4"
+            }
+          ],
+          "realizes": [
+            "wal"
+          ]
+        },
+        "ex-recent": {
+          "label": "Queryable buffer",
+          "kind": "db",
+          "tier": "write",
+          "x": 8,
+          "y": 1.5,
+          "description": "Recent data available to query after WAL persistence.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-influxdb3-storage-internals.md#§4"
+            }
+          ],
+          "realizes": [
+            "recent"
+          ]
+        },
+        "ex-parquet": {
+          "label": "Parquet files",
+          "kind": "file",
+          "tier": "disk",
+          "x": 9,
+          "y": 1.5,
+          "description": "Columnar files storing older data in object storage.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-influxdb3-storage-internals.md#§4"
+            }
+          ],
+          "realizes": [
+            "parquet"
+          ]
+        },
+        "ex-cache": {
+          "label": "In-memory Parquet cache",
+          "kind": "db",
+          "tier": "write",
+          "x": 12,
+          "y": 1.5,
+          "description": "Caches recently persisted Parquet in memory.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-influxdb3-storage-internals.md#§4"
+            }
+          ],
+          "realizes": [
+            "cache"
+          ]
+        },
+        "ex-query": {
+          "label": "SQL / InfluxQL",
+          "kind": "service",
+          "tier": "write",
+          "x": 16,
+          "y": 1.5,
+          "description": "Queries recent buffered data and persisted data.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-influxdb3-storage-internals.md#§4"
+            }
+          ],
+          "realizes": [
+            "query"
+          ]
+        }
+      },
+      "groups": [
+        {
+          "kind": "datacenter",
+          "provider": "onprem",
+          "label": "Self-managed Linux server",
+          "tier": [
+            "write",
+            "disk"
+          ],
+          "nodes": [
+            "ex-write",
+            "ex-buffer",
+            "ex-wal",
+            "ex-recent",
+            "ex-parquet",
+            "ex-cache",
+            "ex-query"
+          ]
+        }
+      ]
+    }
+  ],
+  "blocks": [
+    {
+      "id": "detail-map",
+      "title": "From write to Parquet",
+      "note": "Conceptual example showing the same data at each stage. Persistence and caching timing depend on configuration and version.",
+      "hint": "Select an item to view its description. Related items are highlighted as the flow progresses.",
+      "lanes": [
+        {
+          "id": "buffer",
+          "label": "Write buffer",
+          "node": "buffer"
+        },
+        {
+          "id": "wal",
+          "label": "WAL",
+          "node": "wal"
+        },
+        {
+          "id": "recent",
+          "label": "Queryable buffer",
+          "node": "recent"
+        },
+        {
+          "id": "files",
+          "label": "Parquet and cache",
+          "node": "parquet"
+        }
+      ],
+      "items": {
+        "buffer": [
+          {
+            "id": "in1",
+            "label": "Validated points",
+            "k": 0,
+            "note": "Temporarily holds accepted points."
+          }
+        ],
+        "wal": [
+          {
+            "id": "w1",
+            "label": "WAL",
+            "k": 1,
+            "note": "Persists to the configured object store."
+          }
+        ],
+        "recent": [
+          {
+            "id": "r1",
+            "label": "Recent points",
+            "k": 2,
+            "note": "Recent data available to query after WAL persistence."
+          }
+        ],
+        "files": [
+          {
+            "id": "p1",
+            "label": "Parquet",
+            "k": 3,
+            "note": "Stores older data as Parquet."
+          },
+          {
+            "id": "p2",
+            "label": "Cache",
+            "k": 4,
+            "note": "In-memory cache of recent files."
+          }
+        ]
+      }
+    }
+  ]
+}

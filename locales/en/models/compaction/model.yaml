@@ -1,0 +1,1687 @@
+{
+  "name": "Organizing Small Files: Compaction",
+  "description": "Follow the rewrite, snapshot commit, and cleanup after retention that organize small order files created by streaming.",
+  "reference": {
+    "objectives": [
+      "Distinguish compaction (rewriting data files) from byte compression.",
+      "Compare the costs and benefits of bin-packing and a sort rewrite used only when needed.",
+      "Describe committing a new snapshot and retaining and deleting old files as separate stages."
+    ],
+    "sources": [
+      {
+        "title": "Apache Iceberg Maintenance",
+        "url": "https://iceberg.apache.org/docs/nightly/maintenance/"
+      },
+      {
+        "title": "Apache Iceberg Spark Procedures",
+        "url": "https://iceberg.apache.org/docs/latest/spark-procedures/"
+      },
+      {
+        "title": "Delta Lake Optimizations",
+        "url": "https://docs.delta.io/optimizations-oss/"
+      },
+      {
+        "title": "Delta Transaction Log Protocol",
+        "url": "https://github.com/delta-io/delta/blob/master/PROTOCOL.md"
+      }
+    ]
+  },
+  "sources": [
+    "docs/reference-compaction.md"
+  ],
+  "evidence": [
+    {
+      "type": "doc",
+      "ref": "docs/reference-compaction.md#§1"
+    }
+  ],
+  "tiers": [
+    {
+      "id": "ingest",
+      "label": "Streaming Ingestion",
+      "z": 1,
+      "origin": [
+        0,
+        0
+      ],
+      "size": [
+        5,
+        3
+      ]
+    },
+    {
+      "id": "maintenance",
+      "label": "Compaction Operations",
+      "z": 1,
+      "origin": [
+        7,
+        0
+      ],
+      "size": [
+        10,
+        3
+      ]
+    },
+    {
+      "id": "table",
+      "label": "orders table",
+      "z": 0,
+      "origin": [
+        0,
+        0
+      ],
+      "size": [
+        16,
+        3
+      ]
+    },
+    {
+      "id": "lifecycle",
+      "label": "File Lifecycle",
+      "z": 0,
+      "origin": [
+        18,
+        0
+      ],
+      "size": [
+        8,
+        3
+      ]
+    }
+  ],
+  "nodes": {
+    "stream_writer": {
+      "label": "Micro-Batch Write",
+      "kind": "service",
+      "tier": "ingest",
+      "x": 2,
+      "y": 1.5,
+      "description": "Appends order events as small files in the order_date partition.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-compaction.md#§1"
+        }
+      ]
+    },
+    "planner": {
+      "label": "File Selection Planner",
+      "kind": "worker",
+      "tier": "maintenance",
+      "x": 2.5,
+      "y": 1.5,
+      "description": "Checks file sizes and partitions to select files for rewrite.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-compaction.md#§3"
+        }
+      ]
+    },
+    "rewrite": {
+      "label": "Data File Rewrite",
+      "kind": "worker",
+      "tier": "maintenance",
+      "x": 6.5,
+      "y": 1.5,
+      "description": "Reorganizes the input files with bin-packing or optional sorting.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-compaction.md#§2"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-compaction.md#§4"
+        }
+      ]
+    },
+    "metadata": {
+      "label": "Table State Metadata",
+      "kind": "db",
+      "tier": "table",
+      "x": 4,
+      "y": 1.5,
+      "description": "Tracks the current snapshot and references to data files.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-compaction.md#§5"
+        }
+      ]
+    },
+    "orders": {
+      "label": "orders / order_date",
+      "kind": "db",
+      "shape3D": "crate",
+      "tier": "table",
+      "x": 9,
+      "y": 1.5,
+      "description": "Stores small micro-batch files and the data files produced by rewriting them.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-compaction.md#§1"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-compaction.md#§5"
+        }
+      ]
+    },
+    "reader": {
+      "label": "Query engine",
+      "kind": "service",
+      "tier": "table",
+      "x": 14,
+      "y": 1.5,
+      "description": "Reads the current snapshot or a selected snapshot.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-compaction.md#§5"
+        }
+      ]
+    },
+    "snapshot": {
+      "label": "Published New Read Snapshot",
+      "kind": "db",
+      "tier": "lifecycle",
+      "x": 2,
+      "y": 1.5,
+      "description": "Committed table state that adds new files and removes the old ones.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-compaction.md#§5"
+        }
+      ]
+    },
+    "cleanup": {
+      "label": "Cleanup After Retention",
+      "kind": "worker",
+      "tier": "lifecycle",
+      "x": 6,
+      "y": 1.5,
+      "description": "Expires snapshots under the retention policy. Only files no longer referenced by retained snapshots become eligible for deletion.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-compaction.md#§6"
+        }
+      ]
+    }
+  },
+  "links": [
+    {
+      "id": "ingest",
+      "from": "stream_writer",
+      "to": "orders",
+      "label": "Write Small Files",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-compaction.md#§1"
+        }
+      ]
+    },
+    {
+      "id": "inspect",
+      "from": "orders",
+      "to": "planner",
+      "label": "Inspect File Metadata",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-compaction.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "plan",
+      "from": "planner",
+      "to": "rewrite",
+      "label": "Pass Files to Rewrite",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-compaction.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "rewrite-files",
+      "from": "rewrite",
+      "to": "orders",
+      "label": "Write new data files",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-compaction.md#§2"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-compaction.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "commit",
+      "from": "rewrite",
+      "to": "metadata",
+      "label": "Commit Metadata",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-compaction.md#§5"
+        }
+      ]
+    },
+    {
+      "id": "publish",
+      "from": "metadata",
+      "to": "snapshot",
+      "label": "Publish New Snapshot",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-compaction.md#§5"
+        }
+      ]
+    },
+    {
+      "id": "read",
+      "from": "reader",
+      "to": "snapshot",
+      "label": "Read a Consistent Snapshot",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-compaction.md#§5"
+        }
+      ]
+    },
+    {
+      "id": "expire",
+      "from": "snapshot",
+      "to": "cleanup",
+      "label": "Clean Up After Retention",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-compaction.md#§6"
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "compact-orders",
+      "label": "Compact a Daily Order Partition",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-compaction.md#§8"
+        }
+      ],
+      "steps": [
+        {
+          "highlight": [
+            "f1",
+            "f3",
+            "f5",
+            "f7",
+            "f9",
+            "f12",
+            "f14",
+            "f16",
+            "f18",
+            "f22",
+            "f24",
+            "f26",
+            "f29",
+            "f31"
+          ],
+          "links": [
+            "ingest",
+            "inspect"
+          ],
+          "note": "Observe which small files accumulate from micro-batches in the order_date partition and choose the inputs."
+        },
+        {
+          "bars": [
+            {
+              "id": "c0",
+              "label": "Compacted File 1",
+              "short": "New 1",
+              "value": 127,
+              "node": "orders",
+              "from": [
+                "f0",
+                "f1",
+                "f2",
+                "f3",
+                "f4",
+                "f5",
+                "f6",
+                "f7",
+                "f8",
+                "f9",
+                "f10"
+              ],
+              "description": "Reads rows from 11 small files and rewrites them into one file."
+            },
+            {
+              "id": "c1",
+              "label": "Compacted File 2",
+              "short": "New 2",
+              "value": 127,
+              "node": "orders",
+              "from": [
+                "f11",
+                "f12",
+                "f13",
+                "f14",
+                "f15",
+                "f16",
+                "f17",
+                "f18",
+                "f19",
+                "f20",
+                "f21"
+              ],
+              "description": "Reads rows from 11 small files and rewrites them into one file."
+            },
+            {
+              "id": "c2",
+              "label": "Compacted File 3",
+              "short": "New 3",
+              "value": 106,
+              "node": "orders",
+              "from": [
+                "f22",
+                "f23",
+                "f24",
+                "f25",
+                "f26",
+                "f27",
+                "f28",
+                "f29",
+                "f30",
+                "f31"
+              ],
+              "description": "Reads rows from 10 small files and rewrites them into one file."
+            }
+          ],
+          "highlight": [
+            "c0",
+            "c1",
+            "c2"
+          ],
+          "links": [
+            "plan",
+            "rewrite-files"
+          ],
+          "note": "Use bin-packing by default and run a sort rewrite only when queries need more locality."
+        },
+        {
+          "links": [
+            "commit",
+            "publish",
+            "read"
+          ],
+          "note": "Commit the references to the new and old files in the metadata so readers can use the new consistent snapshot."
+        },
+        {
+          "links": [
+            "expire"
+          ],
+          "note": "Allow enough time for reads, then clean up old files only once no retained snapshot references them."
+        }
+      ]
+    }
+  ],
+  "requirements": [
+    {
+      "id": "BR-01",
+      "kind": "rule",
+      "title": "Reorganize Without Data Loss",
+      "text": "Compaction leaves the logical order data unchanged and switches the current set of files with a metadata commit.",
+      "links": [
+        "rewrite-files",
+        "commit",
+        "publish"
+      ],
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-compaction.md#§2"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-compaction.md#§5"
+        }
+      ]
+    },
+    {
+      "id": "BR-02",
+      "kind": "rule",
+      "title": "Do Not Delete Old Files Before Retention Expires",
+      "text": "Keep files needed for time travel and long-running queries. Never delete files referenced by retained snapshots.",
+      "links": [
+        "read",
+        "expire"
+      ],
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-compaction.md#§6"
+        }
+      ]
+    },
+    {
+      "id": "NFR-01",
+      "kind": "nfr",
+      "title": "Reduce Read Costs",
+      "text": "Reduce small-file counts, metadata overhead, and file opens while keeping rewrite compute costs and latency acceptable.",
+      "links": [
+        "inspect",
+        "rewrite-files",
+        "read"
+      ],
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-compaction.md#§1"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-compaction.md#§7"
+        }
+      ]
+    }
+  ],
+  "unknowns": [
+    {
+      "id": "UNK-01",
+      "text": "Set the actual target file size, thresholds, retention days, and schedule for the environment.",
+      "refs": [
+        "planner",
+        "cleanup"
+      ]
+    }
+  ],
+  "gates": {
+    "maxDrift": 0,
+    "maxHigh": 0
+  },
+  "distribution": {
+    "title": "Data Files in the order_date=2026-11-01 Partition",
+    "unit": " MB",
+    "summary": "files",
+    "target": 128,
+    "scaleMax": 140,
+    "note": "In this example, each micro-batch produces files from a few MB to 20 MB. Compaction combines them into fewer files with a target of about 128 MB (illustrative values).",
+    "bars": [
+      {
+        "id": "f0",
+        "label": "File 1",
+        "short": "1",
+        "value": 12,
+        "node": "orders"
+      },
+      {
+        "id": "f1",
+        "label": "File 2",
+        "short": "2",
+        "value": 8,
+        "node": "orders"
+      },
+      {
+        "id": "f2",
+        "label": "File 3",
+        "short": "3",
+        "value": 15,
+        "node": "orders"
+      },
+      {
+        "id": "f3",
+        "label": "File 4",
+        "short": "4",
+        "value": 6,
+        "node": "orders"
+      },
+      {
+        "id": "f4",
+        "label": "File 5",
+        "short": "5",
+        "value": 22,
+        "node": "orders"
+      },
+      {
+        "id": "f5",
+        "label": "File 6",
+        "short": "6",
+        "value": 9,
+        "node": "orders"
+      },
+      {
+        "id": "f6",
+        "label": "File 7",
+        "short": "7",
+        "value": 11,
+        "node": "orders"
+      },
+      {
+        "id": "f7",
+        "label": "File 8",
+        "short": "8",
+        "value": 7,
+        "node": "orders"
+      },
+      {
+        "id": "f8",
+        "label": "File 9",
+        "short": "9",
+        "value": 18,
+        "node": "orders"
+      },
+      {
+        "id": "f9",
+        "label": "File 10",
+        "short": "10",
+        "value": 5,
+        "node": "orders"
+      },
+      {
+        "id": "f10",
+        "label": "File 11",
+        "short": "11",
+        "value": 14,
+        "node": "orders"
+      },
+      {
+        "id": "f11",
+        "label": "File 12",
+        "short": "12",
+        "value": 10,
+        "node": "orders"
+      },
+      {
+        "id": "f12",
+        "label": "File 13",
+        "short": "13",
+        "value": 9,
+        "node": "orders"
+      },
+      {
+        "id": "f13",
+        "label": "File 14",
+        "short": "14",
+        "value": 16,
+        "node": "orders"
+      },
+      {
+        "id": "f14",
+        "label": "File 15",
+        "short": "15",
+        "value": 6,
+        "node": "orders"
+      },
+      {
+        "id": "f15",
+        "label": "File 16",
+        "short": "16",
+        "value": 13,
+        "node": "orders"
+      },
+      {
+        "id": "f16",
+        "label": "File 17",
+        "short": "17",
+        "value": 8,
+        "node": "orders"
+      },
+      {
+        "id": "f17",
+        "label": "File 18",
+        "short": "18",
+        "value": 21,
+        "node": "orders"
+      },
+      {
+        "id": "f18",
+        "label": "File 19",
+        "short": "19",
+        "value": 7,
+        "node": "orders"
+      },
+      {
+        "id": "f19",
+        "label": "File 20",
+        "short": "20",
+        "value": 12,
+        "node": "orders"
+      },
+      {
+        "id": "f20",
+        "label": "File 21",
+        "short": "21",
+        "value": 10,
+        "node": "orders"
+      },
+      {
+        "id": "f21",
+        "label": "File 22",
+        "short": "22",
+        "value": 15,
+        "node": "orders"
+      },
+      {
+        "id": "f22",
+        "label": "File 23",
+        "short": "23",
+        "value": 9,
+        "node": "orders"
+      },
+      {
+        "id": "f23",
+        "label": "File 24",
+        "short": "24",
+        "value": 11,
+        "node": "orders"
+      },
+      {
+        "id": "f24",
+        "label": "File 25",
+        "short": "25",
+        "value": 6,
+        "node": "orders"
+      },
+      {
+        "id": "f25",
+        "label": "File 26",
+        "short": "26",
+        "value": 14,
+        "node": "orders"
+      },
+      {
+        "id": "f26",
+        "label": "File 27",
+        "short": "27",
+        "value": 8,
+        "node": "orders"
+      },
+      {
+        "id": "f27",
+        "label": "File 28",
+        "short": "28",
+        "value": 19,
+        "node": "orders"
+      },
+      {
+        "id": "f28",
+        "label": "File 29",
+        "short": "29",
+        "value": 10,
+        "node": "orders"
+      },
+      {
+        "id": "f29",
+        "label": "File 30",
+        "short": "30",
+        "value": 7,
+        "node": "orders"
+      },
+      {
+        "id": "f30",
+        "label": "File 31",
+        "short": "31",
+        "value": 13,
+        "node": "orders"
+      },
+      {
+        "id": "f31",
+        "label": "File 32",
+        "short": "32",
+        "value": 9,
+        "node": "orders"
+      }
+    ]
+  },
+  "implementations": [
+    {
+      "id": "iceberg-spark",
+      "label": "Compact Iceberg Small Files with Spark Procedures",
+      "description": "Orders are continuously written to an Iceberg table, and a Spark maintenance job combines small files. Manage the reader's snapshot and how long old files are retained.",
+      "sources": [
+        {
+          "title": "Iceberg Spark Configuration",
+          "url": "https://iceberg.apache.org/docs/latest/spark-configuration/"
+        },
+        {
+          "title": "Spark Standalone Mode",
+          "url": "https://spark.apache.org/docs/latest/spark-standalone.html"
+        },
+        {
+          "title": "Apache Iceberg Maintenance",
+          "url": "https://iceberg.apache.org/docs/nightly/maintenance/"
+        },
+        {
+          "title": "Apache Iceberg Spark Procedures",
+          "url": "https://iceberg.apache.org/docs/latest/spark-procedures/"
+        },
+        {
+          "title": "Delta Lake Optimizations",
+          "url": "https://docs.delta.io/optimizations-oss/"
+        },
+        {
+          "title": "Delta Transaction Log Protocol",
+          "url": "https://github.com/delta-io/delta/blob/master/PROTOCOL.md"
+        },
+        {
+          "title": "Iceberg Table Maintenance",
+          "url": "https://iceberg.apache.org/docs/latest/maintenance/"
+        }
+      ],
+      "tiers": [
+        {
+          "id": "processing",
+          "label": "Data processing and storage",
+          "z": 0,
+          "size": [
+            14,
+            5
+          ]
+        },
+        {
+          "id": "setup",
+          "label": "Runtime configuration and artifacts",
+          "z": 1,
+          "size": [
+            14,
+            3
+          ]
+        }
+      ],
+      "nodes": {
+        "iceberg-spark-host": {
+          "label": "Self-managed Linux Spark cluster",
+          "kind": "host",
+          "tier": "processing",
+          "x": 3,
+          "y": 0,
+          "description": "Operate the Standalone Master and Workers to run drivers and executors.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-compaction.md#§9"
+            }
+          ]
+        },
+        "iceberg-spark-source": {
+          "label": "Self-Managed Kafka Orders Topic",
+          "kind": "queue",
+          "tier": "processing",
+          "x": 8,
+          "y": 0,
+          "description": "Stores incoming order events for streaming.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-compaction.md#§9"
+            }
+          ]
+        },
+        "iceberg-spark-hdfs": {
+          "label": "Self-managed HDFS and Hadoop catalog",
+          "kind": "db",
+          "tier": "processing",
+          "x": 12,
+          "y": 0,
+          "description": "Stores Iceberg files and Hadoop catalog tables.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-compaction.md#§9"
+            }
+          ]
+        },
+        "iceberg-spark-write": {
+          "label": "Spark Micro-Batch Write",
+          "kind": "worker",
+          "tier": "processing",
+          "x": 1,
+          "y": 1.15,
+          "realizes": [
+            "stream_writer"
+          ],
+          "description": "Continuously appends small Parquet files to Iceberg.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-compaction.md#§9"
+            }
+          ]
+        },
+        "iceberg-spark-action": {
+          "label": "Spark rewrite_data_files",
+          "kind": "workflow",
+          "tier": "processing",
+          "x": 1,
+          "y": 3.65,
+          "realizes": [
+            "planner",
+            "rewrite"
+          ],
+          "description": "Examines the table's files and selects inputs to rewrite using the binpack strategy.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-compaction.md#§9"
+            }
+          ]
+        },
+        "iceberg-spark-iceberg": {
+          "label": "Iceberg Table Metadata and Snapshots",
+          "kind": "catalog",
+          "tier": "processing",
+          "x": 5,
+          "y": 1.15,
+          "realizes": [
+            "metadata",
+            "orders",
+            "snapshot"
+          ],
+          "description": "Tracks the order files in snapshots and commits the rewrite.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-compaction.md#§9"
+            }
+          ]
+        },
+        "iceberg-spark-query": {
+          "label": "Spark SQL Reader",
+          "kind": "service",
+          "tier": "processing",
+          "x": 5,
+          "y": 3.65,
+          "realizes": [
+            "reader"
+          ],
+          "description": "Reads the consistent state of the snapshot selected for the query.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-compaction.md#§9"
+            }
+          ]
+        },
+        "iceberg-spark-expire": {
+          "label": "Spark expire_snapshots",
+          "kind": "worker",
+          "tier": "processing",
+          "x": 9,
+          "y": 1.15,
+          "realizes": [
+            "cleanup"
+          ],
+          "description": "Keeps protected snapshots and cleans up expired snapshots and files no longer referenced.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-compaction.md#§9"
+            }
+          ]
+        },
+        "iceberg-spark-policy": {
+          "label": "Compaction and Retention Settings",
+          "kind": "policy",
+          "tier": "setup",
+          "x": 1,
+          "y": 1.5,
+          "description": "Choose criteria for input files, a target output size, and how long to retain history before running the job.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-compaction.md#§9"
+            }
+          ]
+        }
+      },
+      "links": [
+        {
+          "id": "iceberg-spark-host-write",
+          "from": "iceberg-spark-host",
+          "to": "iceberg-spark-write",
+          "label": "Run Streaming Job"
+        },
+        {
+          "id": "iceberg-spark-host-maintain",
+          "from": "iceberg-spark-host",
+          "to": "iceberg-spark-action",
+          "label": "Run Maintenance Job"
+        },
+        {
+          "id": "iceberg-spark-input",
+          "from": "iceberg-spark-source",
+          "to": "iceberg-spark-write",
+          "label": "Read Orders"
+        },
+        {
+          "id": "iceberg-spark-storage",
+          "from": "iceberg-spark-iceberg",
+          "to": "iceberg-spark-hdfs",
+          "label": "Store Metadata and Data"
+        },
+        {
+          "id": "iceberg-spark-policy-connection",
+          "from": "iceberg-spark-policy",
+          "to": "iceberg-spark-action",
+          "label": "Set File Criteria and Output Size"
+        }
+      ],
+      "layout2d": {
+        "tiers": [
+          {
+            "id": "diagram",
+            "label": "Implementation architecture",
+            "z": 0,
+            "size": [
+              29,
+              19
+            ]
+          }
+        ],
+        "nodes": {
+          "iceberg-spark-source": {
+            "tier": "diagram",
+            "x": 2,
+            "y": 2
+          },
+          "iceberg-spark-host": {
+            "tier": "diagram",
+            "x": 8,
+            "y": 2
+          },
+          "iceberg-spark-write": {
+            "tier": "diagram",
+            "x": 8,
+            "y": 5
+          },
+          "iceberg-spark-action": {
+            "tier": "diagram",
+            "x": 8,
+            "y": 8
+          },
+          "iceberg-spark-query": {
+            "tier": "diagram",
+            "x": 8,
+            "y": 11
+          },
+          "iceberg-spark-expire": {
+            "tier": "diagram",
+            "x": 8,
+            "y": 14
+          },
+          "iceberg-spark-policy": {
+            "tier": "diagram",
+            "x": 8,
+            "y": 17
+          },
+          "iceberg-spark-hdfs": {
+            "tier": "diagram",
+            "x": 14,
+            "y": 2
+          },
+          "iceberg-spark-iceberg": {
+            "tier": "diagram",
+            "x": 14,
+            "y": 5
+          }
+        },
+        "groups": [
+          {
+            "kind": "cluster",
+            "label": "Spark cluster",
+            "tier": [
+              "diagram"
+            ],
+            "x0": 6,
+            "y0": 0,
+            "x1": 10,
+            "y1": 21,
+            "nodes": [
+              "iceberg-spark-host",
+              "iceberg-spark-write",
+              "iceberg-spark-action",
+              "iceberg-spark-query",
+              "iceberg-spark-expire",
+              "iceberg-spark-policy"
+            ]
+          },
+          {
+            "kind": "cluster",
+            "label": "Self-managed HDFS",
+            "tier": [
+              "diagram"
+            ],
+            "x0": 12,
+            "y0": 0,
+            "x1": 16,
+            "y1": 9,
+            "nodes": [
+              "iceberg-spark-hdfs",
+              "iceberg-spark-iceberg"
+            ]
+          }
+        ]
+      },
+      "layout3d": {
+        "tiers": [
+          {
+            "id": "zone0",
+            "label": "Self-managed Kafka",
+            "z": 0,
+            "origin": [
+              0,
+              0
+            ],
+            "size": [
+              5,
+              5
+            ]
+          },
+          {
+            "id": "zone1",
+            "label": "Spark cluster",
+            "z": 0,
+            "origin": [
+              7,
+              0
+            ],
+            "size": [
+              5,
+              18
+            ]
+          },
+          {
+            "id": "zone2",
+            "label": "Self-managed HDFS",
+            "z": 0,
+            "origin": [
+              14,
+              0
+            ],
+            "size": [
+              5,
+              6
+            ]
+          }
+        ],
+        "nodes": {
+          "iceberg-spark-source": {
+            "tier": "zone0",
+            "x": 2,
+            "y": 1
+          },
+          "iceberg-spark-host": {
+            "tier": "zone1",
+            "x": 2,
+            "y": 1
+          },
+          "iceberg-spark-write": {
+            "tier": "zone1",
+            "x": 2,
+            "y": 4
+          },
+          "iceberg-spark-action": {
+            "tier": "zone1",
+            "x": 2,
+            "y": 7
+          },
+          "iceberg-spark-query": {
+            "tier": "zone1",
+            "x": 2,
+            "y": 10
+          },
+          "iceberg-spark-expire": {
+            "tier": "zone1",
+            "x": 2,
+            "y": 13
+          },
+          "iceberg-spark-policy": {
+            "tier": "zone1",
+            "x": 2,
+            "y": 16
+          },
+          "iceberg-spark-hdfs": {
+            "tier": "zone2",
+            "x": 2,
+            "y": 1
+          },
+          "iceberg-spark-iceberg": {
+            "tier": "zone2",
+            "x": 2,
+            "y": 4
+          }
+        },
+        "groups": [
+          {
+            "kind": "cluster",
+            "label": "Spark cluster",
+            "tier": [
+              "zone1"
+            ],
+            "nodes": [
+              "iceberg-spark-host",
+              "iceberg-spark-write",
+              "iceberg-spark-action",
+              "iceberg-spark-query",
+              "iceberg-spark-expire",
+              "iceberg-spark-policy"
+            ]
+          },
+          {
+            "kind": "cluster",
+            "label": "Self-managed HDFS",
+            "tier": [
+              "zone2"
+            ],
+            "nodes": [
+              "iceberg-spark-hdfs",
+              "iceberg-spark-iceberg"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "aws-glue",
+      "label": "AWS (Glue Table Optimizers)",
+      "description": "Glue Streaming appends small Iceberg files, Glue compaction combines them, and Athena reads snapshots.",
+      "sources": [
+        {
+          "title": "AWS Glue Streaming",
+          "url": "https://docs.aws.amazon.com/glue/latest/dg/streaming-chapter.html"
+        },
+        {
+          "title": "AWS Glue compaction settings",
+          "url": "https://docs.aws.amazon.com/glue/latest/dg/enable-compaction.html"
+        },
+        {
+          "title": "AWS Glue snapshot retention settings",
+          "url": "https://docs.aws.amazon.com/glue/latest/dg/enable-snapshot-retention.html"
+        },
+        {
+          "title": "Athena Iceberg time travel",
+          "url": "https://docs.aws.amazon.com/athena/latest/ug/querying-iceberg-time-travel-and-version-travel-queries.html"
+        }
+      ],
+      "tiers": [
+        {
+          "id": "compute",
+          "label": "Writes, Maintenance, and Queries",
+          "z": 1,
+          "size": [
+            22,
+            4
+          ]
+        },
+        {
+          "id": "storage",
+          "label": "Catalog and Files",
+          "z": 0,
+          "size": [
+            22,
+            4
+          ]
+        }
+      ],
+      "groups": [
+        {
+          "kind": "cloud",
+          "label": "AWS account",
+          "provider": "aws",
+          "tier": [
+            "compute",
+            "storage"
+          ],
+          "nodes": [
+            "aws-writer",
+            "aws-compact",
+            "aws-retention",
+            "aws-query",
+            "aws-catalog",
+            "aws-s3",
+            "aws-input",
+            "aws-checkpoint"
+          ]
+        }
+      ],
+      "nodes": {
+        "aws-input": {
+          "label": "Amazon MSK (Orders Topic)",
+          "svc": "msk",
+          "kind": "queue",
+          "tier": "storage",
+          "x": 2,
+          "y": 3,
+          "description": "Stores order events that Glue Streaming subscribes to.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the MSK infrastructure; users manage topics and permissions."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-compaction.md#§10"
+            }
+          ]
+        },
+        "aws-checkpoint": {
+          "label": "S3 Streaming Checkpoints",
+          "svc": "s3",
+          "kind": "db",
+          "tier": "storage",
+          "x": 11,
+          "y": 3,
+          "description": "Stores checkpoints for job recovery at a separate path from the table.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the S3 infrastructure; you manage recovery data and permissions."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-compaction.md#§10"
+            }
+          ]
+        },
+        "aws-writer": {
+          "label": "AWS Glue Streaming Job",
+          "svc": "glue",
+          "kind": "worker",
+          "tier": "compute",
+          "x": 2,
+          "y": 1.5,
+          "realizes": [
+            "stream_writer"
+          ],
+          "description": "Appends to a v2 Iceberg table in Spark Structured Streaming micro-batches.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates Glue infrastructure; you configure jobs and permissions."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-compaction.md#§10"
+            }
+          ]
+        },
+        "aws-compact": {
+          "label": "AWS Glue (Compaction)",
+          "svc": "glue",
+          "kind": "worker",
+          "tier": "compute",
+          "x": 8,
+          "y": 1.5,
+          "realizes": [
+            "planner",
+            "rewrite"
+          ],
+          "description": "Monitors conditions such as file counts, rewrites eligible files with binpack, and commits the result.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS runs optimization; you enable it and configure the IAM role."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-compaction.md#§10"
+            }
+          ]
+        },
+        "aws-retention": {
+          "label": "AWS Glue (Snapshot Retention)",
+          "svc": "glue",
+          "kind": "worker",
+          "tier": "compute",
+          "x": 14,
+          "y": 1.5,
+          "realizes": [
+            "cleanup"
+          ],
+          "description": "Expires snapshots under the retention policy and removes associated files if deletion is enabled.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS runs retention; you configure retention and deletion."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-compaction.md#§10"
+            }
+          ]
+        },
+        "aws-query": {
+          "label": "Amazon Athena (Engine Version 3)",
+          "svc": "athena",
+          "kind": "service",
+          "tier": "compute",
+          "x": 20,
+          "y": 1.5,
+          "realizes": [
+            "reader"
+          ],
+          "description": "Queries the current or a selected snapshot.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates Athena infrastructure; you configure SQL and permissions."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-compaction.md#§10"
+            }
+          ]
+        },
+        "aws-catalog": {
+          "label": "AWS Glue Data Catalog",
+          "svc": "glue",
+          "kind": "catalog",
+          "tier": "storage",
+          "x": 7,
+          "y": 1.5,
+          "realizes": [
+            "metadata"
+          ],
+          "description": "Tracks the location of the current Iceberg table metadata file.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates Glue infrastructure; you manage tables and permissions."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-compaction.md#§10"
+            }
+          ]
+        },
+        "aws-s3": {
+          "label": "Amazon S3 (Iceberg Data and Snapshots)",
+          "svc": "s3",
+          "kind": "db",
+          "tier": "storage",
+          "x": 15,
+          "y": 1.5,
+          "realizes": [
+            "orders",
+            "snapshot"
+          ],
+          "description": "Stores metadata, snapshot references, and Parquet data.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates the S3 infrastructure; the user manages data and permissions."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-compaction.md#§10"
+            }
+          ]
+        }
+      },
+      "links": [
+        {
+          "id": "aws-read-stream",
+          "from": "aws-input",
+          "to": "aws-writer",
+          "label": "Read Order Events"
+        },
+        {
+          "id": "aws-save-checkpoint",
+          "from": "aws-writer",
+          "to": "aws-checkpoint",
+          "label": "Save Processing Progress"
+        },
+        {
+          "id": "aws-resume-checkpoint",
+          "from": "aws-checkpoint",
+          "to": "aws-writer",
+          "label": "Read stored progress"
+        },
+        {
+          "id": "aws-writer-catalog",
+          "from": "aws-writer",
+          "to": "aws-catalog",
+          "label": "Update Metadata Location on Append"
+        },
+        {
+          "id": "aws-expire-files",
+          "from": "aws-retention",
+          "to": "aws-s3",
+          "label": "Delete Expired Files No Longer Referenced"
+        },
+        {
+          "id": "aws-query-catalog",
+          "from": "aws-query",
+          "to": "aws-catalog",
+          "label": "Resolve Iceberg Table",
+          "realizes": [
+            "read"
+          ],
+          "replace": true
+        },
+        {
+          "id": "aws-query-files",
+          "from": "aws-query",
+          "to": "aws-s3",
+          "label": "Read Files for Selected Snapshot",
+          "realizes": [
+            "read"
+          ],
+          "replace": true
+        }
+      ],
+      "layout2d": {
+        "tiers": [
+          {
+            "id": "diagram",
+            "label": "Implementation architecture",
+            "z": 0,
+            "size": [
+              29,
+              19
+            ]
+          }
+        ],
+        "nodes": {
+          "aws-input": {
+            "tier": "diagram",
+            "x": 2,
+            "y": 2
+          },
+          "aws-writer": {
+            "tier": "diagram",
+            "x": 8,
+            "y": 2
+          },
+          "aws-compact": {
+            "tier": "diagram",
+            "x": 8,
+            "y": 5
+          },
+          "aws-retention": {
+            "tier": "diagram",
+            "x": 8,
+            "y": 8
+          },
+          "aws-query": {
+            "tier": "diagram",
+            "x": 8,
+            "y": 11
+          },
+          "aws-catalog": {
+            "tier": "diagram",
+            "x": 14,
+            "y": 2
+          },
+          "aws-s3": {
+            "tier": "diagram",
+            "x": 20,
+            "y": 2
+          },
+          "aws-checkpoint": {
+            "tier": "diagram",
+            "x": 20,
+            "y": 5
+          }
+        },
+        "groups": [
+          {
+            "kind": "cloud",
+            "provider": "aws",
+            "label": "Logical ownership in AWS",
+            "tier": [
+              "diagram"
+            ],
+            "nodes": [
+              "aws-input",
+              "aws-writer",
+              "aws-compact",
+              "aws-retention",
+              "aws-query",
+              "aws-catalog",
+              "aws-s3",
+              "aws-checkpoint"
+            ]
+          }
+        ]
+      },
+      "layout3d": {
+        "tiers": [
+          {
+            "id": "zone0",
+            "label": "MSK Input",
+            "z": 0,
+            "origin": [
+              0,
+              0
+            ],
+            "size": [
+              5,
+              5
+            ]
+          },
+          {
+            "id": "zone1",
+            "label": "Glue and Athena",
+            "z": 0,
+            "origin": [
+              7,
+              0
+            ],
+            "size": [
+              5,
+              12
+            ]
+          },
+          {
+            "id": "zone2",
+            "label": "Glue catalog",
+            "z": 0,
+            "origin": [
+              14,
+              0
+            ],
+            "size": [
+              5,
+              5
+            ]
+          },
+          {
+            "id": "zone3",
+            "label": "S3 Data and Recovery",
+            "z": 0,
+            "origin": [
+              21,
+              0
+            ],
+            "size": [
+              5,
+              6
+            ]
+          }
+        ],
+        "nodes": {
+          "aws-input": {
+            "tier": "zone0",
+            "x": 2,
+            "y": 1
+          },
+          "aws-writer": {
+            "tier": "zone1",
+            "x": 2,
+            "y": 1
+          },
+          "aws-compact": {
+            "tier": "zone1",
+            "x": 2,
+            "y": 4
+          },
+          "aws-retention": {
+            "tier": "zone1",
+            "x": 2,
+            "y": 7
+          },
+          "aws-query": {
+            "tier": "zone1",
+            "x": 2,
+            "y": 10
+          },
+          "aws-catalog": {
+            "tier": "zone2",
+            "x": 2,
+            "y": 1
+          },
+          "aws-s3": {
+            "tier": "zone3",
+            "x": 2,
+            "y": 1
+          },
+          "aws-checkpoint": {
+            "tier": "zone3",
+            "x": 2,
+            "y": 4
+          }
+        },
+        "groups": [
+          {
+            "kind": "cloud",
+            "provider": "aws",
+            "label": "Logical ownership in AWS",
+            "tier": [
+              "zone0",
+              "zone1",
+              "zone2",
+              "zone3"
+            ],
+            "nodes": [
+              "aws-input",
+              "aws-writer",
+              "aws-compact",
+              "aws-retention",
+              "aws-query",
+              "aws-catalog",
+              "aws-s3",
+              "aws-checkpoint"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,614 @@
+{
+  "name": "TiDB / TiKV: KV, Region, Raft, and MVCC",
+  "description": "Follow SQL rows and indexes through key-value encoding, Regions, Raft replication, and MVCC storage in RocksDB.",
+  "parent": {
+    "model": "tidb",
+    "node": "rowstore"
+  },
+  "reference": {
+    "objectives": [
+      "Understand the components and the read and write paths.",
+      "Distinguish storage formats and operational assumptions."
+    ],
+    "sources": [
+      {
+        "title": "TiDB architecture",
+        "url": "https://docs.pingcap.com/tidb/stable/tidb-architecture/"
+      },
+      {
+        "title": "TiDB computing",
+        "url": "https://docs.pingcap.com/tidb/stable/tidb-computing/"
+      },
+      {
+        "title": "TiDB storage",
+        "url": "https://docs.pingcap.com/tidb/stable/tidb-storage/"
+      },
+      {
+        "title": "TiKV RocksDB overview",
+        "url": "https://docs.pingcap.com/tidb/stable/rocksdb-overview/"
+      },
+      {
+        "title": "TiFlash replicas",
+        "url": "https://docs.pingcap.com/tidb/stable/create-tiflash-replicas/"
+      },
+      {
+        "title": "TiUP playground",
+        "url": "https://docs.pingcap.com/tidb/stable/tiup-playground/"
+      }
+    ]
+  },
+  "sources": [
+    "docs/reference-tidb-storage-internals.md"
+  ],
+  "evidence": [
+    {
+      "type": "doc",
+      "ref": "docs/reference-tidb-storage-internals.md#§1"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-tidb-storage-internals.md#§3"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-tidb-storage-internals.md#§5"
+    }
+  ],
+  "tiers": [
+    {
+      "id": "query",
+      "label": "Inputs and execution",
+      "z": 1,
+      "size": [
+        20,
+        4
+      ]
+    },
+    {
+      "id": "store",
+      "label": "Data storage",
+      "z": 0,
+      "size": [
+        20,
+        4
+      ]
+    }
+  ],
+  "nodes": {
+    "sql": {
+      "label": "Encode rows and indexes as key-value entries",
+      "kind": "service",
+      "tier": "query",
+      "x": 0,
+      "y": 1.5,
+      "description": "Build keys from elements such as the table ID, row handle, or indexed values.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-tidb-storage-internals.md#§2"
+        }
+      ]
+    },
+    "pd": {
+      "label": "PD: timestamps and placement",
+      "kind": "service",
+      "tier": "query",
+      "x": 5,
+      "y": 1.5,
+      "description": "Provides TSO timestamps and Region routing information. Does not proxy SQL data.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-tidb-storage-internals.md#§2"
+        }
+      ]
+    },
+    "leader": {
+      "label": "Region leader",
+      "kind": "service",
+      "tier": "query",
+      "x": 10,
+      "y": 1.5,
+      "description": "Handle requests in the Raft group for this key range.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-tidb-storage-internals.md#§2"
+        }
+      ]
+    },
+    "replica": {
+      "label": "Raft follower",
+      "kind": "service",
+      "tier": "query",
+      "x": 15,
+      "y": 1.5,
+      "description": "A separate peer that replicates the Raft log.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-tidb-storage-internals.md#§2"
+        }
+      ]
+    },
+    "mvcc": {
+      "label": "MVCC versions and locks",
+      "kind": "db",
+      "tier": "store",
+      "x": 5,
+      "y": 1.5,
+      "description": "Manage transaction versions and locks.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-tidb-storage-internals.md#§2"
+        }
+      ]
+    },
+    "rocks": {
+      "label": "RocksDB data",
+      "kind": "db",
+      "tier": "store",
+      "x": 10,
+      "y": 1.5,
+      "description": "Store key-value and MVCC data in column families and SSTs.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-tidb-storage-internals.md#§2"
+        }
+      ]
+    },
+    "flash": {
+      "label": "TiFlash learner",
+      "kind": "db",
+      "tier": "store",
+      "x": 15,
+      "y": 1.5,
+      "description": "A non-voting learner enabled per table. Columnar replication is asynchronous; this is not a SQL write target. Reads validate progress against the requested snapshot.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-tidb-storage-internals.md#§2"
+        }
+      ]
+    }
+  },
+  "links": [
+    {
+      "id": "encode",
+      "from": "sql",
+      "to": "leader",
+      "label": "Send a request to the leader for the key range",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-tidb-storage-internals.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "lookup",
+      "from": "sql",
+      "to": "pd",
+      "label": "Get timestamps and placement",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-tidb-storage-internals.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "replicate",
+      "from": "leader",
+      "to": "replica",
+      "label": "Replicate the Raft log",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-tidb-storage-internals.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "apply",
+      "from": "leader",
+      "to": "mvcc",
+      "label": "Apply the committed Region log",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-tidb-storage-internals.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "persist",
+      "from": "mvcc",
+      "to": "rocks",
+      "label": "Store key-value and MVCC data",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-tidb-storage-internals.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "learner",
+      "from": "leader",
+      "to": "flash",
+      "label": "Replicate configured tables asynchronously to the learner",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-tidb-storage-internals.md#§2"
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "write",
+      "label": "Writes and replication",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-tidb-storage-internals.md#§2"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "lookup"
+          ],
+          "note": "Get timestamps and placement.",
+          "highlight": [
+            "lead"
+          ]
+        },
+        {
+          "links": [
+            "encode"
+          ],
+          "note": "Send a request to the leader for the key range.",
+          "highlight": [
+            "row",
+            "idx",
+            "lead"
+          ]
+        },
+        {
+          "links": [
+            "replicate"
+          ],
+          "note": "Replicate the Raft log.",
+          "highlight": [
+            "lead",
+            "follow"
+          ]
+        },
+        {
+          "links": [
+            "apply"
+          ],
+          "note": "Apply the committed Region log to KV and MVCC state. The outcome of the whole SQL transaction is separate.",
+          "highlight": [
+            "lock",
+            "write"
+          ]
+        },
+        {
+          "links": [
+            "persist"
+          ],
+          "note": "Store key-value and MVCC data.",
+          "highlight": [
+            "write",
+            "default",
+            "sst"
+          ]
+        }
+      ],
+      "visual": "physical-map"
+    },
+    {
+      "id": "analytics",
+      "label": "Replication to TiFlash",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-tidb-storage-internals.md#§2"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "learner"
+          ],
+          "note": "Replicate configured tables asynchronously to a non-voting learner.",
+          "highlight": [
+            "lead"
+          ]
+        }
+      ],
+      "visual": "physical-map"
+    }
+  ],
+  "implementations": [
+    {
+      "id": "local",
+      "label": "TiUP Playground: multiple TiKV processes on one host",
+      "description": "An instructional TiUP Playground setup with multiple TiKV processes on one host to observe Region leaders and followers. Configure TiFlash per table.",
+      "sources": [
+        {
+          "title": "TiDB architecture",
+          "url": "https://docs.pingcap.com/tidb/stable/tidb-architecture/"
+        },
+        {
+          "title": "TiDB computing",
+          "url": "https://docs.pingcap.com/tidb/stable/tidb-computing/"
+        },
+        {
+          "title": "TiDB storage",
+          "url": "https://docs.pingcap.com/tidb/stable/tidb-storage/"
+        },
+        {
+          "title": "TiKV RocksDB overview",
+          "url": "https://docs.pingcap.com/tidb/stable/rocksdb-overview/"
+        },
+        {
+          "title": "TiFlash replicas",
+          "url": "https://docs.pingcap.com/tidb/stable/create-tiflash-replicas/"
+        },
+        {
+          "title": "TiUP playground",
+          "url": "https://docs.pingcap.com/tidb/stable/tiup-playground/"
+        }
+      ],
+      "tiers": [
+        {
+          "id": "query",
+          "label": "Inputs and execution",
+          "z": 1,
+          "size": [
+            20,
+            4
+          ]
+        },
+        {
+          "id": "store",
+          "label": "Data storage",
+          "z": 0,
+          "size": [
+            20,
+            4
+          ]
+        }
+      ],
+      "nodes": {
+        "impl-sql": {
+          "label": "TiDB row and index key-value data",
+          "kind": "service",
+          "tier": "query",
+          "x": 0,
+          "y": 1.5,
+          "description": "Build keys from elements such as the table ID, row handle, or indexed values.",
+          "realizes": [
+            "sql"
+          ],
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-tidb-storage-internals.md#§4"
+            }
+          ]
+        },
+        "impl-pd": {
+          "label": "PD / TSO",
+          "kind": "service",
+          "tier": "query",
+          "x": 5,
+          "y": 1.5,
+          "description": "Provides TSO timestamps and Region routing information. Does not proxy SQL data.",
+          "realizes": [
+            "pd"
+          ],
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-tidb-storage-internals.md#§4"
+            }
+          ]
+        },
+        "impl-leader": {
+          "label": "TiKV Region leader",
+          "kind": "service",
+          "tier": "query",
+          "x": 10,
+          "y": 1.5,
+          "description": "Handle requests in the Raft group for this key range.",
+          "realizes": [
+            "leader"
+          ],
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-tidb-storage-internals.md#§4"
+            }
+          ]
+        },
+        "impl-mvcc": {
+          "label": "TiKV MVCC",
+          "kind": "db",
+          "tier": "store",
+          "x": 5,
+          "y": 1.5,
+          "description": "Manage transaction versions and locks.",
+          "realizes": [
+            "mvcc"
+          ],
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-tidb-storage-internals.md#§4"
+            }
+          ]
+        },
+        "impl-rocks": {
+          "label": "TiKV RocksDB",
+          "kind": "db",
+          "tier": "store",
+          "x": 10,
+          "y": 1.5,
+          "description": "Store key-value and MVCC data in column families and SSTs.",
+          "realizes": [
+            "rocks"
+          ],
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-tidb-storage-internals.md#§4"
+            }
+          ]
+        },
+        "impl-flash": {
+          "label": "TiFlash learner",
+          "kind": "db",
+          "tier": "store",
+          "x": 15,
+          "y": 1.5,
+          "description": "A non-voting learner enabled per table. Columnar replication is asynchronous; this is not a SQL write target. Reads validate progress against the requested snapshot.",
+          "realizes": [
+            "flash"
+          ],
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-tidb-storage-internals.md#§4"
+            }
+          ]
+        },
+        "impl-replica": {
+          "label": "Follower in a separate TiKV process",
+          "kind": "service",
+          "tier": "query",
+          "x": 15,
+          "y": 1.5,
+          "description": "A separate peer that replicates the Raft log.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-tidb-storage-internals.md#§4"
+            }
+          ],
+          "realizes": [
+            "replica"
+          ]
+        }
+      },
+      "groups": [
+        {
+          "kind": "datacenter",
+          "provider": "onprem",
+          "label": "Self-managed Linux host (single host)",
+          "tier": [
+            "query",
+            "store"
+          ],
+          "nodes": [
+            "impl-sql",
+            "impl-pd",
+            "impl-leader",
+            "impl-mvcc",
+            "impl-rocks",
+            "impl-flash",
+            "impl-replica"
+          ]
+        }
+      ]
+    }
+  ],
+  "blocks": [
+    {
+      "id": "physical-map",
+      "title": "From keys to Regions and MVCC",
+      "note": "Conceptual example only. It does not represent actual data counts, placement, versions, or settings.",
+      "hint": "Select an item for details. Related items are highlighted as the scenario progresses.",
+      "lanes": [
+        {
+          "id": "keys",
+          "label": "Row and index key-value entries",
+          "node": "sql"
+        },
+        {
+          "id": "regions",
+          "label": "Regions and replication",
+          "node": "leader"
+        },
+        {
+          "id": "physical",
+          "label": "Storage and MVCC",
+          "node": "rocks"
+        }
+      ],
+      "items": {
+        "keys": [
+          {
+            "id": "row",
+            "label": "Row key",
+            "k": 0,
+            "note": "Conceptual row key with a table ID and row handle."
+          },
+          {
+            "id": "idx",
+            "label": "Index key",
+            "k": 1,
+            "note": "Conceptual key with an index ID and indexed values."
+          }
+        ],
+        "regions": [
+          {
+            "id": "lead",
+            "label": "leader",
+            "k": 2,
+            "note": "Raft leader for the key range."
+          },
+          {
+            "id": "follow",
+            "label": "follower",
+            "k": 3,
+            "note": "A follower when using multiple TiKV nodes."
+          }
+        ],
+        "physical": [
+          {
+            "id": "lock",
+            "label": "lock CF",
+            "k": 4,
+            "note": "Transaction lock."
+          },
+          {
+            "id": "write",
+            "label": "write CF",
+            "k": 2,
+            "note": "Commit and version information."
+          },
+          {
+            "id": "default",
+            "label": "default CF",
+            "k": 0,
+            "note": "Column family holding values. Short values and similar details depend on the implementation."
+          },
+          {
+            "id": "sst",
+            "label": "SST",
+            "k": 3,
+            "note": "A persistent RocksDB file."
+          }
+        ]
+      }
+    }
+  ]
+}

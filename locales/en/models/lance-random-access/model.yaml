@@ -1,0 +1,742 @@
+{
+  "name": "Lance: Page structure and random access",
+  "description": "Trace how structural encoding changes the read path and the number of I/O operations for a row-number lookup.",
+  "parent": {
+    "model": "lance-file-architecture",
+    "node": "pages"
+  },
+  "reference": {
+    "objectives": [
+      "Explain when to use mini-block, full-zip, constant, and blob.",
+      "Distinguish how each layout maps row numbers to byte ranges and how many I/O operations it needs.",
+      "Explain the search cache's role in take operations."
+    ],
+    "sources": [
+      {
+        "title": "Lance Encoding Strategy",
+        "url": "https://lance.org/format/file/encoding/"
+      },
+      {
+        "title": "Lance File Format",
+        "url": "https://lance.org/format/file/"
+      },
+      {
+        "title": "LanceDB Blog",
+        "url": "https://lancedb.com/blog/lance-v2/"
+      }
+    ]
+  },
+  "sources": [
+    "docs/reference-lance-random-access.md"
+  ],
+  "evidence": [
+    {
+      "type": "doc",
+      "ref": "docs/reference-lance-random-access.md#§1"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-lance-random-access.md#§2"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-lance-random-access.md#§9"
+    }
+  ],
+  "tiers": [
+    {
+      "id": "read",
+      "label": "Reader",
+      "z": 2,
+      "size": [
+        20,
+        3
+      ]
+    },
+    {
+      "id": "pages",
+      "label": "Page encoding",
+      "z": 1,
+      "size": [
+        20,
+        7
+      ]
+    },
+    {
+      "id": "storage",
+      "label": "Storage",
+      "z": 0,
+      "origin": [
+        4,
+        0
+      ],
+      "size": [
+        12,
+        3
+      ]
+    }
+  ],
+  "nodes": {
+    "request": {
+      "label": "Row-number request",
+      "kind": "client",
+      "tier": "read",
+      "x": 2,
+      "y": 1.5,
+      "description": "Passes the set of row numbers to fetch.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-lance-random-access.md#§7"
+        }
+      ]
+    },
+    "reader": {
+      "label": "Leader",
+      "kind": "service",
+      "tier": "read",
+      "x": 9,
+      "y": 1.5,
+      "description": "Selects pages and reads ranges according to their layouts.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-lance-random-access.md#§7"
+        }
+      ]
+    },
+    "cache": {
+      "label": "Search cache",
+      "kind": "cache",
+      "tier": "read",
+      "x": 16,
+      "y": 1.5,
+      "description": "Caches encoding and page locations in an LRU cache, populated at initialization.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-lance-random-access.md#§6"
+        }
+      ]
+    },
+    "mini": {
+      "label": "Mini-block page",
+      "kind": "file",
+      "tier": "pages",
+      "x": 2,
+      "y": 1.5,
+      "description": "For small values. A compressed block is smaller than 32 KiB and is read in one operation.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-lance-random-access.md#§3"
+        }
+      ]
+    },
+    "full": {
+      "label": "Full-zip page",
+      "kind": "file",
+      "tier": "pages",
+      "x": 8,
+      "y": 1.5,
+      "description": "For values larger than roughly 256 bytes. Stores levels and values together in one buffer.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-lance-random-access.md#§4"
+        }
+      ]
+    },
+    "repidx": {
+      "label": "Repetition index",
+      "kind": "file",
+      "tier": "pages",
+      "x": 8,
+      "y": 5,
+      "description": "Per-row offsets for full-zip, byte-packed into one, two, four, or eight bytes.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-lance-random-access.md#§4"
+        }
+      ]
+    },
+    "blob": {
+      "label": "External blob data",
+      "kind": "file",
+      "tier": "pages",
+      "x": 14,
+      "y": 1.5,
+      "description": "Example of the legacy blob layout. For values around 1 MiB or larger, the page stores the location and size.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-lance-random-access.md#§5"
+        }
+      ]
+    },
+    "storage": {
+      "label": "File system / object storage",
+      "kind": "db",
+      "tier": "storage",
+      "x": 6,
+      "y": 1.5,
+      "description": "Stores pages. Range reads fetch only the required bytes.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-lance-random-access.md#§7"
+        }
+      ]
+    }
+  },
+  "links": [
+    {
+      "id": "take",
+      "from": "request",
+      "to": "reader",
+      "label": "Pass row numbers",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-lance-random-access.md#§7"
+        }
+      ]
+    },
+    {
+      "id": "lookup",
+      "from": "reader",
+      "to": "cache",
+      "label": "Look up page locations",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-lance-random-access.md#§6"
+        }
+      ]
+    },
+    {
+      "id": "pick-mini",
+      "from": "reader",
+      "to": "mini",
+      "label": "Select a block for small values",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-lance-random-access.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "pick-full",
+      "from": "reader",
+      "to": "full",
+      "label": "Locate the row for larger values",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-lance-random-access.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "pick-blob",
+      "from": "reader",
+      "to": "blob",
+      "label": "Follow the descriptor for very large values",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-lance-random-access.md#§5"
+        }
+      ]
+    },
+    {
+      "id": "offset",
+      "from": "full",
+      "to": "repidx",
+      "label": "Look up the row offset",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-lance-random-access.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "read-mini",
+      "from": "mini",
+      "to": "reader",
+      "label": "Read the entire block (one I/O operation)",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-lance-random-access.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "read-full",
+      "from": "full",
+      "to": "reader",
+      "label": "Read the value's byte range",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-lance-random-access.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "read-blob",
+      "from": "blob",
+      "to": "reader",
+      "label": "Read one value (one I/O operation)",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-lance-random-access.md#§5"
+        }
+      ]
+    },
+    {
+      "id": "persist-mini",
+      "from": "mini",
+      "to": "storage",
+      "label": "Store pages",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-lance-random-access.md#§7"
+        }
+      ]
+    },
+    {
+      "id": "persist-full",
+      "from": "full",
+      "to": "storage",
+      "label": "Store pages",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-lance-random-access.md#§7"
+        }
+      ]
+    },
+    {
+      "id": "persist-blob",
+      "from": "blob",
+      "to": "storage",
+      "label": "Store external data",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-lance-random-access.md#§7"
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "take-rows",
+      "label": "Fetch values by row number",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-lance-random-access.md#§7"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "take",
+            "lookup"
+          ],
+          "note": "The reader uses the search cache to find the page containing a row and its encoding."
+        },
+        {
+          "links": [
+            "pick-mini",
+            "read-mini"
+          ],
+          "note": "For a small-value column, read the block containing the row in one operation."
+        },
+        {
+          "links": [
+            "pick-full",
+            "offset",
+            "read-full"
+          ],
+          "note": "For larger-value columns, the repetition index gives the byte range to read. Variable-width values need two I/O operations when the index itself must be fetched."
+        },
+        {
+          "links": [
+            "pick-blob",
+            "read-blob"
+          ],
+          "note": "In the legacy example, one read from the out-of-line buffer fetches a value once the descriptor is available."
+        }
+      ]
+    }
+  ],
+  "unknowns": [
+    {
+      "id": "heuristics",
+      "text": "The writer's full criteria for choosing mini-block or full-zip were not verified.",
+      "refs": [
+        "pick-mini",
+        "pick-full"
+      ]
+    },
+    {
+      "id": "blobv2",
+      "text": "Blob v2 uses a distinct descriptor. Managed requires both reader and writer capability flags. Compatibility in real environments has not been tested.",
+      "refs": [
+        "pick-blob"
+      ]
+    },
+    {
+      "id": "runtime",
+      "text": "Real I/O latency and cache capacity were not tested. Performance figures are project-reported.",
+      "refs": [
+        "read-mini",
+        "read-full"
+      ]
+    }
+  ],
+  "implementations": [
+    {
+      "id": "onprem-ray",
+      "label": "Self-managed server: Ray workers, Lance, and local NVMe",
+      "description": "Representative configuration: Ray workers on a self-managed Linux server use the Lance library to fetch rows from a file on local NVMe storage. Operation was not verified.",
+      "sources": [
+        {
+          "title": "Lance Encoding Strategy",
+          "url": "https://lance.org/format/file/encoding/"
+        },
+        {
+          "title": "Lance File Format",
+          "url": "https://lance.org/format/file/"
+        },
+        {
+          "title": "LanceDB Blog",
+          "url": "https://lancedb.com/blog/lance-v2/"
+        }
+      ],
+      "groups": [
+        {
+          "kind": "datacenter",
+          "provider": "onprem",
+          "label": "Self-hosted Linux server",
+          "tier": "read",
+          "nodes": [
+            "op-task",
+            "op-reader",
+            "op-cache",
+            "op-mini",
+            "op-full",
+            "op-repidx",
+            "op-blob",
+            "op-fs"
+          ]
+        }
+      ],
+      "nodes": {
+        "op-task": {
+          "label": "Ray task",
+          "kind": "worker",
+          "tier": "read",
+          "x": 2,
+          "y": 1.5,
+          "realizes": [
+            "request"
+          ],
+          "description": "Caller that passes a set of row numbers.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-lance-random-access.md#§8"
+            }
+          ]
+        },
+        "op-reader": {
+          "label": "Lance reader in a Ray worker",
+          "kind": "worker",
+          "tier": "read",
+          "x": 9,
+          "y": 1.5,
+          "realizes": [
+            "reader"
+          ],
+          "description": "The Lance library selects and reads pages.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-lance-random-access.md#§8"
+            }
+          ]
+        },
+        "op-cache": {
+          "label": "Search cache in worker memory",
+          "kind": "cache",
+          "tier": "read",
+          "x": 16,
+          "y": 1.5,
+          "realizes": [
+            "cache"
+          ],
+          "description": "Page locations and encoding information.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-lance-random-access.md#§8"
+            }
+          ]
+        },
+        "op-mini": {
+          "label": "Mini-block page in the file",
+          "kind": "file",
+          "tier": "pages",
+          "x": 2,
+          "y": 1.5,
+          "realizes": [
+            "mini"
+          ],
+          "description": "Small-value column.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-lance-random-access.md#§8"
+            }
+          ]
+        },
+        "op-full": {
+          "label": "Full-zip page in the file",
+          "kind": "file",
+          "tier": "pages",
+          "x": 8,
+          "y": 1.5,
+          "realizes": [
+            "full"
+          ],
+          "description": "Column of larger values.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-lance-random-access.md#§8"
+            }
+          ]
+        },
+        "op-repidx": {
+          "label": "Full-zip repetition index",
+          "kind": "file",
+          "tier": "pages",
+          "x": 8,
+          "y": 5,
+          "realizes": [
+            "repidx"
+          ],
+          "description": "Per-row offsets.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-lance-random-access.md#§8"
+            }
+          ]
+        },
+        "op-blob": {
+          "label": "Blob in an external buffer",
+          "kind": "file",
+          "tier": "pages",
+          "x": 14,
+          "y": 1.5,
+          "realizes": [
+            "blob"
+          ],
+          "description": "Very large values.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-lance-random-access.md#§8"
+            }
+          ]
+        },
+        "op-fs": {
+          "label": "Local NVMe file system",
+          "kind": "db",
+          "tier": "pages",
+          "x": 17,
+          "y": 5,
+          "realizes": [
+            "storage"
+          ],
+          "description": "Stores the Lance file.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-lance-random-access.md#§8"
+            }
+          ]
+        }
+      },
+      "layout2d": {
+        "tiers": [
+          {
+            "id": "local",
+            "label": "Ray and the Lance file on a self-managed server",
+            "z": 0,
+            "size": [
+              24,
+              14
+            ]
+          }
+        ],
+        "nodes": {
+          "op-task": {
+            "tier": "local",
+            "x": 2,
+            "y": 1
+          },
+          "op-reader": {
+            "tier": "local",
+            "x": 8,
+            "y": 1
+          },
+          "op-cache": {
+            "tier": "local",
+            "x": 14,
+            "y": 1
+          },
+          "op-mini": {
+            "tier": "local",
+            "x": 2,
+            "y": 6
+          },
+          "op-full": {
+            "tier": "local",
+            "x": 8,
+            "y": 6
+          },
+          "op-repidx": {
+            "tier": "local",
+            "x": 8,
+            "y": 10
+          },
+          "op-blob": {
+            "tier": "local",
+            "x": 14,
+            "y": 6
+          },
+          "op-fs": {
+            "tier": "local",
+            "x": 14,
+            "y": 10
+          }
+        },
+        "groups": [
+          {
+            "kind": "datacenter",
+            "provider": "onprem",
+            "label": "Self-hosted Linux server",
+            "tier": "local",
+            "nodes": [
+              "op-task",
+              "op-reader",
+              "op-cache",
+              "op-mini",
+              "op-full",
+              "op-repidx",
+              "op-blob",
+              "op-fs"
+            ]
+          }
+        ]
+      },
+      "layout3d": {
+        "tiers": [
+          {
+            "id": "processes",
+            "label": "Ray process",
+            "z": 1,
+            "size": [
+              24,
+              4
+            ]
+          },
+          {
+            "id": "files",
+            "label": "Inside the Lance file",
+            "z": 0,
+            "size": [
+              24,
+              7
+            ]
+          }
+        ],
+        "nodes": {
+          "op-task": {
+            "tier": "processes",
+            "x": 2,
+            "y": 1.5
+          },
+          "op-reader": {
+            "tier": "processes",
+            "x": 8,
+            "y": 1.5
+          },
+          "op-cache": {
+            "tier": "processes",
+            "x": 14,
+            "y": 1.5
+          },
+          "op-mini": {
+            "tier": "files",
+            "x": 2,
+            "y": 1.5
+          },
+          "op-full": {
+            "tier": "files",
+            "x": 8,
+            "y": 1.5
+          },
+          "op-repidx": {
+            "tier": "files",
+            "x": 8,
+            "y": 5
+          },
+          "op-blob": {
+            "tier": "files",
+            "x": 14,
+            "y": 1.5
+          },
+          "op-fs": {
+            "tier": "files",
+            "x": 14,
+            "y": 5
+          }
+        },
+        "groups": [
+          {
+            "kind": "datacenter",
+            "provider": "onprem",
+            "label": "Self-hosted Linux server",
+            "tier": [
+              "processes",
+              "files"
+            ],
+            "nodes": [
+              "op-task",
+              "op-reader",
+              "op-cache",
+              "op-mini",
+              "op-full",
+              "op-repidx",
+              "op-blob",
+              "op-fs"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

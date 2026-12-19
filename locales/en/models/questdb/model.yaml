@@ -1,0 +1,696 @@
+{
+  "name": "QuestDB Architecture",
+  "description": "Shows ingestion, WAL and its apply job, column files and partitions, Parquet tiering, and the role of time-series SQL.",
+  "reference": {
+    "objectives": [
+      "Trace ingestion and how WAL transactions reach the table.",
+      "Identify how column files and partitions are stored.",
+      "Identify where Parquet tiering and time-series SQL fit."
+    ],
+    "sources": [
+      {
+        "title": "QuestDB Write-Ahead Log",
+        "url": "https://questdb.com/docs/concept/write-ahead-log/"
+      },
+      {
+        "title": "QuestDB Ingestion overview",
+        "url": "https://questdb.com/docs/ingestion-overview/"
+      },
+      {
+        "title": "QuestDB Storage engine",
+        "url": "https://questdb.com/docs/architecture/storage-engine/"
+      },
+      {
+        "title": "QuestDB SQL extensions",
+        "url": "https://questdb.com/docs/concept/sql-extensions/"
+      }
+    ]
+  },
+  "sources": [
+    "docs/reference-questdb.md"
+  ],
+  "evidence": [
+    {
+      "type": "doc",
+      "ref": "docs/reference-questdb.md#§1"
+    }
+  ],
+  "tiers": [
+    {
+      "id": "flow",
+      "label": "Ingestion, WAL, and storage",
+      "z": 0,
+      "size": [
+        28,
+        11
+      ]
+    }
+  ],
+  "nodes": {
+    "client": {
+      "label": "Clients and collectors",
+      "kind": "client",
+      "tier": "flow",
+      "x": 1,
+      "y": 3,
+      "description": "Writes via QWP client libraries, ILP, PGWire, or REST.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-questdb.md#§2"
+        }
+      ]
+    },
+    "ingest": {
+      "label": "Ingestion endpoint",
+      "kind": "service",
+      "tier": "flow",
+      "x": 7,
+      "y": 3,
+      "description": "ILP uses HTTP port 9000 or TCP port 9009 and can create missing tables automatically.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-questdb.md#§2"
+        }
+      ]
+    },
+    "wal": {
+      "label": "WAL segments",
+      "kind": "db",
+      "tier": "flow",
+      "x": 13,
+      "y": 3,
+      "description": "Appends and commits writes. With the default nosync mode, a crash can lose committed writes.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-questdb.md#§3"
+        }
+      ]
+    },
+    "apply": {
+      "label": "WAL sequencer and apply job",
+      "kind": "service",
+      "tier": "flow",
+      "x": 13,
+      "y": 7,
+      "description": "Assigns transaction numbers, sorts batches of transactions, and applies them together. Merges late rows at this stage.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-questdb.md#§3"
+        }
+      ]
+    },
+    "columns": {
+      "label": "Column files and partitions",
+      "kind": "db",
+      "tier": "flow",
+      "x": 20,
+      "y": 7,
+      "description": "Per-column files; the newest partition uses the native binary format. The detailed directory layout was not verified.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-questdb.md#§4"
+        }
+      ]
+    },
+    "parquet": {
+      "label": "Parquet partitions",
+      "kind": "db",
+      "tier": "flow",
+      "x": 26,
+      "y": 7,
+      "description": "Older partitions can be converted and queried with SQL. Moving them to remote storage is an Enterprise feature.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-questdb.md#§6"
+        }
+      ]
+    },
+    "sql": {
+      "label": "SQL engine",
+      "kind": "service",
+      "tier": "flow",
+      "x": 20,
+      "y": 3,
+      "description": "Time-series extensions include SAMPLE BY, LATEST ON, and ASOF JOIN.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-questdb.md#§5"
+        }
+      ]
+    },
+    "user": {
+      "label": "Query users and BI",
+      "kind": "actor",
+      "tier": "flow",
+      "x": 26,
+      "y": 3,
+      "description": "Queries through PGWire or REST. PGWire defaults to port 8812.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-questdb.md#§2"
+        }
+      ]
+    }
+  },
+  "links": [
+    {
+      "id": "send",
+      "from": "client",
+      "to": "ingest",
+      "label": "Writes",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-questdb.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "append-wal",
+      "from": "ingest",
+      "to": "wal",
+      "label": "Append to the WAL",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-questdb.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "sequence",
+      "from": "wal",
+      "to": "apply",
+      "label": "Read asynchronously",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-questdb.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "merge",
+      "from": "apply",
+      "to": "columns",
+      "label": "Sort and apply",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-questdb.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "convert",
+      "from": "columns",
+      "to": "parquet",
+      "label": "Convert to Parquet",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-questdb.md#§6"
+        }
+      ]
+    },
+    {
+      "id": "scan-native",
+      "from": "sql",
+      "to": "columns",
+      "label": "Read columns",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-questdb.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "scan-parquet",
+      "from": "sql",
+      "to": "parquet",
+      "label": "Query Parquet",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-questdb.md#§6"
+        }
+      ]
+    },
+    {
+      "id": "query",
+      "from": "user",
+      "to": "sql",
+      "label": "Query",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-questdb.md#§5"
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "write-path",
+      "label": "How writes reach the table",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-questdb.md#§3"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "send",
+            "append-wal"
+          ],
+          "note": "Append and commit client writes in the WAL."
+        },
+        {
+          "links": [
+            "sequence",
+            "merge"
+          ],
+          "note": "The apply job updates the table asynchronously."
+        }
+      ]
+    },
+    {
+      "id": "tiering",
+      "label": "Convert older partitions to Parquet",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-questdb.md#§6"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "convert",
+            "scan-parquet"
+          ],
+          "note": "Partitions remain queryable with SQL after conversion."
+        }
+      ]
+    }
+  ],
+  "requirements": [
+    {
+      "id": "QD-01",
+      "kind": "usecase",
+      "title": "Ingest high-frequency time-series data and aggregate by time",
+      "text": "Accept writes through the WAL and aggregate with SQL extensions such as SAMPLE BY.",
+      "links": [
+        "send",
+        "append-wal",
+        "merge",
+        "query"
+      ],
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-questdb.md#§3"
+        }
+      ]
+    }
+  ],
+  "unknowns": [
+    {
+      "id": "UNK-01",
+      "text": "Partition directory layout, SYMBOL internals, and memory mapping were not described in the reviewed material.",
+      "refs": [
+        "columns"
+      ]
+    },
+    {
+      "id": "UNK-02",
+      "text": "Local Parquet conversion is distinct from Enterprise remote cold storage. The example does not show a remote cold-storage deployment.",
+      "refs": [
+        "parquet"
+      ]
+    },
+    {
+      "id": "UNK-03",
+      "text": "The example does not verify the PGWire bind address or whether its default port was changed.",
+      "refs": [
+        "user"
+      ]
+    }
+  ],
+  "gates": {
+    "maxDrift": 0,
+    "maxHigh": 0
+  },
+  "layout3d": {
+    "tiers": [
+      {
+        "id": "ingest",
+        "label": "Ingestion",
+        "z": 0,
+        "size": [
+          12,
+          11
+        ]
+      },
+      {
+        "id": "engine",
+        "label": "WAL, SQL, and storage",
+        "z": 0,
+        "origin": [
+          14,
+          0
+        ],
+        "size": [
+          16,
+          11
+        ]
+      }
+    ],
+    "nodes": {
+      "client": {
+        "tier": "ingest",
+        "x": 2,
+        "y": 3
+      },
+      "ingest": {
+        "tier": "ingest",
+        "x": 8,
+        "y": 3
+      },
+      "wal": {
+        "tier": "engine",
+        "x": 2,
+        "y": 3
+      },
+      "apply": {
+        "tier": "engine",
+        "x": 2,
+        "y": 7
+      },
+      "columns": {
+        "tier": "engine",
+        "x": 8,
+        "y": 7
+      },
+      "parquet": {
+        "tier": "engine",
+        "x": 13,
+        "y": 7
+      },
+      "sql": {
+        "tier": "engine",
+        "x": 8,
+        "y": 3
+      },
+      "user": {
+        "tier": "engine",
+        "x": 13,
+        "y": 3
+      }
+    }
+  },
+  "implementations": [
+    {
+      "id": "onprem-single",
+      "label": "One self-managed server",
+      "description": "This minimal example uses one QuestDB process and local disks on a self-managed host. It illustrates the architecture rather than documenting a live deployment.",
+      "sources": [
+        {
+          "title": "QuestDB Write-Ahead Log",
+          "url": "https://questdb.com/docs/concept/write-ahead-log/"
+        },
+        {
+          "title": "QuestDB Storage engine",
+          "url": "https://questdb.com/docs/architecture/storage-engine/"
+        },
+        {
+          "title": "QuestDB Ingestion overview",
+          "url": "https://questdb.com/docs/ingestion-overview/"
+        }
+      ],
+      "tiers": [
+        {
+          "id": "diagram",
+          "label": "Client, QuestDB, and disk",
+          "z": 0,
+          "size": [
+            28,
+            11
+          ]
+        }
+      ],
+      "nodes": {
+        "qd-client": {
+          "label": "Clients and collectors",
+          "kind": "client",
+          "tier": "diagram",
+          "x": 1,
+          "y": 3,
+          "realizes": [
+            "client"
+          ],
+          "description": "Writes through a client library or ILP, for example.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-questdb.md#§7"
+            }
+          ]
+        },
+        "qd-server": {
+          "label": "QuestDB process",
+          "kind": "service",
+          "tier": "diagram",
+          "x": 10,
+          "y": 5,
+          "realizes": [
+            "ingest",
+            "apply",
+            "sql"
+          ],
+          "description": "Runs ingestion, the apply job, and the SQL engine in one process. Internal threading was not verified.",
+          "management": {
+            "type": "customer",
+            "scope": "Customer operates the host, QuestDB process and configuration."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-questdb.md#§7"
+            }
+          ]
+        },
+        "qd-disk": {
+          "label": "Local disk (WAL and column files)",
+          "kind": "db",
+          "tier": "diagram",
+          "x": 19,
+          "y": 5,
+          "realizes": [
+            "wal",
+            "columns",
+            "parquet"
+          ],
+          "description": "Stores WAL segments and column-file partitions. Older partitions converted to Parquet locally would also be stored here.",
+          "management": {
+            "type": "customer",
+            "scope": "Customer operates the disk, backups and access."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-questdb.md#§7"
+            }
+          ]
+        },
+        "qd-user": {
+          "label": "Query users and BI",
+          "kind": "actor",
+          "tier": "diagram",
+          "x": 1,
+          "y": 8,
+          "realizes": [
+            "user"
+          ],
+          "description": "Queries through PGWire or REST.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-questdb.md#§7"
+            }
+          ]
+        }
+      },
+      "links": [
+        {
+          "id": "qd-write",
+          "from": "qd-client",
+          "to": "qd-server",
+          "label": "Writes",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-questdb.md#§7"
+            }
+          ]
+        },
+        {
+          "id": "qd-store",
+          "from": "qd-server",
+          "to": "qd-disk",
+          "label": "Read and write the WAL and column files",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-questdb.md#§7"
+            }
+          ]
+        },
+        {
+          "id": "qd-ask",
+          "from": "qd-user",
+          "to": "qd-server",
+          "label": "Query",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-questdb.md#§7"
+            }
+          ]
+        }
+      ],
+      "groups": [
+        {
+          "kind": "datacenter",
+          "label": "Self-hosted server",
+          "provider": "onprem",
+          "tier": "diagram",
+          "nodes": [
+            "qd-server",
+            "qd-disk"
+          ]
+        }
+      ],
+      "layout2d": {
+        "tiers": [
+          {
+            "id": "diagram",
+            "label": "Client, QuestDB, and disk",
+            "z": 0,
+            "size": [
+              28,
+              11
+            ]
+          }
+        ],
+        "nodes": {
+          "qd-client": {
+            "tier": "diagram",
+            "x": 1,
+            "y": 3
+          },
+          "qd-user": {
+            "tier": "diagram",
+            "x": 1,
+            "y": 8
+          },
+          "qd-server": {
+            "tier": "diagram",
+            "x": 10,
+            "y": 5
+          },
+          "qd-disk": {
+            "tier": "diagram",
+            "x": 19,
+            "y": 5
+          }
+        },
+        "groups": [
+          {
+            "kind": "datacenter",
+            "label": "Self-hosted server",
+            "provider": "onprem",
+            "tier": "diagram",
+            "nodes": [
+              "qd-server",
+              "qd-disk"
+            ]
+          }
+        ]
+      },
+      "layout3d": {
+        "tiers": [
+          {
+            "id": "clients",
+            "label": "Clients",
+            "z": 0,
+            "size": [
+              6,
+              11
+            ]
+          },
+          {
+            "id": "servers",
+            "label": "QuestDB and disk",
+            "z": 0,
+            "origin": [
+              8,
+              0
+            ],
+            "size": [
+              18,
+              11
+            ]
+          }
+        ],
+        "nodes": {
+          "qd-client": {
+            "tier": "clients",
+            "x": 3,
+            "y": 3
+          },
+          "qd-user": {
+            "tier": "clients",
+            "x": 3,
+            "y": 8
+          },
+          "qd-server": {
+            "tier": "servers",
+            "x": 4,
+            "y": 5
+          },
+          "qd-disk": {
+            "tier": "servers",
+            "x": 12,
+            "y": 5
+          }
+        },
+        "groups": [
+          {
+            "kind": "datacenter",
+            "label": "Self-hosted server",
+            "provider": "onprem",
+            "tier": [
+              "servers"
+            ],
+            "nodes": [
+              "qd-server",
+              "qd-disk"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

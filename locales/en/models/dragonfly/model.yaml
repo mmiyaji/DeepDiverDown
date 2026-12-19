@@ -1,0 +1,640 @@
+{
+  "name": "Basic Dragonfly architecture",
+  "description": "Follow Redis and Memcached clients using per-thread DashTable shards, forkless snapshots, and replica synchronization.",
+  "reference": {
+    "objectives": [
+      "Distinguish shared-nothing shards from the coordinator.",
+      "Understand the role of DashTable and forkless snapshots.",
+      "Review replica synchronization and licensing scope."
+    ],
+    "sources": [
+      {
+        "title": "GitHub dragonflydb/dragonfly",
+        "url": "https://github.com/dragonflydb/dragonfly"
+      },
+      {
+        "title": "Shared-nothing design",
+        "url": "https://github.com/dragonflydb/dragonfly/blob/main/docs/df-share-nothing.md"
+      },
+      {
+        "title": "DashTable",
+        "url": "https://github.com/dragonflydb/dragonfly/blob/main/docs/dashtable.md"
+      },
+      {
+        "title": "Snapshotting",
+        "url": "https://www.dragonflydb.io/docs/managing-dragonfly/snapshotting"
+      },
+      {
+        "title": "Replication",
+        "url": "https://www.dragonflydb.io/docs/managing-dragonfly/replication"
+      },
+      {
+        "title": "Server Configuration Flags",
+        "url": "https://www.dragonflydb.io/docs/managing-dragonfly/flags"
+      },
+      {
+        "title": "License",
+        "url": "https://www.dragonflydb.io/docs/about/license"
+      }
+    ]
+  },
+  "sources": [
+    "docs/reference-dragonfly.md"
+  ],
+  "evidence": [
+    {
+      "type": "doc",
+      "ref": "docs/reference-dragonfly.md#§1"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/reference-dragonfly.md#§8"
+    }
+  ],
+  "tiers": [
+    {
+      "id": "flow",
+      "label": "Clients, I/O threads, shards, and persistence",
+      "z": 0,
+      "size": [
+        28,
+        11
+      ]
+    }
+  ],
+  "nodes": {
+    "client": {
+      "label": "Redis and Memcached clients",
+      "kind": "client",
+      "tier": "flow",
+      "x": 1,
+      "y": 5.5,
+      "description": "Connect using RESP or the Memcached protocol.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-dragonfly.md#§1"
+        }
+      ]
+    },
+    "io": {
+      "label": "I/O threads (io_uring)",
+      "kind": "service",
+      "tier": "flow",
+      "x": 6,
+      "y": 5.5,
+      "description": "A connection remains bound to one thread throughout its lifetime. The default is io_uring; --force_epoll switches to epoll.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-dragonfly.md#§2"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-dragonfly.md#§6"
+        }
+      ]
+    },
+    "coord": {
+      "label": "Coordinator (fiber)",
+      "kind": "service",
+      "tier": "flow",
+      "x": 12,
+      "y": 5.5,
+      "description": "Routes multi-key commands, Lua scripts, and transactions to the relevant shards without touching their data directly.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-dragonfly.md#§3"
+        }
+      ]
+    },
+    "shard": {
+      "label": "Shard thread",
+      "kind": "service",
+      "tier": "flow",
+      "x": 18,
+      "y": 5.5,
+      "description": "A shard selected by the key hash is read and written by one thread. No mutex protects its data.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-dragonfly.md#§2"
+        }
+      ]
+    },
+    "dash": {
+      "label": "DashTable",
+      "kind": "db",
+      "tier": "flow",
+      "x": 24,
+      "y": 1.5,
+      "description": "A directory points to segments with 56 regular and four stash buckets. Splits are local to the segment.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-dragonfly.md#§4"
+        }
+      ]
+    },
+    "snap": {
+      "label": "Forkless snapshot",
+      "kind": "service",
+      "tier": "flow",
+      "x": 24,
+      "y": 5.5,
+      "description": "Version counters and epochs preserve point-in-time consistency; an update hook sends values.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-dragonfly.md#§5"
+        }
+      ]
+    },
+    "rdb": {
+      "label": "Snapshot file (default native format or optional RDB)",
+      "kind": "db",
+      "tier": "flow",
+      "x": 24,
+      "y": 9.5,
+      "description": "Set the destination via --dir and --dbfilename and schedule snapshots via --snapshot_cron.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-dragonfly.md#§5"
+        }
+      ]
+    },
+    "replica": {
+      "label": "Replicas",
+      "kind": "service",
+      "tier": "flow",
+      "x": 18,
+      "y": 9.5,
+      "description": "Connect via REPLICAOF. On reconnection, use the backlog for partial sync or fall back to full sync. Promotion is manual.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-dragonfly.md#§7"
+        }
+      ]
+    }
+  },
+  "links": [
+    {
+      "id": "connect",
+      "from": "client",
+      "to": "io",
+      "label": "Send commands",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-dragonfly.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "dispatch",
+      "from": "io",
+      "to": "coord",
+      "label": "Execute commands",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-dragonfly.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "message",
+      "from": "coord",
+      "to": "shard",
+      "label": "Request work by message",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-dragonfly.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "access",
+      "from": "shard",
+      "to": "dash",
+      "label": "Read and write",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-dragonfly.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "serialize",
+      "from": "shard",
+      "to": "snap",
+      "label": "Send values through the write hook",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-dragonfly.md#§5"
+        }
+      ]
+    },
+    {
+      "id": "save",
+      "from": "snap",
+      "to": "rdb",
+      "label": "Storage",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-dragonfly.md#§5"
+        }
+      ]
+    },
+    {
+      "id": "replicate",
+      "from": "shard",
+      "to": "replica",
+      "label": "Replicate snapshots and incremental updates",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-dragonfly.md#§7"
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "write-multi-key",
+      "label": "Multi-key write",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-dragonfly.md#§3"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "connect",
+            "dispatch"
+          ],
+          "note": "A client command reaches a fiber on the I/O thread."
+        },
+        {
+          "links": [
+            "message",
+            "access"
+          ],
+          "note": "The coordinator sends requests to participating shards, and each shard updates its DashTable."
+        }
+      ]
+    },
+    {
+      "id": "snapshot-save",
+      "label": "Save a snapshot",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-dragonfly.md#§5"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "serialize",
+            "save"
+          ],
+          "note": "Each shard serializes its data and the write hook also sends values for entries that change during the snapshot."
+        }
+      ]
+    }
+  ],
+  "requirements": [
+    {
+      "id": "DF-01",
+      "kind": "usecase",
+      "title": "Use several cores with existing Redis clients",
+      "text": "Accept Redis-compatible commands, partition the key space into shards, and process them on separate threads.",
+      "links": [
+        "connect",
+        "dispatch",
+        "message",
+        "access"
+      ],
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-dragonfly.md#§2"
+        }
+      ]
+    }
+  ],
+  "unknowns": [
+    {
+      "id": "UNK-01",
+      "text": "Detailed per-thread io_uring loop behavior was not verified in the official architecture material consulted.",
+      "refs": [
+        "io"
+      ]
+    },
+    {
+      "id": "UNK-02",
+      "text": "Sentinel, cluster mode, and legal interpretation of DSAL were not verified.",
+      "refs": [
+        "replica"
+      ]
+    }
+  ],
+  "gates": {
+    "maxDrift": 0,
+    "maxHigh": 0
+  },
+  "implementations": [
+    {
+      "id": "standalone-onprem",
+      "label": "Self-managed Linux servers (primary and replica)",
+      "description": "A self-managed two-server Linux Dragonfly deployment that stores snapshots on local disk. This is representative and not a customer deployment.",
+      "sources": [
+        {
+          "title": "Replication",
+          "url": "https://www.dragonflydb.io/docs/managing-dragonfly/replication"
+        },
+        {
+          "title": "Snapshotting",
+          "url": "https://www.dragonflydb.io/docs/managing-dragonfly/snapshotting"
+        },
+        {
+          "title": "Server Configuration Flags",
+          "url": "https://www.dragonflydb.io/docs/managing-dragonfly/flags"
+        }
+      ],
+      "tiers": [
+        {
+          "id": "diagram",
+          "label": "Clients and servers",
+          "z": 0,
+          "size": [
+            28,
+            11
+          ]
+        }
+      ],
+      "nodes": {
+        "df-client": {
+          "label": "Application (Redis client)",
+          "kind": "client",
+          "tier": "diagram",
+          "x": 1,
+          "y": 5.5,
+          "realizes": [
+            "client"
+          ],
+          "description": "Connect to port 6379. Enable Memcached connections with --memcached_port.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-dragonfly.md#§9"
+            }
+          ]
+        },
+        "df-primary": {
+          "label": "dragonfly process (primary)",
+          "kind": "service",
+          "tier": "diagram",
+          "x": 9,
+          "y": 5.5,
+          "realizes": [
+            "io",
+            "coord",
+            "shard",
+            "dash",
+            "snap"
+          ],
+          "description": "One process runs I/O threads, the coordinator, shards, and snapshots.",
+          "management": {
+            "type": "customer",
+            "scope": "Customer operates the server, configuration and upgrades."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-dragonfly.md#§9"
+            }
+          ]
+        },
+        "df-disk": {
+          "label": "Local Disk",
+          "kind": "db",
+          "tier": "diagram",
+          "x": 17,
+          "y": 9.5,
+          "realizes": [
+            "rdb"
+          ],
+          "description": "Stores the snapshot file.",
+          "management": {
+            "type": "customer",
+            "scope": "Customer operates the disk and backups."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-dragonfly.md#§9"
+            }
+          ]
+        },
+        "df-replica": {
+          "label": "dragonfly process (replica)",
+          "kind": "service",
+          "tier": "diagram",
+          "x": 17,
+          "y": 1.5,
+          "realizes": [
+            "replica"
+          ],
+          "description": "Uses REPLICAOF to connect to the primary.",
+          "management": {
+            "type": "customer",
+            "scope": "Customer operates the replica and promotion."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-dragonfly.md#§9"
+            }
+          ]
+        }
+      },
+      "links": [
+        {
+          "id": "df-app",
+          "from": "df-client",
+          "to": "df-primary",
+          "label": "Send commands",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-dragonfly.md#§9"
+            }
+          ]
+        },
+        {
+          "id": "df-save",
+          "from": "df-primary",
+          "to": "df-disk",
+          "label": "Save a snapshot",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-dragonfly.md#§9"
+            }
+          ]
+        },
+        {
+          "id": "df-repl",
+          "from": "df-primary",
+          "to": "df-replica",
+          "label": "Replication",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-dragonfly.md#§9"
+            }
+          ]
+        }
+      ],
+      "groups": [
+        {
+          "kind": "datacenter",
+          "label": "Self-managed servers",
+          "provider": "onprem",
+          "tier": "diagram",
+          "nodes": [
+            "df-client",
+            "df-primary",
+            "df-disk",
+            "df-replica"
+          ]
+        }
+      ],
+      "layout2d": {
+        "tiers": [
+          {
+            "id": "diagram",
+            "label": "Clients and servers",
+            "z": 0,
+            "size": [
+              28,
+              11
+            ]
+          }
+        ],
+        "nodes": {
+          "df-client": {
+            "tier": "diagram",
+            "x": 1,
+            "y": 5.5
+          },
+          "df-primary": {
+            "tier": "diagram",
+            "x": 9,
+            "y": 5.5
+          },
+          "df-disk": {
+            "tier": "diagram",
+            "x": 17,
+            "y": 9.5
+          },
+          "df-replica": {
+            "tier": "diagram",
+            "x": 17,
+            "y": 1.5
+          }
+        },
+        "groups": [
+          {
+            "kind": "datacenter",
+            "label": "Self-managed servers",
+            "provider": "onprem",
+            "tier": "diagram",
+            "nodes": [
+              "df-client",
+              "df-primary",
+              "df-disk",
+              "df-replica"
+            ]
+          }
+        ]
+      },
+      "layout3d": {
+        "tiers": [
+          {
+            "id": "app",
+            "label": "Application",
+            "z": 0,
+            "size": [
+              6,
+              11
+            ]
+          },
+          {
+            "id": "server",
+            "label": "Dragonfly server",
+            "z": 0,
+            "origin": [
+              8,
+              0
+            ],
+            "size": [
+              16,
+              11
+            ]
+          }
+        ],
+        "nodes": {
+          "df-client": {
+            "tier": "app",
+            "x": 3,
+            "y": 5.5
+          },
+          "df-primary": {
+            "tier": "server",
+            "x": 3,
+            "y": 5.5
+          },
+          "df-disk": {
+            "tier": "server",
+            "x": 11,
+            "y": 9.5
+          },
+          "df-replica": {
+            "tier": "server",
+            "x": 11,
+            "y": 1.5
+          }
+        },
+        "groups": [
+          {
+            "kind": "datacenter",
+            "label": "Self-managed servers",
+            "provider": "onprem",
+            "tier": [
+              "app",
+              "server"
+            ],
+            "nodes": [
+              "df-client",
+              "df-primary",
+              "df-disk",
+              "df-replica"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

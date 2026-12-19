@@ -8,6 +8,7 @@ import { RectIndex } from './rect-index.js';
 import { solidNamePlacements } from './label-placement-3d.js';
 import { floorCallouts } from './floor-callouts.js?v=2';
 import { lab } from './lab.js';
+import { ui } from './ui-language.js';
 
 const LABEL_PRIORITY = new Map(['n-lbl', 'n-badge', 'g-lbl', 't-lbl', 'abbr', 'n-sub', 'flow-no'].map((name, index) => [name, index]));
 const LABEL_GAP = 2;
@@ -1490,8 +1491,8 @@ export class Scene3D {
     if (s.outline) badge.dataset.outlined = 'true';
     if (drill) {
       badge.dataset.action = 'drill';
-      badge.title = '詳細図を開く';
-      badge.setAttribute('aria-label', `${s.label}の詳細図を開く`);
+      badge.title = ui('詳細図を開く', 'Open detail diagram');
+      badge.setAttribute('aria-label', ui(`${s.label}の詳細図を開く`, `Open detail diagram for ${s.label}`));
       badge.addEventListener('click', () => this.onDrill?.(s.id));
     }
     return badge;

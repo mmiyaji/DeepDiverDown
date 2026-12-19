@@ -1,0 +1,1612 @@
+{
+  "name": "Data Placement and Parallelism: Partitioning and Sharding",
+  "description": "Place orders in order_date time partitions and customer_id hash shards, and follow how writes, reads, and task parallelism differ.",
+  "reference": {
+    "objectives": [
+      "Distinguish time partitions, file or table storage units, and hash shards.",
+      "Trace how order_date and customer_id determine write and read destinations.",
+      "Distinguish selective lookups from task splitting for whole-table aggregation, and understand the trade-offs of hotspots and skew."
+    ],
+    "sources": [
+      {
+        "title": "PostgreSQL Table Partitioning",
+        "url": "https://www.postgresql.org/docs/current/ddl-partitioning.html"
+      },
+      {
+        "title": "Apache Iceberg Partitioning",
+        "url": "https://iceberg.apache.org/docs/latest/partitioning/"
+      },
+      {
+        "title": "Amazon DynamoDB Partitions",
+        "url": "https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/HowItWorks.Partitions.html"
+      },
+      {
+        "title": "DynamoDB Partition Key Design",
+        "url": "https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/bp-partition-key-design.html"
+      },
+      {
+        "title": "Trino Tasks and Splits",
+        "url": "https://trino.io/docs/current/overview/concepts.html#split"
+      }
+    ]
+  },
+  "sources": [
+    "docs/reference-partitioning-sharding.md"
+  ],
+  "evidence": [
+    {
+      "type": "doc",
+      "ref": "docs/reference-partitioning-sharding.md#§1"
+    }
+  ],
+  "tiers": [
+    {
+      "id": "ingress",
+      "label": "Order intake",
+      "kind": "origin",
+      "z": 1,
+      "origin": [
+        -5,
+        0
+      ],
+      "size": [
+        2.5,
+        4
+      ]
+    },
+    {
+      "id": "routing",
+      "label": "Key Calculation and Routing",
+      "z": 1,
+      "size": [
+        5,
+        4
+      ]
+    },
+    {
+      "id": "storage",
+      "label": "Storage Within Time Partitions",
+      "z": 0,
+      "size": [
+        10,
+        6
+      ]
+    },
+    {
+      "id": "compute",
+      "label": "Read Tasks",
+      "z": 1,
+      "origin": [
+        10,
+        0
+      ],
+      "size": [
+        3.5,
+        6
+      ]
+    }
+  ],
+  "nodes": {
+    "order-api": {
+      "label": "Orders API",
+      "kind": "service",
+      "tier": "ingress",
+      "x": 0,
+      "y": 2,
+      "description": "Accepts orders containing order_date and customer_id and writes to the logical orders table.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-partitioning-sharding.md#§4"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-partitioning-sharding.md#§7"
+        }
+      ]
+    },
+    "partition-router": {
+      "label": "Partition / Shard Router",
+      "kind": "service",
+      "tier": "routing",
+      "x": 1,
+      "y": 2,
+      "description": "Selects a time partition by order_date and a shard by hashing customer_id.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-partitioning-sharding.md#§3"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-partitioning-sharding.md#§4"
+        }
+      ]
+    },
+    "orders-table": {
+      "label": "Logical orders Table",
+      "kind": "db",
+      "tier": "storage",
+      "x": 0,
+      "y": 1,
+      "description": "A single orders table from the user's perspective, serving as the logical parent of physical partitions.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-partitioning-sharding.md#§1"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-partitioning-sharding.md#§2"
+        }
+      ]
+    },
+    "time-partition": {
+      "label": "order_date Time Partition",
+      "kind": "db",
+      "tier": "storage",
+      "x": 3,
+      "y": 1,
+      "description": "A table or set of files partitioned by month, day, or other order_date range. Used for time queries and retention.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-partitioning-sharding.md#§2"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-partitioning-sharding.md#§4"
+        }
+      ]
+    },
+    "hash-shard-a": {
+      "label": "customer_id Hash Shard A",
+      "kind": "db",
+      "tier": "storage",
+      "x": 6,
+      "y": 1,
+      "description": "Example storage destination responsible for part of the hash(customer_id) space in a time partition.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-partitioning-sharding.md#§3"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-partitioning-sharding.md#§6"
+        }
+      ]
+    },
+    "hash-shard-b": {
+      "label": "customer_id Hash Shard B",
+      "kind": "db",
+      "tier": "storage",
+      "x": 6,
+      "y": 4,
+      "description": "Example storage destination for a different set of hash values within the same time range.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-partitioning-sharding.md#§3"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-partitioning-sharding.md#§6"
+        }
+      ]
+    },
+    "query-worker": {
+      "label": "Parallel Query Tasks",
+      "kind": "worker",
+      "tier": "compute",
+      "x": 0,
+      "y": 3,
+      "description": "Runs partial tasks over multiple partitions and shards and merges the partial aggregates.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-partitioning-sharding.md#§5"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-partitioning-sharding.md#§7"
+        }
+      ]
+    }
+  },
+  "links": [
+    {
+      "id": "route-write",
+      "from": "order-api",
+      "to": "partition-router",
+      "label": "Write Order",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-partitioning-sharding.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "logical-write",
+      "from": "partition-router",
+      "to": "orders-table",
+      "label": "Route to Logical orders Table",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-partitioning-sharding.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "time-route",
+      "from": "orders-table",
+      "to": "time-partition",
+      "label": "Select Range by order_date",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-partitioning-sharding.md#§2"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-partitioning-sharding.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "hash-route-a",
+      "from": "time-partition",
+      "to": "hash-shard-a",
+      "label": "Hash customer_id",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-partitioning-sharding.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "hash-route-b",
+      "from": "time-partition",
+      "to": "hash-shard-b",
+      "label": "Hash customer_id",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-partitioning-sharding.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "selective-read",
+      "from": "hash-shard-a",
+      "to": "query-worker",
+      "label": "Read Customer Lookup Targets",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-partitioning-sharding.md#§5"
+        }
+      ]
+    },
+    {
+      "id": "parallel-read",
+      "from": "hash-shard-b",
+      "to": "query-worker",
+      "label": "Run Aggregate Tasks in Parallel",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-partitioning-sharding.md#§5"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-partitioning-sharding.md#§7"
+        }
+      ]
+    },
+    {
+      "id": "merge",
+      "from": "query-worker",
+      "to": "orders-table",
+      "label": "Merge Partial Results",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-partitioning-sharding.md#§5"
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "order-routing",
+      "label": "Order Writes and Customer Lookups",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-partitioning-sharding.md#§7"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "route-write"
+          ],
+          "note": "The Orders API sends orders containing order_date and customer_id to the router."
+        },
+        {
+          "links": [
+            "logical-write",
+            "time-route"
+          ],
+          "note": "The router selects today's time partition from the logical orders table."
+        },
+        {
+          "links": [
+            "hash-route-a",
+            "hash-route-b"
+          ],
+          "note": "Hash customer_id to select the shard and distribute writes."
+        },
+        {
+          "links": [
+            "selective-read"
+          ],
+          "note": "For customer lookups, use the same key to narrow and read the candidate shards."
+        }
+      ]
+    },
+    {
+      "id": "parallel-aggregation",
+      "label": "Parallel Tasks for Monthly Aggregation",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-partitioning-sharding.md#§5"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/reference-partitioning-sharding.md#§7"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "time-route"
+          ],
+          "note": "List the time partitions in the selected period."
+        },
+        {
+          "links": [
+            "parallel-read"
+          ],
+          "note": "Divide reads across shards into tasks that run in parallel."
+        },
+        {
+          "links": [
+            "merge"
+          ],
+          "note": "Merge partial aggregates and inspect metrics for hot shards or gaps."
+        }
+      ]
+    },
+    {
+      "id": "add-node",
+      "label": "Add a Node and Move Slots",
+      "visual": "reshard",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-partitioning-sharding.md#§8"
+        }
+      ],
+      "steps": [
+        {
+          "blocks": {
+            "a": [
+              {
+                "id": "s0",
+                "label": "slot 0",
+                "k": 0,
+                "note": "Hash slot 0. Hash customer_id to choose a slot."
+              },
+              {
+                "id": "s1",
+                "label": "slot 1",
+                "k": 1,
+                "note": "Hash slot 1. Hash customer_id to choose a slot."
+              },
+              {
+                "id": "s2",
+                "label": "slot 2",
+                "k": 2,
+                "note": "Hash slot 2. Hash customer_id to choose a slot."
+              },
+              {
+                "id": "s3",
+                "label": "slot 3",
+                "k": 3,
+                "note": "Hash slot 3. Hash customer_id to choose a slot."
+              }
+            ],
+            "b": [
+              {
+                "id": "s4",
+                "label": "slot 4",
+                "k": 0,
+                "note": "Hash slot 4. Hash customer_id to choose a slot."
+              },
+              {
+                "id": "s5",
+                "label": "slot 5",
+                "k": 1,
+                "note": "Hash slot 5. Hash customer_id to choose a slot."
+              },
+              {
+                "id": "s6",
+                "label": "slot 6",
+                "k": 2,
+                "note": "Hash slot 6. Hash customer_id to choose a slot."
+              },
+              {
+                "id": "s7",
+                "label": "slot 7",
+                "k": 3,
+                "note": "Hash slot 7. Hash customer_id to choose a slot."
+              }
+            ],
+            "c": [
+              {
+                "id": "s8",
+                "label": "slot 8",
+                "k": 0,
+                "note": "Hash slot 8. Hash customer_id to choose a slot."
+              },
+              {
+                "id": "s9",
+                "label": "slot 9",
+                "k": 1,
+                "note": "Hash slot 9. Hash customer_id to choose a slot."
+              },
+              {
+                "id": "s10",
+                "label": "slot 10",
+                "k": 2,
+                "note": "Hash slot 10. Hash customer_id to choose a slot."
+              },
+              {
+                "id": "s11",
+                "label": "slot 11",
+                "k": 3,
+                "note": "Hash slot 11. Hash customer_id to choose a slot."
+              }
+            ]
+          },
+          "links": [
+            "hash-route-a",
+            "hash-route-b"
+          ],
+          "note": "Twelve slots are spread over three nodes, four each. A key hashes to a slot, and the slot maps to a node."
+        },
+        {
+          "blocks": {
+            "a": [
+              {
+                "id": "s0",
+                "label": "slot 0",
+                "k": 0,
+                "note": "Hash slot 0. Hash customer_id to choose a slot."
+              },
+              {
+                "id": "s1",
+                "label": "slot 1",
+                "k": 1,
+                "note": "Hash slot 1. Hash customer_id to choose a slot."
+              },
+              {
+                "id": "s2",
+                "label": "slot 2",
+                "k": 2,
+                "note": "Hash slot 2. Hash customer_id to choose a slot."
+              }
+            ],
+            "b": [
+              {
+                "id": "s4",
+                "label": "slot 4",
+                "k": 0,
+                "note": "Hash slot 4. Hash customer_id to choose a slot."
+              },
+              {
+                "id": "s5",
+                "label": "slot 5",
+                "k": 1,
+                "note": "Hash slot 5. Hash customer_id to choose a slot."
+              },
+              {
+                "id": "s6",
+                "label": "slot 6",
+                "k": 2,
+                "note": "Hash slot 6. Hash customer_id to choose a slot."
+              }
+            ],
+            "c": [
+              {
+                "id": "s8",
+                "label": "slot 8",
+                "k": 0,
+                "note": "Hash slot 8. Hash customer_id to choose a slot."
+              },
+              {
+                "id": "s9",
+                "label": "slot 9",
+                "k": 1,
+                "note": "Hash slot 9. Hash customer_id to choose a slot."
+              },
+              {
+                "id": "s10",
+                "label": "slot 10",
+                "k": 2,
+                "note": "Hash slot 10. Hash customer_id to choose a slot."
+              }
+            ],
+            "d": [
+              {
+                "id": "s3",
+                "label": "slot 3",
+                "k": 3,
+                "note": "Hash slot 3. Hash customer_id to choose a slot."
+              },
+              {
+                "id": "s7",
+                "label": "slot 7",
+                "k": 3,
+                "note": "Hash slot 7. Hash customer_id to choose a slot."
+              },
+              {
+                "id": "s11",
+                "label": "slot 11",
+                "k": 3,
+                "note": "Hash slot 11. Hash customer_id to choose a slot."
+              }
+            ]
+          },
+          "highlight": [
+            "s3",
+            "s7",
+            "s11"
+          ],
+          "lanes": {
+            "d": {
+              "tone": "new",
+              "sub": "Add"
+            }
+          },
+          "links": [
+            "hash-route-b",
+            "merge"
+          ],
+          "note": "Adding node D and moving one slot from each existing node balances the slot counts. One quarter of slots move, not necessarily one quarter of the data. With hash mod N mapping keys directly to node numbers in this example, most keys would be assigned to a different node."
+        }
+      ]
+    }
+  ],
+  "gates": {
+    "maxDrift": 0,
+    "maxHigh": 0
+  },
+  "blocks": [
+    {
+      "id": "reshard",
+      "title": "Node Addition and Slot Movement",
+      "legend": {},
+      "note": "Example with twelve slots on three nodes.",
+      "lanes": [
+        {
+          "id": "a",
+          "label": "Node A",
+          "node": "hash-shard-a"
+        },
+        {
+          "id": "b",
+          "label": "Node B",
+          "node": "hash-shard-b"
+        },
+        {
+          "id": "c",
+          "label": "Node C",
+          "node": "hash-shard-b"
+        },
+        {
+          "id": "d",
+          "label": "Node D",
+          "node": "hash-shard-b",
+          "optional": true
+        }
+      ],
+      "items": {
+        "a": [
+          {
+            "id": "s0",
+            "label": "slot 0",
+            "k": 0,
+            "note": "Hash slot 0. Hash customer_id to choose a slot."
+          },
+          {
+            "id": "s1",
+            "label": "slot 1",
+            "k": 1,
+            "note": "Hash slot 1. Hash customer_id to choose a slot."
+          },
+          {
+            "id": "s2",
+            "label": "slot 2",
+            "k": 2,
+            "note": "Hash slot 2. Hash customer_id to choose a slot."
+          },
+          {
+            "id": "s3",
+            "label": "slot 3",
+            "k": 3,
+            "note": "Hash slot 3. Hash customer_id to choose a slot."
+          }
+        ],
+        "b": [
+          {
+            "id": "s4",
+            "label": "slot 4",
+            "k": 0,
+            "note": "Hash slot 4. Hash customer_id to choose a slot."
+          },
+          {
+            "id": "s5",
+            "label": "slot 5",
+            "k": 1,
+            "note": "Hash slot 5. Hash customer_id to choose a slot."
+          },
+          {
+            "id": "s6",
+            "label": "slot 6",
+            "k": 2,
+            "note": "Hash slot 6. Hash customer_id to choose a slot."
+          },
+          {
+            "id": "s7",
+            "label": "slot 7",
+            "k": 3,
+            "note": "Hash slot 7. Hash customer_id to choose a slot."
+          }
+        ],
+        "c": [
+          {
+            "id": "s8",
+            "label": "slot 8",
+            "k": 0,
+            "note": "Hash slot 8. Hash customer_id to choose a slot."
+          },
+          {
+            "id": "s9",
+            "label": "slot 9",
+            "k": 1,
+            "note": "Hash slot 9. Hash customer_id to choose a slot."
+          },
+          {
+            "id": "s10",
+            "label": "slot 10",
+            "k": 2,
+            "note": "Hash slot 10. Hash customer_id to choose a slot."
+          },
+          {
+            "id": "s11",
+            "label": "slot 11",
+            "k": 3,
+            "note": "Hash slot 11. Hash customer_id to choose a slot."
+          }
+        ]
+      }
+    }
+  ],
+  "implementations": [
+    {
+      "id": "clickhouse-cluster",
+      "label": "ClickHouse Distributed and Per-Shard MergeTree",
+      "description": "A ClickHouse Distributed table uses a customer hash to route writes to two shards. Each local table partitions orders by month.",
+      "sources": [
+        {
+          "title": "PostgreSQL Table Partitioning",
+          "url": "https://www.postgresql.org/docs/current/ddl-partitioning.html"
+        },
+        {
+          "title": "Apache Iceberg Partitioning",
+          "url": "https://iceberg.apache.org/docs/latest/partitioning/"
+        },
+        {
+          "title": "Amazon DynamoDB Partitions",
+          "url": "https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/HowItWorks.Partitions.html"
+        },
+        {
+          "title": "DynamoDB Partition Key Design",
+          "url": "https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/bp-partition-key-design.html"
+        },
+        {
+          "title": "Trino Tasks and Splits",
+          "url": "https://trino.io/docs/current/overview/concepts.html#split"
+        },
+        {
+          "title": "Installing ClickHouse on Debian/Ubuntu",
+          "url": "https://clickhouse.com/docs/get-started/setup/self-managed/debian-ubuntu"
+        },
+        {
+          "title": "ClickHouse Distributed table engine",
+          "url": "https://clickhouse.com/docs/reference/engines/table-engines/special/distributed"
+        },
+        {
+          "title": "ClickHouse MergeTree table engine",
+          "url": "https://clickhouse.com/docs/reference/engines/table-engines/mergetree-family/mergetree"
+        }
+      ],
+      "tiers": [
+        {
+          "id": "processing",
+          "label": "Data processing and storage",
+          "z": 0,
+          "size": [
+            14,
+            5
+          ]
+        },
+        {
+          "id": "setup",
+          "label": "Runtime configuration and artifacts",
+          "z": 1,
+          "size": [
+            14,
+            3
+          ]
+        }
+      ],
+      "nodes": {
+        "clickhouse-cluster-host-coordinator": {
+          "label": "Self-Managed Linux Coordinator",
+          "kind": "host",
+          "tier": "processing",
+          "x": 1,
+          "y": 0,
+          "description": "Operates ClickHouse Server with a Distributed table.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-partitioning-sharding.md#§9"
+            }
+          ]
+        },
+        "clickhouse-cluster-host-a": {
+          "label": "Self-Managed Linux Shard A",
+          "kind": "host",
+          "tier": "processing",
+          "x": 5,
+          "y": 0,
+          "description": "Operates ClickHouse and local storage for shard A.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-partitioning-sharding.md#§9"
+            }
+          ]
+        },
+        "clickhouse-cluster-host-b": {
+          "label": "Self-Managed Linux Shard B",
+          "kind": "host",
+          "tier": "processing",
+          "x": 9,
+          "y": 0,
+          "description": "Operates ClickHouse and local storage for shard B.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-partitioning-sharding.md#§9"
+            }
+          ]
+        },
+        "clickhouse-cluster-app": {
+          "label": "Orders API ClickHouse Client",
+          "kind": "client",
+          "tier": "processing",
+          "x": 1,
+          "y": 1.15,
+          "realizes": [
+            "order-api"
+          ],
+          "description": "Submits records containing the customer ID and order date.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-partitioning-sharding.md#§9"
+            }
+          ]
+        },
+        "clickhouse-cluster-dist": {
+          "label": "ClickHouse Distributed Table and Coordinator",
+          "kind": "service",
+          "tier": "processing",
+          "x": 1,
+          "y": 3.65,
+          "realizes": [
+            "partition-router",
+            "orders-table"
+          ],
+          "description": "Distributes rows using the hash and collects partial results from shards during queries.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-partitioning-sharding.md#§9"
+            }
+          ]
+        },
+        "clickhouse-cluster-a": {
+          "label": "Shard A Local MergeTree Table",
+          "kind": "db",
+          "tier": "processing",
+          "x": 5,
+          "y": 1.15,
+          "realizes": [
+            "time-partition",
+            "hash-shard-a"
+          ],
+          "description": "Holds orders for its assigned customers, partitioned by order month.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-partitioning-sharding.md#§9"
+            }
+          ]
+        },
+        "clickhouse-cluster-b": {
+          "label": "Shard B Local MergeTree Table",
+          "kind": "db",
+          "tier": "processing",
+          "x": 5,
+          "y": 3.65,
+          "realizes": [
+            "time-partition",
+            "hash-shard-b"
+          ],
+          "description": "Uses the same partition expression and holds a different set of customers.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-partitioning-sharding.md#§9"
+            }
+          ]
+        },
+        "clickhouse-cluster-workers": {
+          "label": "Reads and Partial Aggregations on Each Shard",
+          "kind": "worker",
+          "tier": "processing",
+          "x": 9,
+          "y": 1.15,
+          "realizes": [
+            "query-worker"
+          ],
+          "description": "Reads parts matching the conditions and returns intermediate aggregate states.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-partitioning-sharding.md#§9"
+            }
+          ]
+        },
+        "clickhouse-cluster-config": {
+          "label": "remote_servers and Sharding Expression",
+          "kind": "policy",
+          "tier": "setup",
+          "x": 1,
+          "y": 1.5,
+          "description": "Define shard endpoints, weights, and an expression based on the customer key. For selective queries, verify which predicates and settings allow shard skipping.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-partitioning-sharding.md#§9"
+            }
+          ]
+        }
+      },
+      "links": [
+        {
+          "id": "clickhouse-cluster-host-router",
+          "from": "clickhouse-cluster-host-coordinator",
+          "to": "clickhouse-cluster-dist",
+          "label": "Run Distributed Table"
+        },
+        {
+          "id": "clickhouse-cluster-host-shard-a",
+          "from": "clickhouse-cluster-host-a",
+          "to": "clickhouse-cluster-a",
+          "label": "Run and Store Shard A"
+        },
+        {
+          "id": "clickhouse-cluster-host-shard-b",
+          "from": "clickhouse-cluster-host-b",
+          "to": "clickhouse-cluster-b",
+          "label": "Run and Store Shard B"
+        },
+        {
+          "id": "clickhouse-cluster-config-connection",
+          "from": "clickhouse-cluster-config",
+          "to": "clickhouse-cluster-dist",
+          "label": "Configure Routing and Sharding Expression"
+        }
+      ],
+      "layout2d": {
+        "tiers": [
+          {
+            "id": "diagram",
+            "label": "Self-Managed ClickHouse Cluster",
+            "z": 0,
+            "size": [
+              24,
+              12
+            ]
+          }
+        ],
+        "nodes": {
+          "clickhouse-cluster-app": {
+            "tier": "diagram",
+            "x": 1,
+            "y": 2
+          },
+          "clickhouse-cluster-host-coordinator": {
+            "tier": "diagram",
+            "x": 7,
+            "y": 2
+          },
+          "clickhouse-cluster-dist": {
+            "tier": "diagram",
+            "x": 7,
+            "y": 6
+          },
+          "clickhouse-cluster-config": {
+            "tier": "diagram",
+            "x": 7,
+            "y": 10
+          },
+          "clickhouse-cluster-host-a": {
+            "tier": "diagram",
+            "x": 13,
+            "y": 2
+          },
+          "clickhouse-cluster-a": {
+            "tier": "diagram",
+            "x": 13,
+            "y": 6
+          },
+          "clickhouse-cluster-host-b": {
+            "tier": "diagram",
+            "x": 19,
+            "y": 2
+          },
+          "clickhouse-cluster-b": {
+            "tier": "diagram",
+            "x": 19,
+            "y": 6
+          },
+          "clickhouse-cluster-workers": {
+            "tier": "diagram",
+            "x": 16,
+            "y": 10
+          }
+        },
+        "groups": [
+          {
+            "kind": "cluster",
+            "label": "Self-Managed ClickHouse Cluster",
+            "tier": [
+              "diagram"
+            ],
+            "x0": 4,
+            "y0": -0.5,
+            "x1": 22.5,
+            "y1": 11.6,
+            "nodes": [
+              "clickhouse-cluster-host-coordinator",
+              "clickhouse-cluster-dist",
+              "clickhouse-cluster-config",
+              "clickhouse-cluster-host-a",
+              "clickhouse-cluster-a",
+              "clickhouse-cluster-host-b",
+              "clickhouse-cluster-b",
+              "clickhouse-cluster-workers"
+            ]
+          }
+        ]
+      },
+      "layout3d": {
+        "tiers": [
+          {
+            "id": "client",
+            "label": "Orders API",
+            "kind": "origin",
+            "z": 0,
+            "origin": [
+              -5,
+              0
+            ],
+            "size": [
+              3,
+              5
+            ]
+          },
+          {
+            "id": "hosts",
+            "label": "Self-managed Linux hosts",
+            "z": 0,
+            "size": [
+              16,
+              5
+            ]
+          },
+          {
+            "id": "apps",
+            "label": "ClickHouse and Local Tables",
+            "z": 1,
+            "size": [
+              16,
+              5
+            ]
+          }
+        ],
+        "nodes": {
+          "clickhouse-cluster-app": {
+            "tier": "client",
+            "x": 1,
+            "y": 2
+          },
+          "clickhouse-cluster-host-coordinator": {
+            "tier": "hosts",
+            "x": 2,
+            "y": 2
+          },
+          "clickhouse-cluster-host-a": {
+            "tier": "hosts",
+            "x": 7,
+            "y": 2
+          },
+          "clickhouse-cluster-host-b": {
+            "tier": "hosts",
+            "x": 12,
+            "y": 2
+          },
+          "clickhouse-cluster-dist": {
+            "tier": "apps",
+            "x": 2,
+            "y": 1
+          },
+          "clickhouse-cluster-config": {
+            "tier": "apps",
+            "x": 2,
+            "y": 4
+          },
+          "clickhouse-cluster-a": {
+            "tier": "apps",
+            "x": 7,
+            "y": 2
+          },
+          "clickhouse-cluster-b": {
+            "tier": "apps",
+            "x": 12,
+            "y": 2
+          },
+          "clickhouse-cluster-workers": {
+            "tier": "apps",
+            "x": 9,
+            "y": 4
+          }
+        },
+        "groups": [
+          {
+            "kind": "cluster",
+            "label": "Self-Managed ClickHouse Cluster",
+            "tier": [
+              "hosts",
+              "apps"
+            ],
+            "nodes": [
+              "clickhouse-cluster-host-coordinator",
+              "clickhouse-cluster-dist",
+              "clickhouse-cluster-config",
+              "clickhouse-cluster-host-a",
+              "clickhouse-cluster-a",
+              "clickhouse-cluster-host-b",
+              "clickhouse-cluster-b",
+              "clickhouse-cluster-workers"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "aws-ec2-shards",
+      "label": "AWS (ClickHouse on EC2 / Amazon EBS)",
+      "description": "ClickHouse on EC2 routes by customer hash, and each local MergeTree table partitions by order month.",
+      "sources": [
+        {
+          "title": "ClickHouse Distributed",
+          "url": "https://clickhouse.com/docs/reference/engines/table-engines/special/distributed"
+        },
+        {
+          "title": "ClickHouse MergeTree",
+          "url": "https://clickhouse.com/docs/reference/engines/table-engines/mergetree-family/mergetree"
+        },
+        {
+          "title": "Installing ClickHouse on Debian/Ubuntu",
+          "url": "https://clickhouse.com/docs/get-started/setup/self-managed/debian-ubuntu"
+        },
+        {
+          "title": "Attaching an Amazon EBS volume",
+          "url": "https://docs.aws.amazon.com/ebs/latest/userguide/ebs-attaching-volume.html"
+        }
+      ],
+      "tiers": [
+        {
+          "id": "entry",
+          "label": "Orders API",
+          "kind": "origin",
+          "z": 1,
+          "size": [
+            5,
+            3
+          ]
+        },
+        {
+          "id": "compute",
+          "label": "ClickHouse Coordinator and Shards",
+          "z": 1,
+          "size": [
+            20,
+            7
+          ]
+        },
+        {
+          "id": "disk",
+          "label": "Dedicated Persistent Storage per Shard",
+          "z": 0,
+          "size": [
+            20,
+            7
+          ]
+        }
+      ],
+      "groups": [
+        {
+          "kind": "cloud",
+          "label": "AWS account",
+          "provider": "aws",
+          "tier": [
+            "compute",
+            "disk"
+          ]
+        },
+        {
+          "kind": "vpc",
+          "label": "ClickHouse Node VPC",
+          "tier": "compute",
+          "nodes": [
+            "aws-coordinator",
+            "aws-a",
+            "aws-b"
+          ]
+        }
+      ],
+      "nodes": {
+        "aws-client": {
+          "label": "Orders API ClickHouse Client",
+          "kind": "client",
+          "tier": "entry",
+          "x": 2,
+          "y": 1.5,
+          "realizes": [
+            "order-api"
+          ],
+          "description": "Accesses the Distributed table from an authorized environment.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-partitioning-sharding.md#§10"
+            }
+          ]
+        },
+        "aws-coordinator": {
+          "label": "EC2（ClickHouse Distributed）",
+          "svc": "ec2",
+          "kind": "host",
+          "tier": "compute",
+          "x": 3,
+          "y": 3.5,
+          "realizes": [
+            "partition-router",
+            "orders-table"
+          ],
+          "description": "Holds the sharding expression and configuration and collects partial results during reads.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates EC2 infrastructure; you manage the OS and ClickHouse."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-partitioning-sharding.md#§10"
+            }
+          ]
+        },
+        "aws-a": {
+          "label": "EC2 (ClickHouse Shard A)",
+          "svc": "ec2",
+          "kind": "host",
+          "tier": "compute",
+          "x": 13,
+          "y": 1.4,
+          "realizes": [
+            "time-partition",
+            "hash-shard-a",
+            "query-worker"
+          ],
+          "description": "Partitions orders by month in local MergeTree, and performs range reads and partial aggregation.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates EC2 infrastructure; you manage the OS and the shard."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-partitioning-sharding.md#§10"
+            }
+          ]
+        },
+        "aws-b": {
+          "label": "EC2 (ClickHouse Shard B)",
+          "svc": "ec2",
+          "kind": "host",
+          "tier": "compute",
+          "x": 13,
+          "y": 5.5,
+          "realizes": [
+            "time-partition",
+            "hash-shard-b",
+            "query-worker"
+          ],
+          "description": "Holds a different set of customers and runs range reads and partial aggregation in local MergeTree.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates EC2 infrastructure; you manage the OS and the shard."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-partitioning-sharding.md#§10"
+            }
+          ]
+        },
+        "aws-disk-a": {
+          "label": "Amazon EBS (Shard A Data)",
+          "svc": "ebs",
+          "kind": "db",
+          "tier": "disk",
+          "x": 13,
+          "y": 1.4,
+          "description": "A dedicated volume in the same AZ as shard A. Stores monthly parts.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates EBS infrastructure; you manage data and backups."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-partitioning-sharding.md#§10"
+            }
+          ]
+        },
+        "aws-disk-b": {
+          "label": "Amazon EBS (Shard B Data)",
+          "svc": "ebs",
+          "kind": "db",
+          "tier": "disk",
+          "x": 13,
+          "y": 5.5,
+          "description": "A dedicated volume in the same AZ as shard B. Stores monthly parts.",
+          "management": {
+            "type": "shared",
+            "scope": "AWS operates EBS infrastructure; you manage data and backups."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-partitioning-sharding.md#§10"
+            }
+          ]
+        }
+      },
+      "links": [
+        {
+          "id": "aws-route-a",
+          "from": "aws-coordinator",
+          "to": "aws-a",
+          "label": "Route to Shard A by Customer Key",
+          "realizes": [
+            "hash-route-a"
+          ],
+          "replace": true
+        },
+        {
+          "id": "aws-route-b",
+          "from": "aws-coordinator",
+          "to": "aws-b",
+          "label": "Route to Shard B by Customer Key",
+          "realizes": [
+            "hash-route-b"
+          ],
+          "replace": true
+        },
+        {
+          "id": "aws-write-a",
+          "from": "aws-a",
+          "to": "aws-disk-a",
+          "label": "Read and Write Monthly Parts",
+          "realizes": [
+            "time-route",
+            "selective-read",
+            "parallel-read"
+          ],
+          "replace": true
+        },
+        {
+          "id": "aws-write-b",
+          "from": "aws-b",
+          "to": "aws-disk-b",
+          "label": "Read and Write Monthly Parts",
+          "realizes": [
+            "time-route",
+            "parallel-read"
+          ],
+          "replace": true
+        },
+        {
+          "id": "aws-merge-a",
+          "from": "aws-a",
+          "to": "aws-coordinator",
+          "label": "Return Partial Results from Shard A",
+          "realizes": [
+            "merge"
+          ],
+          "replace": true
+        },
+        {
+          "id": "aws-merge-b",
+          "from": "aws-b",
+          "to": "aws-coordinator",
+          "label": "Return Partial Results from Shard B",
+          "realizes": [
+            "merge"
+          ],
+          "replace": true
+        }
+      ],
+      "layout2d": {
+        "tiers": [
+          {
+            "id": "diagram",
+            "label": "ClickHouse on AWS",
+            "z": 0,
+            "size": [
+              24,
+              12
+            ]
+          }
+        ],
+        "nodes": {
+          "aws-client": {
+            "tier": "diagram",
+            "x": 1,
+            "y": 3
+          },
+          "aws-coordinator": {
+            "tier": "diagram",
+            "x": 7,
+            "y": 3
+          },
+          "aws-a": {
+            "tier": "diagram",
+            "x": 13,
+            "y": 2
+          },
+          "aws-b": {
+            "tier": "diagram",
+            "x": 13,
+            "y": 7
+          },
+          "aws-disk-a": {
+            "tier": "diagram",
+            "x": 20,
+            "y": 2
+          },
+          "aws-disk-b": {
+            "tier": "diagram",
+            "x": 20,
+            "y": 7
+          }
+        },
+        "groups": [
+          {
+            "kind": "cloud",
+            "label": "AWS account",
+            "provider": "aws",
+            "tier": [
+              "diagram"
+            ],
+            "x0": 3.7,
+            "y0": -0.5,
+            "x1": 23.5,
+            "y1": 10.5,
+            "nodes": [
+              "aws-coordinator",
+              "aws-a",
+              "aws-b",
+              "aws-disk-a",
+              "aws-disk-b"
+            ]
+          },
+          {
+            "kind": "vpc",
+            "label": "Customer VPC for ClickHouse Nodes",
+            "provider": "aws",
+            "tier": [
+              "diagram"
+            ],
+            "x0": 4.2,
+            "y0": 0,
+            "x1": 15.8,
+            "y1": 9.5,
+            "nodes": [
+              "aws-coordinator",
+              "aws-a",
+              "aws-b"
+            ]
+          },
+          {
+            "kind": "cluster",
+            "label": "ClickHouse Cluster",
+            "tier": [
+              "diagram"
+            ],
+            "x0": 4.4,
+            "y0": 0.3,
+            "x1": 15.6,
+            "y1": 9.3,
+            "nodes": [
+              "aws-coordinator",
+              "aws-a",
+              "aws-b"
+            ]
+          }
+        ]
+      },
+      "layout3d": {
+        "tiers": [
+          {
+            "id": "client",
+            "label": "Orders API",
+            "kind": "origin",
+            "z": 0,
+            "origin": [
+              -5,
+              0
+            ],
+            "size": [
+              3,
+              5
+            ]
+          },
+          {
+            "id": "hosts",
+            "label": "EC2 Nodes",
+            "z": 0,
+            "size": [
+              14,
+              7
+            ]
+          },
+          {
+            "id": "disks",
+            "label": "Dedicated EBS",
+            "z": 0,
+            "origin": [
+              18,
+              0
+            ],
+            "size": [
+              8,
+              7
+            ]
+          }
+        ],
+        "nodes": {
+          "aws-client": {
+            "tier": "client",
+            "x": 1,
+            "y": 2
+          },
+          "aws-coordinator": {
+            "tier": "hosts",
+            "x": 2,
+            "y": 3
+          },
+          "aws-a": {
+            "tier": "hosts",
+            "x": 8,
+            "y": 1
+          },
+          "aws-b": {
+            "tier": "hosts",
+            "x": 8,
+            "y": 5
+          },
+          "aws-disk-a": {
+            "tier": "disks",
+            "x": 2,
+            "y": 1
+          },
+          "aws-disk-b": {
+            "tier": "disks",
+            "x": 2,
+            "y": 5
+          }
+        },
+        "groups": [
+          {
+            "kind": "cloud",
+            "label": "AWS account",
+            "provider": "aws",
+            "tier": [
+              "hosts",
+              "disks"
+            ],
+            "nodes": [
+              "aws-coordinator",
+              "aws-a",
+              "aws-b",
+              "aws-disk-a",
+              "aws-disk-b"
+            ]
+          },
+          {
+            "kind": "vpc",
+            "label": "Customer VPC for ClickHouse Nodes",
+            "provider": "aws",
+            "tier": [
+              "hosts"
+            ],
+            "nodes": [
+              "aws-coordinator",
+              "aws-a",
+              "aws-b"
+            ]
+          },
+          {
+            "kind": "cluster",
+            "label": "ClickHouse Cluster",
+            "tier": [
+              "hosts"
+            ],
+            "nodes": [
+              "aws-coordinator",
+              "aws-a",
+              "aws-b"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

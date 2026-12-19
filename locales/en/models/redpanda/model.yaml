@@ -1,0 +1,753 @@
+{
+  "name": "Redpanda's Kafka-Compatible Log Platform",
+  "description": "Shows the main components involved, from brokers that pin a thread to each core receiving clients that connect via the Kafka API, through replication by per-partition Raft groups and appending to the log, to offloading old segments to object storage.",
+  "reference": {
+    "objectives": [
+      "Confirm the relationship between Kafka API-compatible brokers and clients",
+      "Distinguish the roles of per-partition Raft groups and the controller",
+      "Confirm the division of responsibilities between the local log and Tiered Storage",
+      "Confirm license categories and restrictions"
+    ],
+    "sources": [
+      {
+        "title": "Redpanda architecture",
+        "url": "https://docs.redpanda.com/current/get-started/architecture/"
+      },
+      {
+        "title": "Tiered Storage",
+        "url": "https://docs.redpanda.com/current/manage/tiered-storage/"
+      },
+      {
+        "title": "Redpanda Licenses and Enterprise Features",
+        "url": "https://docs.redpanda.com/current/get-started/licensing/overview/"
+      },
+      {
+        "title": "Licensing",
+        "url": "https://docs.redpanda.com/current/get-started/licensing/"
+      },
+      {
+        "title": "Business Source License (licenses/bsl.md in the repository)",
+        "url": "https://github.com/redpanda-data/redpanda/blob/dev/licenses/bsl.md"
+      }
+    ]
+  },
+  "sources": [
+    "docs/reference-redpanda.md"
+  ],
+  "evidence": [
+    {
+      "type": "doc",
+      "ref": "docs/reference-redpanda.md#§1"
+    }
+  ],
+  "tiers": [
+    {
+      "id": "flow",
+      "label": "Clients, brokers, storage",
+      "z": 0,
+      "size": [
+        28,
+        12
+      ]
+    }
+  ],
+  "nodes": {
+    "client": {
+      "label": "Kafka client",
+      "kind": "client",
+      "tier": "flow",
+      "x": 1,
+      "y": 5,
+      "description": "Writes to and reads from Topics via the Kafka API. Producers and Consumers are decoupled, and Consumers read asynchronously.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-redpanda.md#§2"
+        }
+      ]
+    },
+    "console": {
+      "label": "Redpanda Console",
+      "kind": "client",
+      "tier": "flow",
+      "x": 1,
+      "y": 9.5,
+      "description": "Web UI for administration. Some features, such as authentication and authorization (RBAC), require an enterprise license key.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-redpanda.md#§7"
+        }
+      ]
+    },
+    "cores": {
+      "label": "Broker (thread per core)",
+      "kind": "service",
+      "tier": "flow",
+      "x": 8,
+      "y": 5,
+      "description": "Uses Seastar to pin application threads to CPU cores, with threads communicating via message passing. Designed to reduce context switches and locking.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-redpanda.md#§2"
+        }
+      ]
+    },
+    "controller": {
+      "label": "Controller (Raft)",
+      "kind": "service",
+      "tier": "flow",
+      "x": 8,
+      "y": 1.5,
+      "description": "Processes metadata changes, such as creating Topics or users, in the controller partition of a Raft group that includes all brokers. Snapshots are enabled by default.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-redpanda.md#§4"
+        }
+      ]
+    },
+    "leader": {
+      "label": "Partition leader",
+      "kind": "service",
+      "tier": "flow",
+      "x": 15,
+      "y": 5,
+      "description": "Each partition has one Raft group, whose elected leader receives writes. With acks=all it waits for a majority; the write-cache setting determines whether it waits for fsync.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-redpanda.md#§3"
+        }
+      ]
+    },
+    "follower": {
+      "label": "Follower (replica)",
+      "kind": "service",
+      "tier": "flow",
+      "x": 22,
+      "y": 1.5,
+      "description": "Replicates the leader's log. A group of 2f+1 replicas tolerates f replica failures.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-redpanda.md#§3"
+        }
+      ]
+    },
+    "log": {
+      "label": "Local log (segments)",
+      "kind": "db",
+      "tier": "flow",
+      "x": 22,
+      "y": 5,
+      "description": "Appends events to log files on disk. Key routing depends on the producer’s partitioner and partition count; log order is per partition.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-redpanda.md#§5"
+        }
+      ]
+    },
+    "tiered": {
+      "label": "Tiered Storage (object storage)",
+      "kind": "db",
+      "tier": "flow",
+      "x": 15,
+      "y": 9.5,
+      "description": "Offloads log segments to S3, GCS, Azure Blob, or similar storage. Records at older offsets can be read through the same Kafka API. This is an enterprise feature.",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-redpanda.md#§6"
+        }
+      ]
+    }
+  },
+  "links": [
+    {
+      "id": "c-api",
+      "from": "client",
+      "to": "cores",
+      "label": "Send/receive via Kafka API",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-redpanda.md#§2"
+        }
+      ]
+    },
+    {
+      "id": "console-api",
+      "from": "console",
+      "to": "cores",
+      "label": "Send admin operations",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-redpanda.md#§7"
+        }
+      ]
+    },
+    {
+      "id": "route",
+      "from": "cores",
+      "to": "leader",
+      "label": "Route to owning partition",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-redpanda.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "meta",
+      "from": "cores",
+      "to": "controller",
+      "label": "Request metadata change",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-redpanda.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "assign",
+      "from": "controller",
+      "to": "leader",
+      "label": "Apply configuration",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-redpanda.md#§4"
+        }
+      ]
+    },
+    {
+      "id": "repl",
+      "from": "leader",
+      "to": "follower",
+      "label": "Replicate via Raft",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-redpanda.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "repl-ack",
+      "from": "follower",
+      "to": "leader",
+      "label": "Acknowledge write",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-redpanda.md#§3"
+        }
+      ]
+    },
+    {
+      "id": "append",
+      "from": "leader",
+      "to": "log",
+      "label": "Append",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-redpanda.md#§5"
+        }
+      ]
+    },
+    {
+      "id": "upload",
+      "from": "leader",
+      "to": "tiered",
+      "label": "Offload segments",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-redpanda.md#§6"
+        }
+      ]
+    },
+    {
+      "id": "remote-read",
+      "from": "tiered",
+      "to": "cores",
+      "label": "Fetch records at older offsets",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-redpanda.md#§6"
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "write-replicate-tier",
+      "label": "Write, replicate, offload",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-redpanda.md#§3"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "c-api",
+            "route"
+          ],
+          "note": "The client sends via the Kafka API, and the responsible core routes it to the partition leader."
+        },
+        {
+          "links": [
+            "repl",
+            "repl-ack",
+            "append"
+          ],
+          "note": "The leader replicates to followers using Raft and appends to the log. With acks=all it waits for a majority; the write-cache setting determines whether it waits for fsync."
+        },
+        {
+          "links": [
+            "upload"
+          ],
+          "note": "For Topics with Tiered Storage enabled, the leader sequentially uploads segments within the readable range."
+        }
+      ]
+    },
+    {
+      "id": "read-old-offset",
+      "label": "Reading old offsets",
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-redpanda.md#§6"
+        }
+      ],
+      "steps": [
+        {
+          "links": [
+            "c-api"
+          ],
+          "note": "Requests old offsets."
+        },
+        {
+          "links": [
+            "remote-read"
+          ],
+          "note": "Fetches data not present locally from object storage and places it in the local cache."
+        }
+      ]
+    }
+  ],
+  "requirements": [
+    {
+      "id": "RP-01",
+      "kind": "usecase",
+      "title": "Use from Kafka API clients",
+      "text": "Producers and Consumers connect via the Kafka API. The compatibility scope for individual clients and tools is unverified.",
+      "links": [
+        "c-api"
+      ],
+      "evidence": [
+        {
+          "type": "doc",
+          "ref": "docs/reference-redpanda.md#§2"
+        }
+      ]
+    }
+  ],
+  "unknowns": [
+    {
+      "id": "UNK-01",
+      "text": "The retrieved materials do not mention Schema Registry or HTTP Proxy; their configuration and placement are unverified.",
+      "refs": [
+        "cores"
+      ]
+    },
+    {
+      "id": "UNK-02",
+      "text": "The fsync policy and the default write acknowledgement setting are not described in the retrieved materials and are unverified.",
+      "refs": [
+        "log",
+        "leader"
+      ]
+    },
+    {
+      "id": "UNK-03",
+      "text": "The relationship between the Community Edition License and Business Source License 1.1, and how each applies per version, is unverified.",
+      "refs": [
+        "cores"
+      ]
+    },
+    {
+      "id": "UNK-04",
+      "text": "The configuration of the managed offering (Redpanda Cloud) is not covered in the retrieved materials and is unverified.",
+      "refs": [
+        "cores"
+      ]
+    }
+  ],
+  "gates": {
+    "maxDrift": 0,
+    "maxHigh": 0
+  },
+  "implementations": [
+    {
+      "id": "onprem-cluster",
+      "label": "3-broker cluster on self-managed Linux",
+      "description": "An example in which the brokers serve as both the controller and the partition Raft groups, the log is kept on local disk, and the object storage for Tiered Storage is outside the operating environment. The diagram is simplified to 2 brokers. This is a representative example, not a deployment case study.",
+      "sources": [
+        {
+          "title": "Redpanda architecture",
+          "url": "https://docs.redpanda.com/current/get-started/architecture/"
+        },
+        {
+          "title": "Tiered Storage",
+          "url": "https://docs.redpanda.com/current/manage/tiered-storage/"
+        }
+      ],
+      "tiers": [
+        {
+          "id": "diagram",
+          "label": "Clients, Redpanda, storage",
+          "z": 0,
+          "size": [
+            28,
+            12
+          ]
+        }
+      ],
+      "nodes": {
+        "rp-client": {
+          "label": "Kafka client",
+          "kind": "client",
+          "tier": "diagram",
+          "x": 1,
+          "y": 4,
+          "realizes": [
+            "client"
+          ],
+          "description": "Application using the Kafka API.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-redpanda.md#§8"
+            }
+          ]
+        },
+        "rp-console": {
+          "label": "Redpanda Console",
+          "kind": "client",
+          "tier": "diagram",
+          "x": 1,
+          "y": 8.5,
+          "realizes": [
+            "console"
+          ],
+          "description": "Web UI for administration.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-redpanda.md#§8"
+            }
+          ]
+        },
+        "rp-b1": {
+          "label": "Redpanda broker 1",
+          "kind": "service",
+          "tier": "diagram",
+          "x": 9,
+          "y": 4,
+          "realizes": [
+            "cores",
+            "controller",
+            "leader"
+          ],
+          "description": "Handles requests with a thread per core, and serves as both the controller and the leader of its assigned partitions.",
+          "management": {
+            "type": "customer",
+            "scope": "Customer operates the host, Redpanda process and configuration."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-redpanda.md#§8"
+            }
+          ]
+        },
+        "rp-b2": {
+          "label": "Redpanda broker 2",
+          "kind": "service",
+          "tier": "diagram",
+          "x": 17,
+          "y": 1.5,
+          "realizes": [
+            "follower"
+          ],
+          "description": "Follower that receives the log from the leader via Raft.",
+          "management": {
+            "type": "customer",
+            "scope": "Customer operates the host, Redpanda process and configuration."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-redpanda.md#§8"
+            }
+          ]
+        },
+        "rp-disk": {
+          "label": "Local disk (log)",
+          "kind": "db",
+          "tier": "diagram",
+          "x": 17,
+          "y": 5.5,
+          "realizes": [
+            "log"
+          ],
+          "description": "Stores partition log segments.",
+          "management": {
+            "type": "customer",
+            "scope": "Customer operates the disk and backups."
+          },
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-redpanda.md#§8"
+            }
+          ]
+        },
+        "rp-store": {
+          "label": "Object storage",
+          "kind": "external",
+          "tier": "diagram",
+          "x": 17,
+          "y": 9.5,
+          "realizes": [
+            "tiered"
+          ],
+          "description": "A bucket on S3, GCS, Azure Blob, etc. The bucket and credentials are specified in the cluster configuration.",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-redpanda.md#§8"
+            }
+          ]
+        }
+      },
+      "links": [
+        {
+          "id": "rp-api",
+          "from": "rp-client",
+          "to": "rp-b1",
+          "label": "Send/receive via Kafka API",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-redpanda.md#§8"
+            }
+          ]
+        },
+        {
+          "id": "rp-admin",
+          "from": "rp-console",
+          "to": "rp-b1",
+          "label": "Send admin operations",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-redpanda.md#§8"
+            }
+          ]
+        },
+        {
+          "id": "rp-repl",
+          "from": "rp-b1",
+          "to": "rp-b2",
+          "label": "Replicate via Raft",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-redpanda.md#§8"
+            }
+          ]
+        },
+        {
+          "id": "rp-save",
+          "from": "rp-b1",
+          "to": "rp-disk",
+          "label": "Append to log",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-redpanda.md#§8"
+            }
+          ]
+        },
+        {
+          "id": "rp-tier",
+          "from": "rp-b1",
+          "to": "rp-store",
+          "label": "Offload segments",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "docs/reference-redpanda.md#§8"
+            }
+          ]
+        }
+      ],
+      "groups": [
+        {
+          "kind": "datacenter",
+          "label": "Self-managed servers",
+          "provider": "onprem",
+          "tier": "diagram",
+          "nodes": [
+            "rp-b1",
+            "rp-b2",
+            "rp-disk"
+          ]
+        }
+      ],
+      "layout2d": {
+        "tiers": [
+          {
+            "id": "diagram",
+            "label": "Clients, Redpanda, storage",
+            "z": 0,
+            "size": [
+              28,
+              12
+            ]
+          }
+        ],
+        "nodes": {
+          "rp-client": {
+            "tier": "diagram",
+            "x": 1,
+            "y": 4
+          },
+          "rp-console": {
+            "tier": "diagram",
+            "x": 1,
+            "y": 8.5
+          },
+          "rp-b1": {
+            "tier": "diagram",
+            "x": 9,
+            "y": 4
+          },
+          "rp-b2": {
+            "tier": "diagram",
+            "x": 17,
+            "y": 1.5
+          },
+          "rp-disk": {
+            "tier": "diagram",
+            "x": 17,
+            "y": 5.5
+          },
+          "rp-store": {
+            "tier": "diagram",
+            "x": 17,
+            "y": 9.5
+          }
+        },
+        "groups": [
+          {
+            "kind": "datacenter",
+            "label": "Self-managed servers",
+            "provider": "onprem",
+            "tier": "diagram",
+            "nodes": [
+              "rp-b1",
+              "rp-b2",
+              "rp-disk"
+            ]
+          }
+        ]
+      },
+      "layout3d": {
+        "tiers": [
+          {
+            "id": "clients",
+            "label": "Client",
+            "z": 0,
+            "size": [
+              6,
+              12
+            ]
+          },
+          {
+            "id": "servers",
+            "label": "Redpanda and storage",
+            "z": 0,
+            "origin": [
+              8,
+              0
+            ],
+            "size": [
+              18,
+              12
+            ]
+          }
+        ],
+        "nodes": {
+          "rp-client": {
+            "tier": "clients",
+            "x": 3,
+            "y": 4
+          },
+          "rp-console": {
+            "tier": "clients",
+            "x": 3,
+            "y": 8.5
+          },
+          "rp-b1": {
+            "tier": "servers",
+            "x": 3,
+            "y": 4
+          },
+          "rp-b2": {
+            "tier": "servers",
+            "x": 11,
+            "y": 1.5
+          },
+          "rp-disk": {
+            "tier": "servers",
+            "x": 11,
+            "y": 5.5
+          },
+          "rp-store": {
+            "tier": "servers",
+            "x": 11,
+            "y": 9.5
+          }
+        },
+        "groups": [
+          {
+            "kind": "datacenter",
+            "label": "Self-managed servers",
+            "provider": "onprem",
+            "tier": [
+              "servers"
+            ],
+            "nodes": [
+              "rp-b1",
+              "rp-b2",
+              "rp-disk"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

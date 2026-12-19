@@ -1,3 +1,6 @@
+import { taxonomyLabel, taxonomyLabels } from './reference-taxonomy.js';
+import { fetchLocalized, reloadLocalizedContent } from './localized-assets.js';
+import { ui } from './ui-language.js';
 import { applyAppearance, loadSettings } from './settings.js';
 
 applyAppearance(loadSettings());
@@ -18,6 +21,11 @@ const error = byId('research-error');
 const narrow = matchMedia('(max-width: 760px)');
 const candidatesPath = 'docs/reference-modern-data-stack-candidates.md';
 const validDocument = path => path === 'README.md' || /^docs\/[a-z0-9-]+\.md$/.test(path);
+const projectReadme = hash => {
+  const url = new URL('https://github.com/mmiyaji/DeepDiverDown/blob/main/README.md');
+  url.hash = hash;
+  return url.href;
+};
 
 const intentLabels = new Map([
   ['', 'すべて'],
@@ -105,16 +113,16 @@ function rowFor(entry) {
   name.append(element('div', entry.name, 'research-title'));
   if (entry.description) name.append(element('p', entry.description, 'research-description'));
   for (const metadata of [
-    [entry.domain, entry.kind, entry.category].filter(Boolean).join(' / '),
-    entry.tags.join('・'),
+    [['domain', entry.domain], ['kind', entry.kind], ['category', entry.category]].filter(([, value]) => value).map(([field, value]) => taxonomyLabel(field, value)).join(' / '),
+    taxonomyLabels('tags', entry.tags).join(ui('・', ', ')),
   ].filter(Boolean)) name.append(element('div', metadata, 'research-meta'));
 
   const diagrams = element('td');
   diagrams.setAttribute('role', 'cell');
   const diagramsList = element('ul', '', 'research-link-list');
   appendLinks(diagramsList, [
-    diagramLink(entry.id, '機能配置'),
-    ...entry.implementations.map(({ id, label }) => diagramLink(entry.id, '実装例 ' + label, id)),
+    diagramLink(entry.id, ui('機能配置')),
+    ...entry.implementations.map(({ id, label }) => diagramLink(entry.id, ui('実装例 ' + label, 'Implementation: ' + label), id)),
   ]);
   diagrams.append(diagramsList);
 
@@ -122,14 +130,14 @@ function rowFor(entry) {
   docs.setAttribute('role', 'cell');
   const docList = element('ul', '', 'research-link-list');
   appendLinks(docList, entry.documents.map((path, index) =>
-    documentLink(index === 0 ? '日本語解説' : path.split('/').at(-1), path)));
+    documentLink(index === 0 ? ui('日本語解説', 'Write-up') : path.split('/').at(-1), path)));
   if (docList.childElementCount) docs.append(docList);
   const sourceLinks = sourcesFor(entry).map(sourceLink).filter(Boolean);
   if (sourceLinks.length) {
     const disclosure = element('details');
     const list = element('ul', '', 'research-link-list');
     appendLinks(list, sourceLinks);
-    disclosure.append(element('summary', '公式資料 ' + sourceLinks.length + '件'), list);
+    disclosure.append(element('summary', ui('公式資料 ' + sourceLinks.length + '件', 'Official sources (' + sourceLinks.length + ')')), list);
     docs.append(disclosure);
   }
   row.append(name, diagrams, docs);
@@ -143,7 +151,7 @@ function dateLabel(date) {
 }
 
 function renderHistoryChoices() {
-  const all = element('button', 'すべての収録・見直し', 'history-choice');
+  const all = element('button', ui('すべての収録・見直し'), 'history-choice');
   all.type = 'button';
   all.dataset.history = '';
   const choices = historyEntries.map(event => {
@@ -151,7 +159,7 @@ function renderHistoryChoices() {
     button.type = 'button';
     button.dataset.history = event.id;
     const metadata = element('span', '', 'history-meta');
-    metadata.append(dateLabel(event.date), ' ・ ' + event.modelIds.length + '件');
+    metadata.append(dateLabel(event.date), ui(' ・ ' + event.modelIds.length + '件', ' · ' + event.modelIds.length + ' references'));
     button.append(element('strong', event.title), metadata);
     return button;
   });
@@ -171,7 +179,7 @@ function renderIntentChoices() {
     radio.name = 'kind';
     radio.value = kind;
     radio.checked = kind === selectedIntent;
-    option.append(radio, element('span', label));
+    option.append(radio, element('span', ui(label, kind && label === kind ? taxonomyLabel('kind', kind, 'en') : undefined)));
     options.push(option);
   }
   intentOptions.replaceChildren(...options);
@@ -185,7 +193,7 @@ function renderHistorySelection(event) {
   historySelection.replaceChildren();
   if (!event) return;
   const selected = element('p');
-  selected.append(element('strong', event.title), ' ・ ', dateLabel(event.date));
+  selected.append(element('strong', event.title), ui(' ・ ', ' · '), dateLabel(event.date));
   historySelection.append(selected);
   const list = element('ul');
   appendLinks(list, (event.documents || []).map(({ title, path }) => documentLink(title, path)));
@@ -222,17 +230,17 @@ function render() {
   results.replaceChildren(...output.map(({ entry }) => rowFor(entry)));
   table.hidden = !output.length;
   status.textContent = output.length
-    ? output.length + '件 / リファレンス全' + entries.length + '件'
-    : '条件に一致するリファレンスがありません。キーワードや絞り込み条件を変更してください。';
+    ? ui(`${output.length}件 / リファレンス全${entries.length}件`, `${output.length} of ${entries.length} references`)
+    : ui('条件に一致するリファレンスがありません。キーワードや絞り込み条件を変更してください。');
   reset.disabled = !(query.value.trim() || domain.value || selectedIntent || selectedHistory);
 }
 
 async function load() {
   error.hidden = true;
   status.hidden = false;
-  status.textContent = '調査一覧を読み込み中です。';
+  status.textContent = ui('調査一覧を読み込み中です。');
   try {
-    const response = await fetch('./models/research-index.json');
+    const response = await fetchLocalized('./models/research-index.json');
     if (!response.ok) throw new Error('Research index request failed');
     const data = await response.json();
     if (!Array.isArray(data.entries) || !Array.isArray(data.history)) throw new Error('Invalid research index');
@@ -242,12 +250,12 @@ async function load() {
       entry,
       searchable: normalize([
         entry.id, entry.name, entry.description, entry.domain, entry.kind, entry.category,
-        ...entry.tags, ...entry.objectives, ...entry.implementations.map(impl => impl.label),
+        ...entry.tags, taxonomyLabel('domain', entry.domain), taxonomyLabel('kind', entry.kind), taxonomyLabel('category', entry.category), ...taxonomyLabels('tags', entry.tags), ...entry.objectives, ...entry.implementations.map(impl => impl.label),
         ...sourcesFor(entry).map(source => source.title),
       ].join(' ')),
     }));
     const domains = [...new Set(entries.map(entry => entry.domain).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ja'));
-    domain.append(...domains.map(value => new Option(value, value)));
+    domain.replaceChildren(new Option(ui('すべて', 'All domains'), ''), ...domains.map(value => new Option(taxonomyLabel('domain', value), value)));
     const filters = new URLSearchParams(location.search);
     byId('research-candidates').href = readerAddress(candidatesPath);
     query.value = filters.get('q') || '';
@@ -276,6 +284,8 @@ function markdownLink(title, href, currentPath) {
   if (path === 'index.html' && !target.search && /^#\/m\/[a-z0-9-]+\/struct$/.test(target.hash)) {
     return link(title, './index.html' + target.hash);
   }
+  // The public bundle intentionally omits the project README.
+  if (path === 'README.md') return sourceLink({ title, url: projectReadme(target.hash) });
   return validDocument(path) ? link(title, readerAddress(path, target.hash)) : null;
 }
 
@@ -313,8 +323,11 @@ function renderMarkdown(article, markdown, path) {
     if (!line) continue;
     const heading = /^(#{1,6})\s+(.+)$/.exec(line);
     if (heading) {
-      const node = appendText('h' + heading[1].length, heading[2]);
-      node.id = node.textContent.toLowerCase().replace(/[^\p{L}\p{N}\s-]/gu, '').replace(/\s+/g, '-');
+      const anchor = /\s+<!-- ddd-anchor:([^\s<>]+) -->$/.exec(heading[2]);
+      const node = appendText('h' + heading[1].length, anchor ? heading[2].slice(0, anchor.index) : heading[2]);
+      let originalId;
+      try { if (anchor) originalId = decodeURIComponent(anchor[1]); } catch { /* Use the rendered heading. */ }
+      node.id = originalId || node.textContent.toLowerCase().replace(/[^\p{L}\p{N}\s-]/gu, '').replace(/\s+/g, '-');
     } else if (line.startsWith('```')) {
       const code = [];
       while (i < lines.length && !lines[i].trim().startsWith('```')) code.push(lines[i++]);
@@ -327,7 +340,7 @@ function renderMarkdown(article, markdown, path) {
       const wrap = element('div', '', 'article-table-wrap');
       wrap.tabIndex = 0;
       wrap.setAttribute('role', 'region');
-      wrap.setAttribute('aria-label', '解説の表');
+      wrap.setAttribute('aria-label', ui('解説の表'));
       const table = element('table');
       const header = table.createTHead().insertRow();
       const body = table.createTBody();
@@ -355,6 +368,10 @@ function renderMarkdown(article, markdown, path) {
 }
 
 async function openReader(path) {
+  if (path === 'README.md') {
+    location.replace(projectReadme(location.hash));
+    return;
+  }
   const reader = byId('research-reader');
   const article = byId('research-article');
   byId('research-heading').hidden = byId('research-list-view').hidden = true;
@@ -364,12 +381,15 @@ async function openReader(path) {
   reader.tabIndex = -1;
   try {
     if (!validDocument(path)) throw new Error('Invalid document path');
-    const response = await fetch('./' + path);
+    const response = await fetchLocalized('./' + path);
     if (!response.ok) throw new Error('Document request failed');
     renderMarkdown(article, await response.text(), path);
     const heading = article.querySelector('h1');
     if (heading) document.title = heading.textContent + ' | DeepDiverDown';
-    if (location.hash) document.getElementById(decodeURIComponent(location.hash.slice(1)))?.scrollIntoView();
+    if (location.hash) {
+      try { document.getElementById(decodeURIComponent(location.hash.slice(1)))?.scrollIntoView(); }
+      catch (error) { if (!(error instanceof URIError)) throw error; }
+    }
   } catch {
     byId('research-reader-error').hidden = false;
   } finally {
@@ -410,3 +430,12 @@ byId('research-retry').addEventListener('click', load);
 const requestedDoc = new URLSearchParams(location.search).get('doc');
 if (requestedDoc) openReader(requestedDoc);
 else load();
+
+document.addEventListener('ddd-languagechange', () => {
+  if (entries.length && !byId('research-list-view').hidden) {
+    renderHistoryChoices();
+    renderIntentChoices();
+    render();
+  }
+});
+reloadLocalizedContent();
