@@ -1,3 +1,5 @@
+import { ui } from './ui-language.js';
+
 /* 領域の大きさをドラッグで変える：サイドバーの幅・詳細パネルの幅・図の下の見取り図の高さ。
    境界の取っ手をドラッグ（キーボードでは ← → ↑ ↓）、ダブルクリックで既定に戻す。大きさはブラウザに保存する */
 const KEY = 'ddd.sizes';
@@ -5,9 +7,9 @@ const load = () => { try { return JSON.parse(localStorage.getItem(KEY) || '{}');
 const save = v => { try { localStorage.setItem(KEY, JSON.stringify(v)); } catch { /* 保存できなくても動かす */ } };
 
 const SPECS = {
-  side: { cssVar: '--side', min: 260, max: () => Math.min(520, innerWidth * 0.4), axis: 'x', sign: 1, label: 'サイドバーの幅' },
-  pane: { cssVar: '--pane', min: 280, max: () => Math.min(900, innerWidth * 0.6), axis: 'x', sign: -1, label: '詳細パネルの幅' },
-  dock: { cssVar: '--dock', min: 120, max: () => Math.max(160, (document.querySelector('.stage')?.clientHeight || innerHeight) - 200), axis: 'y', sign: -1, label: '見取り図の高さ' },
+  side: { cssVar: '--side', min: 260, max: () => Math.min(520, innerWidth * 0.4), axis: 'x', sign: 1, label: 'サイドバーの幅', labelEn: 'Sidebar width' },
+  pane: { cssVar: '--pane', min: 280, max: () => Math.min(900, innerWidth * 0.6), axis: 'x', sign: -1, label: '詳細パネルの幅', labelEn: 'Details panel width' },
+  dock: { cssVar: '--dock', min: 120, max: () => Math.max(160, (document.querySelector('.stage')?.clientHeight || innerHeight) - 200), axis: 'y', sign: -1, label: '見取り図の高さ', labelEn: 'Overview height' },
 };
 
 export function initResize({ onChange } = {}) {
@@ -28,7 +30,9 @@ export function initResize({ onChange } = {}) {
     const s = SPECS[k], h = document.createElement('div');
     h.className = `rz rz-${k}`; h.tabIndex = 0; h.setAttribute('role', 'separator');
     h.setAttribute('aria-orientation', s.axis === 'x' ? 'vertical' : 'horizontal');
-    h.setAttribute('aria-label', `${s.label}（ドラッグで変更、ダブルクリックで元に戻す）`); h.title = h.getAttribute('aria-label');
+    const label = () => { h.title = ui(`${s.label}（ドラッグで変更、ダブルクリックで元に戻す）`, `${s.labelEn} (drag to resize, double-click to reset)`); h.setAttribute('aria-label', h.title); };
+    label();
+    document.addEventListener('ddd-languagechange', label);
     before ? parent.insertBefore(h, before) : parent.append(h);
     h.addEventListener('pointerdown', e => {
       e.preventDefault(); h.setPointerCapture(e.pointerId);

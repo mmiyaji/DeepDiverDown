@@ -51,7 +51,7 @@ import { ui } from './ui-language.js';
     panel.hidden = !open;
     toggle.setAttribute('aria-expanded', open);
     toggle.classList.toggle('on', open);
-    toggle.title = open ? '詳細パネルを閉じる' : ui('詳細パネルを開く');
+    toggle.title = open ? ui('詳細パネルを閉じる', 'Close details panel') : ui('詳細パネルを開く', 'Open details panel');
     bb.setAttribute('aria-pressed', open); bb.classList.toggle('on', open);
     document.body.classList.toggle('detail-open', open && compact.matches);
     if (open && compact.matches) document.body.classList.remove('nav-open');

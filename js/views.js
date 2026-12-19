@@ -213,9 +213,9 @@
     };
   }
   // 実装部品の台数は実装例に指定された値だけを使う。機能配置の台数は移さない。
-  function implementationBadge(badge, replicas) {
+  function implementationBadge(badge, replicas, format = count => `${count}台`) {
     if (badge && badge.tone !== 'replicas') return badge;
-    return replicas > 1 && replicas < 99 ? { text: `${replicas}台`, tone: 'replicas' } : undefined;
+    return replicas > 1 && replicas < 99 ? { text: format(replicas), tone: 'replicas' } : undefined;
   }
   function mergeLink(states) {
     const s = states.filter(Boolean), on = s.find(x => x.on);

@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { taxonomyLabel, taxonomyLabels } from '../js/reference-taxonomy.js';
+import { comparisonCandidates } from '../js/reference-compare.js';
 
 const registry = JSON.parse(fs.readFileSync(new URL('../models/registry.json', import.meta.url)));
 const jp = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u;
@@ -36,4 +37,18 @@ test('category descriptions preserve the Japanese copy and cover every known lea
   }
   assert.equal(categoryDescription('toString', 'en'), '');
   assert.equal(categoryDescription('Unrecognized category', 'en'), '');
+});
+
+test('comparison topics in every registry edge are translated, including category fallbacks', () => {
+  const topics = new Set(registry.flatMap(({ id }) =>
+    comparisonCandidates(registry, id).flatMap(candidate => candidate.topics)));
+  assert.ok(topics.size > 15);
+  assert.ok(topics.has('バッチ・SQL エンジン'));
+  assert.ok(topics.has('外部データの取り込みと再開'));
+  for (const topic of topics) {
+    assert.equal(taxonomyLabel('compare', topic, 'ja'), topic);
+    assert.doesNotMatch(taxonomyLabel('compare', topic, 'en'), jp, topic);
+  }
+  assert.equal(taxonomyLabel('compare', 'バッチ・SQL エンジン', 'en'), 'Batch and SQL Engines');
+  assert.equal(taxonomyLabel('compare', '独自の観点', 'en'), '独自の観点');
 });

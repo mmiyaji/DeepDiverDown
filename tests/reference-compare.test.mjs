@@ -34,7 +34,7 @@ test('comparison distinguishes adapters from inputs and explains a shared role w
   const progress = groups.find(g => g.sides[0].includes('offsets'));
   assert.deepEqual(progress.sides[1], ['state']);
   assert.ok(progress.difference);
-  assert.match(mechanism(pair[1], progress.sides[1]), /Destination/);
+  assert.match(mechanism(pair[1], progress.sides[1], 'ja'), /Destination/);
   assert.deepEqual(groups.find(g => g.sides[0].includes('source')).sides[1], ['sourceConnector']);
   const managed = compareRoles(['amazon-eks', 'azure-aks'].map(load));
   assert.ok(managed.groups.find(g => g.sides[0].includes('managed')).difference);
@@ -88,4 +88,23 @@ test('pairs can be opened from either end, including overview and detail diagram
   assert.ok(!peers.get('redis').includes('redis-memory-internals'));
   assert.ok(peers.get('kafka').includes('redpanda'));
   assert.ok(!peers.get('kafka').includes('flink'));
+});
+
+test('English comparison copy preserves the Japanese model correspondence', () => {
+  const pair = ['kafka-connect', 'airbyte'].map(load);
+  const ja = compareRoles(pair, 'ja'), en = compareRoles(pair, 'en');
+  assert.deepEqual(en.groups.map(group => group.sides), ja.groups.map(group => group.sides));
+  assert.deepEqual(en.other, ja.other);
+  const position = en.groups.find(group => group.sides[0].includes('offsets'));
+  assert.equal(position.label, 'Ingestion restart position');
+  assert.equal(position.difference, 'Implementation differs');
+  assert.match(mechanism(pair[1], position.sides[1], 'en'), /destination acknowledges writes/);
+  assert.match(mechanism(pair[1], position.sides[1], 'ja'), /Destination が確認/);
+});
+
+test('English comparison does not rewrite authored component text', () => {
+  const node = { label: '作者の部品名', description: '作者の説明', kind: 'db' };
+  const pair = ['custom-a', 'custom-b'].map(id => ({ id, model: { nodes: { data: node } } }));
+  assert.equal(compareRoles(pair, 'en').groups[0].label, node.label);
+  assert.equal(mechanism(pair[0], ['data'], 'en'), node.description);
 });
