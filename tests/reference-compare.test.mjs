@@ -34,7 +34,7 @@ test('comparison distinguishes adapters from inputs and explains a shared role w
   const progress = groups.find(g => g.sides[0].includes('offsets'));
   assert.deepEqual(progress.sides[1], ['state']);
   assert.ok(progress.difference);
-  assert.match(mechanism(pair[1], progress.sides[1]), /Destination/);
+  assert.match(mechanism(pair[1], progress.sides[1], 'ja'), /Destination/);
   assert.deepEqual(groups.find(g => g.sides[0].includes('source')).sides[1], ['sourceConnector']);
   const managed = compareRoles(['amazon-eks', 'azure-aks'].map(load));
   assert.ok(managed.groups.find(g => g.sides[0].includes('managed')).difference);
